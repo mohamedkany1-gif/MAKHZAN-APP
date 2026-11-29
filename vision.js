@@ -1,0 +1,345 @@
+// Photo identification (optional). Works only if a vision key is entered in Settings. Without a key the whole app works as before.
+// The key lives ONLY on this phone (localStorage), never in backups, exports, cloud tables or code.
+(function () {
+  const H = () => window.APP, e = s => U.e(s);
+  const KEY = 'sg_vkey', MODEL = 'sg_vmodel', DEF_MODEL = 'gemini-3.8-flash', SURE = 85;
+  const V = window.Vision = {};
+  V.key = () => localStorage.getItem(KEY) || '';
+  V.model = () => { const m = localStorage.getItem(MODEL); return (!m || /^gemini-2\.5/.test(m)) ? DEF_MODEL : m; };
+  const FIELDS = [['item_type', 'النوع'], ['name', 'الاسم'], ['brand', 'الماركة'], ['model', 'الموديل'], ['part_no', 'Part No / PN'], ['serial', 'SN'], ['shelf', 'رقم الرف'], ['size', 'المقاس'], ['pressure', 'الضغط / SCH'], ['material', 'الخامة'], ['mfg_date', 'تاريخ التصنيع'], ['batch', 'Batch / Lot']];
+  let ST = null; // {img(dataURL), f:{field:{v,c}}, res, busy, err, raw}
+
+  const PROMPT = `You read a photo of oilfield/industrial equipment in a warehouse. Return ONLY JSON with these keys: item_type, name, brand, model, part_no, serial, shelf, size, pressure, material, mfg_date, batch. Each key is an object {"v": string, "c": number 0-100} where v is text you can ACTUALLY READ in the photo (nameplate, label, tape, shelf tag) and c is your confidence it is read correctly. Rules: copy characters exactly as printed. If a value is not clearly legible, use "" and c 0. NEVER guess size, pressure rating, SCH, material or part number from the shape or from what is typical. item_type and name may be a general description of what the object is (e.g. "ball valve", "cable gland") with an honest confidence. shelf is a shelf/bin tag number only if a tag is visible. Text on boxes or objects in the background that may belong to other items: do not use it unless it clearly labels the main object.`;
+
+  V.askGemini = async function (dataUrl) {
+    const b64 = dataUrl.split(',')[1];
+    const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(V.model()) + ':generateContent', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': V.key() },
+      body: JSON.stringify({ contents: [{ parts: [{ text: PROMPT + FOCUS[ST.focus || 'full'] }, { inline_data: { mime_type: 'image/jpeg', data: b64 } }] }], generationConfig: { temperature: 0, responseMimeType: 'application/json' } })
+    });
+    if (!r.ok) { let m = ''; try { m = (await r.json()).error.message; } catch (x) { } throw new Error('الخدمة رجّعت خطأ ' + r.status + (m ? ': ' + m : '')); }
+    const j = await r.json(); const t = (((j.candidates || [])[0] || {}).content || {}).parts; if (!t || !t[0]) throw new Error('الرد فاضي');
+    return V.parse(t[0].text);
+  };
+  const FOCUS = { full: '', plate: ' The photo is a close-up of the nameplate / serial plate: read only what is printed there.', barcode: ' The photo is a close-up of a barcode / label: read the printed numbers and text next to the barcode, and the barcode value only if it is clearly legible.' };
+  const FL = [['full', 'الجهاز كامل'], ['plate', 'لوحة السيريال'], ['barcode', 'باركود']];
+  const EXPROMPT = 'Look at this photo of an object from an oilfield/industrial warehouse. Say in simple Egyptian Arabic what KIND of object it is and what it is generally used for. Return ONLY JSON: {"what":{"v":"short Arabic name of the kind of object, max 10 words","c":0-100},"used_for":{"v":"1-2 short Arabic sentences on what this kind of object is generally used for","c":0-100}}. This is general knowledge about the kind of object, NOT text read from the photo. If you cannot tell what the object is with reasonable confidence, return v "" and c 0 for both. Never state sizes, pressure ratings, materials, brands or part numbers. Never guess.';
+  V.parseEx = function (txt) {
+    let o; try { o = JSON.parse(String(txt).replace(/^```json|```$/g, '').trim()); } catch (x) { throw new Error('رد الشرح مش مفهوم'); }
+    const g = x => { const v = x && typeof x === 'object' ? String(x.v == null ? '' : x.v).trim() : '', c = v ? Math.max(0, Math.min(100, Math.round(+x.c || 0))) : 0; return { v, c }; };
+    const w = g(o && o.what), u = g(o && o.used_for); if (w.c < 60) { w.v = ''; w.c = 0; } if (u.c < 60) { u.v = ''; u.c = 0; }
+    return { what: w, used: u, manual: false };
+  };
+  V.askEx = async function (dataUrl) {
+    const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(V.model()) + ':generateContent', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': V.key() },
+      body: JSON.stringify({ contents: [{ parts: [{ text: EXPROMPT }, { inline_data: { mime_type: 'image/jpeg', data: dataUrl.split(',')[1] } }] }], generationConfig: { temperature: 0, responseMimeType: 'application/json' } })
+    });
+    if (!r.ok) throw new Error('الشرح رجّع خطأ ' + r.status);
+    const j = await r.json(), t = (((j.candidates || [])[0] || {}).content || {}).parts; if (!t || !t[0]) throw new Error('رد الشرح فاضي');
+    return V.parseEx(t[0].text);
+  };
+
+  // ---------- identify against the equipment library (candidates are sent to the model; it must pick from them or say none) ----------
+  V.libCands = async function () {
+    if (window.Equip && !(H().S.equip || []).length) { try { await Equip.load(); } catch (x) { } }
+    return (H().S.equip || []).filter(r => !r.deleted_at).map(r => ({ id: r.id, ar: r.name_ar || '', en: r.name_en || '', cat: r.category || '' }));
+  };
+  V.libPrompt = c => 'You see a photo of a real piece of oilfield/industrial equipment taken in the field. It may look different from catalog pictures (dirty, painted, different make). Decide which ONE entry of this equipment library it is, judging by function and shape. Library (id | Arabic | English | category):\n' + c.map(x => x.id + ' | ' + x.ar + ' | ' + x.en + ' | ' + x.cat).join('\n') + '\nReturn ONLY JSON: {"best":{"id":"<id from the list or empty string>","c":0-100},"alts":[{"id":"<id from the list>","c":0-100}],"seen":"what you see in 6 words max, English"}. Use an empty id for best if the object is not in the library or you cannot tell. Never invent an id. alts: up to 2 other plausible entries.';
+  V.parseLib = function (txt, cands) {
+    let o; try { o = JSON.parse(String(txt).replace(/^```json|```$/g, '').trim()); } catch (x) { throw new Error('رد المكتبة مش مفهوم'); }
+    const ok = new Set(cands.map(x => x.id)), cl = n => Math.max(0, Math.min(100, Math.round(+n || 0)));
+    const b = o && o.best && ok.has(o.best.id) ? { id: o.best.id, c: cl(o.best.c) } : null;
+    const alts = ((o && o.alts) || []).filter(a => a && ok.has(a.id) && (!b || a.id !== b.id)).map(a => ({ id: a.id, c: cl(a.c) })).sort((x, y) => y.c - x.c).slice(0, 2);
+    return { best: b, alts, seen: String((o && o.seen) || '').slice(0, 60) };
+  };
+  V.askLib = async function (dataUrl) {
+    const cands = await V.libCands(); if (!cands.length) return null;
+    const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(V.model()) + ':generateContent', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': V.key() },
+      body: JSON.stringify({ contents: [{ parts: [{ text: V.libPrompt(cands) }, { inline_data: { mime_type: 'image/jpeg', data: dataUrl.split(',')[1] } }] }], generationConfig: { temperature: 0, responseMimeType: 'application/json' } })
+    });
+    if (!r.ok) throw new Error('مطابقة المكتبة رجّعت خطأ ' + r.status);
+    const j = await r.json(), t = (((j.candidates || [])[0] || {}).content || {}).parts; if (!t || !t[0]) throw new Error('رد المكتبة فاضي');
+    return V.parseLib(t[0].text, cands);
+  };
+  V.libHtml = function () {
+    const L = ST.lib; if (!L) return ST.libErr ? `<div class="msg bad">${e(ST.libErr)}</div>` : '';
+    const eq = id => (H().S.equip || []).find(r => r.id === id);
+    const row = (m, big) => { const r = eq(m.id); if (!r) return ''; return `<div class=ln><b>${e(r.name_ar)}</b> <span class=sm dir=ltr>${e(r.name_en || '')}</span> ${conf(m.c)} <button class="btn sm${big ? '' : ' sec'}" onclick="Vision.openLib('${m.id}')">افتح صفحة المكتبة</button></div>`; };
+    const b = L.best;
+    if (b && b.c >= 60) return `<div class="card exc${b.c < SURE ? ' unsure' : ''}"><div class=hd><b>${b.c >= SURE ? 'ده في المخزن (المعدات)' : 'غالبا ده، راجع بنفسك'}</b><span class="bdg ask">تخمين من الصورة</span></div>${row(b, 1)}${L.alts.filter(a => a.c >= 20).length ? '<div class=sm>أو ممكن:</div>' + L.alts.filter(a => a.c >= 20).map(a => row(a)).join('') : ''}<div class=sm>الصورة الميدانية ممكن تختلف عن صورة المكتبة. القرار ليك.</div></div>`;
+    return `<div class="card exc unsure"><div class=hd><b>مش لاقيه في المخزن (المعدات)</b></div><div class=sm>${L.seen ? 'شايف: ' + e(L.seen) + '. ' : ''}مفيش تطابق واضح.</div>${L.alts.filter(a => a.c >= 20).map(a => row(a)).join('')}<button class="btn sm" onclick="Vision.addLib()">أضيفه للمكتبة؟</button></div>`;
+  };
+  V.openLib = id => H().go('#/equip/' + id);
+  V.addLib = () => { if (window.Equip) Equip.pendingPhoto = ST.img || null; const w = ST.ex && ST.ex.what && ST.ex.what.v; if (window.Equip) Equip.prefill = { name_ar: w || '', name_en: (ST.lib && ST.lib.seen) || '' }; H().go('#/equip/new'); };
+
+  // ---------- on-device result card ----------
+  V.localHtml = function () {
+    const L = ST.local; if (!L || !L.length) return '';
+    const b = L[0], eqr = r => (r.name_ar || '') , sure = b.conf >= Local.T_CONF, maybe = b.conf >= Local.T_MAYBE;
+    const row = (m, big) => `<div class=ln><b>${e(m.row.name_ar)}</b> <span class=sm dir=ltr>${e(m.row.name_en || '')}</span> ${conf(m.conf)} <button class="btn sm${big ? '' : ' sec'}" onclick="Vision.isIt('${m.id}')">ده هو ✓</button><button class="btn sm sec" onclick="Vision.openLib('${m.id}')">افتح</button></div>`;
+    const show = L.filter((m, i) => i === 0 || m.conf >= 15);
+    return `<div id=vloc class="card exc${sure ? '' : ' unsure'}"><div class=hd><b>${sure ? 'على الأغلب ده' : maybe ? 'ممكن يكون، راجع بنفسك' : 'مش متأكد من الصورة'}</b><span class="bdg ask">من الموبايل (من غير إنترنت)</span></div>${show.map((m, i) => row(m, !i && maybe)).join('')}<div class=sm>${ST.localMs ? 'المطابقة خدت ' + ST.localMs + ' مللي ثانية. ' : ''}دوس "ده هو ✓" لو صح، وهيفتكر شكله الميداني وتتحسن المرة الجاية.</div>${maybe ? '' : '<button class="btn sm" style="background:#f59e0b;color:#0F1B2D" onclick="Vision.addLib()">مش في المكتبة؟ أضيفه</button>'}</div>`;
+  };
+  V.isIt = id => H().guard(async () => { if (ST.img && Local.downloaded()) { try { await Local.addPhoto(id, ST.img, ST.vec); H().toast('اتسجّلت صورتك للصنف ✓'); } catch (x) { H().toast('ما اتسجلتش: ' + (x.message || x)); } } H().go('#/equip/' + id); });
+  V.dl = async function () {
+    const el = () => document.getElementById('lmst'), set = s => { const x = el(); if (x) x.textContent = s; };
+    try {
+      set('بنزّل الموديل... ابدأ'); await Local.load(p => set('بنزّل الموديل: ' + p.pct + '% (' + p.mb + '/' + p.total + ' MB)'));
+      set('بحضّر بصمات المكتبة...'); await Local.sync(p => set('بحضّر بصمات المكتبة: ' + p.done + '/' + p.total));
+      H().toast('الموديل جاهز ✓'); H().route();
+    } catch (x) { set('فشل: ' + (x.message || x)); }
+  };
+  V.syncLib = async function () { const x = document.getElementById('lmst'); try { if (x) x.textContent = 'بحضّر...'; await Local.sync(p => { if (x) x.textContent = p.done + '/' + p.total; }); H().toast('اتحدّثت ✓'); H().route(); } catch (y) { if (x) x.textContent = 'فشل: ' + (y.message || y); } };
+  V.setMode = m => { Local.setMode(m); H().route(); };
+  V.localCard = function () {
+    const c = Local.count(), m = Local.mode(), on = Local.downloaded();
+    const mb = (k, l) => `<span class="ch${m === k ? ' on' : ''}" onclick="Vision.setMode('${k}')">${l}</span>`;
+    return `<div class=card><div class=hd><b>التعرف على الصور</b><span class=sm>${on ? 'الموديل الداخلي ✓' : 'الموديل الداخلي لسه'}</span></div>
+<div class=chs style="margin:8px 0">${mb('auto', 'تلقائي')}${mb('local', 'من الموبايل بس')}${mb('online', 'Gemini بس')}</div>
+<div class=sm>تلقائي: يجرّب الموديل الداخلي الأول (من غير إنترنت)، ولو مش متأكد يسأل Gemini (طلب واحد للصورة) لو المفتاح متسجل. الموديل الداخلي بيتنزل مرة واحدة (حوالي 150MB، على واي فاي) ويشتغل بعدها من غير إنترنت لما التطبيق يتفتح من رابط https. ما بيقراش أرقام اللوحات (PN/SN).</div>
+<div class=sm id=lmst style="margin:6px 0">${on ? 'بصمات المكتبة: ' + c.ready + '/' + c.items + ' · صور ميدانية متسجّلة: ' + c.field : ''}</div>
+<button class="btn sm" onclick="Vision.dl()">${on ? 'إعادة تحميل الموديل' : 'نزّل الموديل'}</button>${on ? '<button class="btn sm sec" onclick="Vision.syncLib()">حدّث بصمات المكتبة</button>' : ''}</div>`;
+  };
+
+  // ---------- teach: "ده اسمه ..." (name a photo -> new library item + saved fingerprint) ----------
+  V.teachHtml = function () {
+    if (!ST.img || ST.busy) return '';
+    return `<div class=card><div class=hd><b>ده اسمه إيه؟ علّمه</b></div><div class=sm>اكتب اسمه وهيتحفظ كصنف في المخزن (المعدات) بصورتك، ويفتكر شكله المرة الجاية. لو الاسم موجود قبل كده هيتسجّل شكله على الصنف الموجود.</div>
+<label>الاسم بالعربي</label><input id=tn dir=auto placeholder="مثال: طلمبة دايافرام ويلدن"><label>الاسم بالإنجليزي (اختياري)</label><input id=te dir=ltr placeholder="Wilden diaphragm pump">
+<button class="btn sm" onclick="Vision.teach()">احفظ ده اسمه</button></div>`;
+  };
+  const dataBlob = d => { const a = d.split(','), m = (a[0].match(/:(.*?);/) || [])[1] || 'image/jpeg', bs = atob(a[1]), u = new Uint8Array(bs.length); for (let i = 0; i < bs.length; i++) u[i] = bs.charCodeAt(i); return new Blob([u], { type: m }); };
+  V.teach = () => H().guard(async () => {
+    const ar = (document.getElementById('tn').value || '').trim(), en = (document.getElementById('te').value || '').trim();
+    if (!ar) return H().toast('اكتب الاسم الأول');
+    if (window.Equip) { try { await Equip.load(); } catch (x) { } }
+    if (window.Equip && Equip.offline) return H().toast('جدول المعدات لسه متعملش في Supabase (شغّل خطوة SQL)');
+    const nk = s => String(s || '').trim().toLowerCase().replace(/\s+/g, ' ');
+    const same = (H().S.equip || []).find(r => !r.deleted_at && (nk(r.name_ar) === nk(ar) || (en && nk(r.name_en) === nk(en))));
+    if (same) { await V.isIt(same.id); return; }
+    const id = DB.uid(), path = await DB.uploadPhoto(await U.resizeImage(dataBlob(ST.img), 900));
+    await DB.save('equipment', { id, name_ar: ar, name_en: en, function_text: (ST.ex && ST.ex.used && ST.ex.used.v) || '', explanation: '', parts: '', category: '', image_path: path, is_photo: true, is_builtin: false, credit: 'صورة من المستخدم', license: '', sort: 999 });
+    let fp = false;
+    if (Local.downloaded()) { try { await Equip.load(); await Local.addPhoto(id, ST.img, ST.vec); fp = true; } catch (x) { } }
+    H().toast(fp ? 'اتحفظ وهيفتكر شكله ✓' : 'اتحفظ ✓ (البصمة هتتعمل بعد تنزيل الموديل الداخلي)'); ST.img = ''; ST.local = null; ST.lib = null; H().go('#/equip/' + id);
+  });
+  V.parse = function (txt) {
+    let o; try { o = JSON.parse(String(txt).replace(/^```json|```$/g, '').trim()); } catch (x) { throw new Error('الرد مش مفهوم'); }
+    const f = {}; FIELDS.forEach(([k]) => { const x = o && o[k]; let v = '', c = 0; if (x && typeof x === 'object') { v = String(x.v == null ? '' : x.v).trim(); c = Math.max(0, Math.min(100, Math.round(+x.c || 0))); } else if (typeof x === 'string') { v = x.trim(); c = 50; } if (!v) c = 0; f[k] = { v, c }; });
+    return f;
+  };
+
+  // ---------- learning loop (deterministic, kept in his own settings: included in his backups, never code) ----------
+  const nzk = s => String(s == null ? '' : s).toUpperCase().replace(/[^A-Z0-9\u0600-\u06FF]/g, '');
+  V.L = () => { const l = (H().S.settings || {}).vlearn || {}; return { links: l.links || {}, fixes: l.fixes || {}, specs: l.specs || {} }; };
+  V.saveL = async l => {
+    const cap = o => { const k = Object.keys(o); if (k.length > 600) k.slice(0, k.length - 600).forEach(x => delete o[x]); return o; };
+    cap(l.links); cap(l.fixes); cap(l.specs);
+    const S = H().S; S.settings = Object.assign({}, S.settings, { vlearn: l }); await DB.saveSettings(S.settings);
+  };
+  const LINKF = ['part_no', 'serial', 'model']; // shelf is a place, not an identity: never learned as a link
+  // remember: read value -> item he confirmed, his corrections of what was read, and web specs he accepted
+  V.learn = async function (itemId) {
+    const l = V.L(), f = ST.f, rd = ST.read || {};
+    LINKF.forEach(k => { const v = nzk(f[k].v); if (v.length >= 3) l.links[k + ':' + v] = itemId; const r0 = nzk((rd[k] || {}).v); if (r0.length >= 3 && r0 !== v) l.links[k + ':' + r0] = itemId; });
+    (ST.fixes ? Object.keys(ST.fixes) : []).forEach(k => { const x = ST.fixes[k]; if (x.from && x.to !== x.from) l.fixes[k + ':' + nzk(x.from)] = { to: x.to, at: Date.now() }; });
+    const key = nzk(f.part_no.v || f.model.v), sp = {}; FIELDS.concat([['description']]).forEach(([k]) => { if (f[k] && f[k].web) sp[k] = { v: f[k].v, src: f[k].web.src, url: f[k].web.url }; });
+    if (key && Object.keys(sp).length) l.specs[key] = Object.assign(l.specs[key] || {}, sp);
+    await V.saveL(l);
+  };
+  V.applyFixes = function (f) { const l = V.L(); FIELDS.forEach(([k]) => { const x = f[k]; if (!x || !x.v) return; const fx = l.fixes[k + ':' + nzk(x.v)]; if (fx) f[k] = { v: fx.to, c: 95, learned: true }; }); return f; };
+
+  // ---------- matching against the catalog (pure, no network) ----------
+  const nz = s => String(s == null ? '' : s).toUpperCase().replace(/[^A-Z0-9\u0600-\u06FF]/g, '');
+  V.match = function (f, items, ids) {
+    const byItem = {}; ids.forEach(x => (byItem[x.item_id] = byItem[x.item_id] || []).push(x));
+    const out = []; const lk = V.L().links, seen = {};
+    LINKF.forEach(k => { const v = nz(f[k] && f[k].v); const id = v.length >= 3 && lk[k + ':' + v]; const it = id && items.find(i => i.id === id); if (it && !seen[id]) { seen[id] = 1; out.push({ item: it, kind: 'learned', why: ['تعلّمت من تصحيحك'], conf: 100, sure: true, learned: true }); } });
+    items.forEach(it => {
+      const why = []; let best = 0;
+      const tryv = (label, val, fld, minLen) => { const a = nz(val), b = nz(f[fld] && f[fld].v); if (!a || !b || b.length < (minLen || 3) || a !== b) return; const c = f[fld].c; why.push(label + ': ' + f[fld].v); best = Math.max(best, c); };
+      tryv('Part No', it.part_no, 'part_no'); tryv('Part No', it.part_no, 'serial'); tryv('الموديل', it.model, 'model', 4); tryv('الموديل', it.model, 'part_no', 4);
+      (byItem[it.id] || []).forEach(x => { const k = String(x.kind || '').toUpperCase(); if (k === 'SHELF') tryv('رف', x.value, 'shelf', 2); else { tryv(k, x.value, 'part_no'); tryv(k, x.value, 'serial'); tryv(k, x.value, 'model', 4); } });
+      if (why.length && seen[it.id]) { out.find(o => o.item.id === it.id).why.push(...why); return; }
+      if (why.length) out.push({ item: it, kind: 'exact', why: Array.from(new Set(why)), conf: best, sure: best >= SURE });
+    });
+    if (out.length) return out.sort((a, b) => (b.learned ? 1 : 0) - (a.learned ? 1 : 0) || b.conf - a.conf);
+    // no exact number: soft suggestions by name/type/model words (always needs his confirmation)
+    const q = [f.name.v, f.item_type.v, f.model.v, f.brand.v].filter(Boolean).join(' ');
+    if (q) items.map(i => [i, U.fuzzy(q, [i.name, i.item_type, i.model].join(' '))]).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]).slice(0, 3).forEach(x => out.push({ item: x[0], kind: 'soft', why: ['اسم/نوع قريب'], conf: Math.min(60, Math.round(x[1] * 60)), sure: false }));
+    return out;
+  };
+
+
+  // ---------- web lookup by PN / brand / model (same key; Google Search grounding). Never auto-fills: he taps "استخدم". ----------
+  V.askWeb = async function (f) {
+    const q = [f.brand.v && 'brand: ' + f.brand.v, f.part_no.v && 'part number: ' + f.part_no.v, f.model.v && 'model: ' + f.model.v, f.item_type.v && 'type: ' + f.item_type.v].filter(Boolean).join(', ');
+    const prompt = 'Search the web for this exact industrial product: ' + q + '. Return ONLY JSON: {"name":{"v","c","src"},"item_type":{...},"size":{...},"pressure":{...},"material":{...},"description":{...}}. v = value stated on a page that clearly refers to this EXACT part number or model (not a similar one); c = 0-100 confidence; src = the website domain or URL of that page. If no page clearly confirms a value, use v "" and c 0. Never guess or use typical values.';
+    const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(V.model()) + ':generateContent', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': V.key() },
+      body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], tools: [{ google_search: {} }], generationConfig: { temperature: 0 } })
+    });
+    if (!r.ok) { let m = ''; try { m = (await r.json()).error.message; } catch (x) { } throw new Error('البحث رجّع خطأ ' + r.status + (m ? ': ' + m : '')); }
+    const j = await r.json(), c0 = (j.candidates || [])[0] || {}; const txt = (((c0.content || {}).parts || [])[0] || {}).text || '';
+    const chunks = (((c0.groundingMetadata || {}).groundingChunks) || []).map(x => x.web).filter(Boolean);
+    return V.parseWeb(txt, chunks);
+  };
+  V.parseWeb = function (txt, chunks) {
+    let o; const m = String(txt).match(/\{[\s\S]*\}/); try { o = JSON.parse(m ? m[0] : ''); } catch (x) { throw new Error('رد البحث مش مفهوم'); }
+    const out = {};
+    ['name', 'item_type', 'size', 'pressure', 'material', 'description'].forEach(k => {
+      const x = o[k]; if (!x || typeof x !== 'object') return; const v = String(x.v == null ? '' : x.v).trim(); if (!v) return;
+      const src = String(x.src || '').toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '').split('/')[0];
+      const hit = src && chunks.find(c => String(c.title || '').toLowerCase().includes(src) || String(c.uri || '').toLowerCase().includes(src) || (src.includes(String(c.title || '~').toLowerCase())));
+      if (!hit) return; // a value with no real source page is dropped, not shown
+      out[k] = { v, c: Math.max(0, Math.min(100, Math.round(+x.c || 0))), src: hit.title || src, url: hit.uri };
+    });
+    return out;
+  };
+  V.web = async function () {
+    const f = ST.f; if (!(f.part_no.v || f.model.v)) { ST.err = 'اكتب Part No أو الموديل الأول. من غيرهم البحث بيطلّع حاجات غلط.'; return V.render(); }
+    const sp = V.L().specs[nzk(f.part_no.v || f.model.v)] || {}; const lw = {}; Object.keys(sp).forEach(k => { lw[k] = { v: sp[k].v, c: 95, src: 'تصحيحك السابق', url: '', learned: true }; });
+    ST.web = lw; ST.webBusy = true; ST.err = ''; V.render();
+    try { ST.web = Object.assign(await V.askWeb(f), lw); if (!Object.keys(ST.web).length) ST.err = 'مفيش صفحة أكدت بيانات الرقم ده. سيبهم فاضيين.'; } catch (x) { ST.err = 'البحث فشل: ' + (x.message || x) + (Object.keys(lw).length ? ' (المعروض من تصحيحك السابق)' : ''); }
+    ST.webBusy = false; V.render();
+  };
+  V.useWeb = k => { const w = ST.web[k]; if (!w) return; ST.f[k] = { v: w.v, c: w.c, web: w.learned ? { src: w.src, url: '' } : w }; V.render(); };
+  V.webHtml = () => { const w = ST.web || {}, ks = Object.keys(w); if (!ks.length) return '';
+    const L = Object.fromEntries(FIELDS.concat([['description', 'الوصف']]));
+    return `<div class=card><div class=hd><b>من الإنترنت</b></div><div class=sm>مش بيتحط لوحده. دوس "استخدم" للي يعجبك. اللي ثقته أقل من ${SURE}% معلّم "تأكيد منك".</div>${ks.map(k => `<div class=ln><b>${L[k] || k}:</b> ${e(w[k].v)} ${conf(w[k].c)} ${w[k].c >= SURE ? '' : '<span class="bdg ask">تأكيد منك</span>'}<br>${w[k].learned ? '<span class="bdg ok">تعلّمت من تصحيحك</span>' : `<a class=sm href="${e(w[k].url)}" target=_blank rel=noopener>المصدر: ${e(w[k].src)}</a>`} ${k === 'description' ? '' : `<button class="btn sm sec" style="margin:0" onclick="Vision.useWeb('${k}')">استخدم</button>`}</div>`).join('')}</div>`; };
+
+  // ---------- screens ----------
+  V.settingsCard = () => V.localCard() + `<div class=card><div class=hd><b>تمييز الصور (اختياري)</b><span class=sm>${V.key() ? 'المفتاح متسجل ✓' : 'مفيش مفتاح'}</span></div>
+<div class=sm style="margin:6px 0">من غير مفتاح التطبيق كله شغال عادي. المفتاح بيتحفظ على الموبايل ده بس، ومش بيدخل النسخ الاحتياطي ولا التصدير. الصورة بتتبعت لخدمة Google للقراءة بس.</div>
+<label>مفتاح Google Gemini (API key)</label><input id=vk type=password dir=ltr placeholder="${V.key() ? '•••••••• متسجل' : 'الصق المفتاح هنا'}" autocomplete=off>
+<label>اسم الموديل (لو الحد المجاني خلص جرّب موديل تاني)</label><input id=vm dir=ltr value="${e(V.model())}">
+<button class="btn sm" onclick="Vision.saveKey()">حفظ</button>${V.key() ? '<button class="btn sm sec" onclick="Vision.clearKey()">مسح المفتاح</button>' : ''}<button class="btn sm sec" onclick="A.go('#/scan')">جرّب</button></div>`;
+  V.saveKey = () => { const k = document.getElementById('vk').value.trim(), m = document.getElementById('vm').value.trim(); if (k) localStorage.setItem(KEY, k); if (m) localStorage.setItem(MODEL, m); H().toast('اتحفظ ✓'); H().route(); };
+  V.clearKey = () => { localStorage.removeItem(KEY); H().toast('اتمسح'); H().route(); };
+
+  const conf = c => c ? `<span class="cf ${c >= SURE ? 'hi' : c >= 60 ? 'md' : 'lo'}">${c}%</span>` : '';
+  V._st = () => ST;
+  V.scan = function () {
+    if (!ST) ST = { img: '', f: {}, res: null, busy: false, err: '' }; FIELDS.forEach(([k]) => { if (!ST.f[k]) ST.f[k] = { v: '', c: 0 }; });
+    V.render();
+  };
+  V.render = function () {
+    const h = H(); const noKey = !V.key(); const has = FIELDS.some(([k]) => ST.f[k].v);
+    const row = ([k, l]) => { const x = ST.f[k]; const b = x.v ? (x.learned ? '<span class="cf hi">من تصحيحك</span>' : (x.c >= SURE ? conf(x.c) : '<span class="cf md">راجع ' + x.c + '%</span>')) : '';
+      return `<div class="fl${x.v ? '' : ' em'}"><label>${l}</label><input dir=auto placeholder="فاضي" value="${e(x.v)}" oninput="Vision.set('${k}',this.value)">${b}</div>`; };
+    h.setPage(h.top('صوّر وعرّف', 'صوّر الصنف وهو يقولك ده إيه وبيستخدم في إيه') + `
+<div class=scn><div class=camd><div class=chs>${FL.map(([k, l]) => `<span class="ch${(ST.focus || 'full') === k ? ' on' : ''}" onclick="Vision.focus('${k}')">${l}</span>`).join('')}</div><div class=frm>${ST.img ? `<img src="${ST.img}">` : '<span>منطقة التصوير</span>'}</div><div class=chint>قرّب الكاميرا من اللوحة المعدنية أو الباركود وخلّي الإضاءة كويسة</div><div class=cbar><label class=gal><input type=file id=vgal accept="image/*" hidden onchange="Vision.pick(this)">معرض</label><label class=shut><input type=file id=vcam accept="image/*" capture=environment hidden onchange="Vision.pick(this)"></label><span class=gal style="visibility:hidden">معرض</span></div></div>
+${ST.busy ? '<div class=msg>... ' + (ST.busyMsg || 'بقرا الصورة') + '</div>' : ''}
+${noKey ? '<div class=msg>مفيش مفتاح قراءة. اكتب الأرقام بإيدك، أو سجّل المفتاح من <a href="#/settings">الإعدادات</a>.</div>' : ''}
+${ST.err ? `<div class="msg bad">${e(ST.err)}</div>` : ''}
+<div id=vres>${ST.res ? V.resHtml() : ''}</div>
+${V.localHtml()}${V.exHtml()}${V.libHtml()}${V.teachHtml()}
+${(ST.read || has || noKey || ST.rate) ? `<div class=fls><div class=ttl>${ST.read ? 'اللي اتقرا' : 'الأرقام'} <span>الفاضي مش واضح ومش بنخمنه</span></div>${FIELDS.map(row).join('')}
+<div class=acts><button class=btn onclick="Vision.doMatch()">طابق مع المخزن</button>${noKey ? '' : '<button class="btn sec" onclick="Vision.web()">' + (ST.webBusy ? '... بدوّر' : 'دوّر على الإنترنت') + '</button>'}</div></div>` : ''}
+${V.webHtml()}${V.actHtml()}${V.listHtml()}</div>`, 'home');
+  };
+  V.focus = k => { ST.focus = k; V.render(); };
+  V.actHtml = () => (ST.read || FIELDS.some(([k]) => ST.f[k].v)) ? `<div class=acts2><button class="btn" onclick="Vision.again()">إعادة التصوير</button><button class="btn red" onclick="Vision.addList()">إضافة للقائمة</button></div>` : '';
+  V.again = () => { const a = document.getElementById('vcam'); if (a) a.click(); };
+  V.list = [];
+  V.addList = () => { const f = ST.f, nm = (f.name.v || f.item_type.v || '').trim(); if (!nm) return alert('اكتب الاسم أو النوع الأول.'); const m = ST.res && ST.res.find && ST.res.find(x => x.ok); V.list.push({ description: [nm, f.model.v].filter(Boolean).join(' '), sn: f.serial.v || '', pn: f.part_no.v || '', qty: 1, item_id: '' }); H().toast('اتضاف للقائمة (' + V.list.length + ')'); V.render(); };
+  V.listHtml = () => V.list.length ? `<div class="card lst"><div class=hd><b>القايمة (${V.list.length} صنف)</b><span class=sm onclick="Vision.clearList()" style="cursor:pointer">مسح</span></div>${V.list.map((x, i) => `<div class=ln>${i + 1}. ${e(x.description)}${x.sn ? ' <span class=sm>SN ' + e(x.sn) + '</span>' : ''} <span class=sm style="float:left;cursor:pointer;color:#a16207" onclick="Vision.rmList(${i})">✕</span></div>`).join('')}<div class=row style="margin-top:10px"><button class="btn red sm" style="margin:0;width:100%" onclick="Vision.mkDoc('entry')">إذن استلام</button><button class="btn sm" style="margin:0;width:100%" onclick="Vision.mkDoc('delivery')">إذن تسليم</button></div><div class=sm style="margin-top:8px">بيفتح نموذج الإذن بالأصناف دي. أنت بتراجع وتدوس حفظ.</div></div>` : '';
+  V.rmList = i => { V.list.splice(i, 1); V.render(); };
+  V.clearList = () => { V.list = []; V.render(); };
+  V.mkDoc = t => { const h = H(), y = new Date().getFullYear(); if (!V.list.length) return; window.Extras.flags = null; h.S.F = { doc: { id: DB.uid(), isNew: true, doc_type: t, doc_year: y, doc_no: '', sys_no: '', doc_date: U.today(), revision: 1, customer: '', eq_description: '', maintenance_name: '', warehouse_name: '', confirm_name: '', receiver: '', vehicle_no: '', driver: '', vehicle_note: '' }, lines: V.list.map(x => Object.assign(h.blankLine(), { description: x.description, qty: x.qty, sn: x.sn, pn: x.pn })), orig: [], keep: true }; V.list = []; ST = null; const hs = '#/doc/new/' + t; if (location.hash === hs) h.route(); else location.hash = hs; };
+  V.set = (k, v) => { const rd = (ST.read || {})[k]; ST.fixes = ST.fixes || {}; if (rd && rd.v) ST.fixes[k] = { from: rd.v, to: v.trim() }; ST.f[k] = { v, c: v.trim() ? 100 : 0, manual: true }; };
+  V.pick = inp => H().guard(async () => { const f = inp.files[0]; if (!f) return; const b = await U.resizeImage(f, 1024); ST.img = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(b); }); ST.res = null; ST.lib = null; ST.libErr = ''; ST.rate = false; ST.web = null; ST.ex = null; ST.read = null; ST.fixes = {}; FIELDS.forEach(([k]) => ST.f[k] = { v: '', c: 0 }); ST.err = ''; inp.value = ''; V.render(); if (V.key() || (window.Local && Local.downloaded() && Local.mode() !== 'online')) await V.read(); });
+  // ---------- ONE request per photo: text read + what-is-it + library match in a single call; cached; 429-safe ----------
+  const CK = 'sg_vcache', hash = s => { let h = 2166136261, n = s.length; for (let i = 0; i < n; i += 7) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36) + n.toString(36); };
+  V.cacheGet = k => { try { return (JSON.parse(localStorage.getItem(CK) || '{}')[k] || {}).d || null; } catch (x) { return null; } };
+  V.cachePut = (k, d) => { try { const o = JSON.parse(localStorage.getItem(CK) || '{}'); o[k] = { d, at: Date.now() }; const ks = Object.keys(o).sort((x, y) => o[x].at - o[y].at); ks.slice(0, Math.max(0, ks.length - 40)).forEach(x => delete o[x]); localStorage.setItem(CK, JSON.stringify(o)); } catch (x) { } };
+  V.cool = () => Math.max(0, Math.ceil(((+localStorage.getItem('sg_vcool')) - Date.now()) / 1000));
+  V.allPrompt = c => PROMPT + (FOCUS[ST.focus || 'full'] || '') + '\n\nIn the SAME answer also give: "what" and "used_for" (this is general knowledge about the KIND of object, not text read from the photo; simple Egyptian Arabic; v "" and c 0 if you cannot tell): {"what":{"v":"short Arabic name, max 10 words","c":0-100},"used_for":{"v":"1-2 short Arabic sentences","c":0-100}}. ' + (c.length ? 'And decide which ONE entry of this equipment library the object is (the field photo may look different from catalog pictures). Library (id | Arabic | English | category):\n' + c.map(x => x.id + ' | ' + x.ar + ' | ' + x.en + ' | ' + x.cat).join('\n') + '\nAdd "best":{"id":"<id from the list or empty string>","c":0-100}, "alts":[up to 2 of {"id","c"}], "seen":"what you see, 6 words max, English". Empty id if not in the library or unsure. Never invent an id.' : '') + '\nFinal JSON = the text-read keys listed first (each {"v","c"}) plus what, used_for' + (c.length ? ', best, alts, seen' : '') + '. Return ONLY JSON.';
+  V.askAll = async function (dataUrl) {
+    const cands = await V.libCands();
+    const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(V.model()) + ':generateContent', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': V.key() },
+      body: JSON.stringify({ contents: [{ parts: [{ text: V.allPrompt(cands) }, { inline_data: { mime_type: 'image/jpeg', data: dataUrl.split(',')[1] } }] }], generationConfig: { temperature: 0, responseMimeType: 'application/json' } })
+    });
+    if (!r.ok) {
+      let m = '', body = null; try { body = await r.json(); m = body.error.message; } catch (x) { }
+      if (r.status === 429) {
+        let s = 0; try { const d = (body.error.details || []).find(x => x.retryDelay); s = d ? Math.ceil(parseFloat(d.retryDelay)) : 0; } catch (x) { }
+        if (!s) s = +(r.headers && r.headers.get && r.headers.get('retry-after')) || 60;
+        localStorage.setItem('sg_vcool', String(Date.now() + s * 1000));
+        const er = new Error('429'); er.rate = s; throw er;
+      }
+      throw new Error('الخدمة رجّعت خطأ ' + r.status + (m ? ': ' + m : ''));
+    }
+    const j = await r.json(), tx = (((j.candidates || [])[0] || {}).content || {}).parts; if (!tx || !tx[0]) throw new Error('الرد فاضي');
+    let o; try { o = JSON.parse(String(tx[0].text).replace(/^```json|```$/g, '').trim()); } catch (x) { throw new Error('الرد مش مفهوم'); }
+    const rd = {}; FIELDS.forEach(([k]) => { rd[k] = o[k] || (o.read || {})[k]; });
+    const out = { read: V.parse(JSON.stringify(rd)), ex: V.parseEx(JSON.stringify({ what: o.what, used_for: o.used_for })), lib: null };
+    if (cands.length && o.best !== undefined) out.lib = V.parseLib(JSON.stringify({ best: o.best, alts: o.alts, seen: o.seen }), cands);
+    return out;
+  };
+  V.read = async function () {
+    if (ST.busy || !ST.img) return; ST.busy = true; ST.err = ''; ST.libErr = ''; ST.lib = null; ST.local = null; ST.vec = null; ST.rate = false; V.render();
+    const mode = Local.mode(), useLocal = mode !== 'online' && Local.downloaded();
+    try {
+      let confident = false;
+      if (useLocal) {
+        try {
+          ST.busyMsg = 'بقارن بالمكتبة على الموبايل...'; V.render();
+          if (!(H().S.equip || []).length) await Equip.load(); await Local.load(); if (!Local.E()[(H().S.equip[0] || {}).id]) await Local.sync();
+          ST.vec = await Local.embedImage(ST.img); ST.local = Local.match(ST.vec).slice(0, 3); ST.localMs = Local.lastMs;
+          confident = ST.local.length && ST.local[0].conf >= Local.T_CONF;
+        } catch (x) { ST.err = 'الموديل الداخلي فشل: ' + (x.message || x); }
+      } else if (mode === 'local') ST.err = 'الموديل الداخلي لسه متنزّلش. نزّله من الإعدادات (واي فاي، حوالي 150MB).';
+      const online = mode !== 'local' && !confident && V.key();
+      if (online) {
+        const cands = await V.libCands(), ck = hash(ST.img) + '|' + (ST.focus || 'full') + '|' + V.model() + '|' + cands.length;
+        let d = V.cacheGet(ck), fromCache = !!d;
+        try {
+          if (!d) { const w = V.cool(); if (w > 0) { const er = new Error('429'); er.rate = w; throw er; } if (!navigator.onLine) throw new Error('مفيش إنترنت دلوقتي'); d = await V.askAll(ST.img); V.cachePut(ck, d); }
+          ST.f = JSON.parse(JSON.stringify(d.read)); ST.read = JSON.parse(JSON.stringify(d.read)); ST.fixes = {}; V.applyFixes(ST.f);
+          ST.res = V.match(ST.f, H().S.items, H().S.ids); ST.ex = d.ex; ST.lib = d.lib; if (fromCache) H().toast('نتيجة محفوظة (من غير استهلاك)');
+        } catch (x) {
+          if (x.rate) { ST.rate = true; const s = x.rate, tm = s >= 60 ? Math.ceil(s / 60) + ' دقيقة' : s + ' ثانية'; ST.err = 'وصلت للحد المجاني من Google دلوقتي. جرّب تاني بعد ' + tm + '.' + (ST.local ? ' المعروض تحت من الموديل الداخلي.' : ' اكتب الـPN أو الموديل بإيدك ودوس "طابق مع المخزن"، أو غيّر الموديل من الإعدادات.'); }
+          else ST.err = 'التعرف أونلاين فشل: ' + (x.message || x) + (ST.local ? '. المعروض تحت من الموديل الداخلي.' : '. تقدر تكمل بالكتابة اليدوية.');
+        }
+      } else if (!useLocal && !V.key()) ST.err = ST.err || 'مفيش موديل داخلي ولا مفتاح. نزّل الموديل أو سجّل المفتاح من الإعدادات.';
+    } catch (x) { ST.err = 'القراءة فشلت: ' + (x.message || x); }
+    ST.busyMsg = ''; ST.busy = false; V.render(); setTimeout(() => { const r = document.getElementById('vres') || document.getElementById('vloc'); if (r) r.scrollIntoView(); }, 50);
+  };
+  V.doMatch = function () {
+    const S = H().S; ST.res = V.match(ST.f, S.items, S.ids); V.render(); setTimeout(() => { const r = document.getElementById('vres'); if (r) r.scrollIntoView(); }, 50);
+  };
+  V.exHtml = function () {
+    const x = ST.ex; if (!x) return '';
+    if (!x.used.v && !x.manual) return `<div class="card exc unsure"><div class=hd><b>صنف مش متأكد منه</b><span class="bdg ask">مفيش شرح</span></div><div class=sm>مقدرتش أحدد الصنف ده بثقة، فمش هقولك إجابة. اكتب هو بتاع إيه لو عارف، أو سيبها فاضية.</div><label>ده بتاع إيه؟ بيتستخدم في إيه؟</label><textarea id=exu placeholder="سيبناها فاضية. اكتبها إنت لو حابب" oninput="Vision.exSet(this.value)"></textarea>${x.err ? '<div class=sm style="color:#ffc857">الشرح ما اشتغلش: ' + e(x.err) + '</div>' : ''}</div>`;
+    const lo = x.used.c < SURE && !x.manual;
+    return `<div class="card exc${lo ? ' unsure' : ''}"><div class=hd><b>${x.manual ? 'شرحك' : 'ده إيه وبيستخدم في إيه؟'}</b><span>${x.manual ? '' : '<span class="bdg ask">معلومة عامة</span> ' + conf(x.used.c)}</span></div>${x.what.v && !x.manual ? `<div class=exw>${e(x.what.v)} ${conf(x.what.c)}</div>` : ''}<textarea id=exu oninput="Vision.exSet(this.value)">${e(x.used.v)}</textarea><div class=sm>${x.manual ? 'ده كلامك. بيتحفظ على إنه مش معلومة عامة.' : 'مش مقروء من الصورة. ده شرح عام للنوع ده من الأصناف. راجعه وعدّله قبل ما تحفظ.' + (lo ? ' الثقة أقل من ' + SURE + '%.' : '')}</div>${!x.manual && x.what.v ? `<button class="btn sm sec" style="margin-top:8px" onclick="Vision.exName()">استخدم "${e(x.what.v)}" كاسم</button>` : ''}<button class="btn sm sec" style="margin-top:8px" onclick="Vision.exNo()">مش هو</button></div>`;
+  };
+  V.exSet = v => { ST.ex.used = { v, c: v.trim() ? 100 : 0 }; ST.ex.manual = !!v.trim(); };
+  V.exNo = () => { ST.ex = { what: { v: '', c: 0 }, used: { v: '', c: 0 }, manual: false }; V.render(); };
+  V.exName = () => { const w = ST.ex.what; ST.f.name = { v: w.v, c: w.c, manual: false }; V.render(); };
+  V.resHtml = function () {
+    const r = ST.res; const any = FIELDS.some(([k]) => ST.f[k].v);
+    if (!any) return '<div class=card><div class=sm>مفيش حاجة مقروءة. اكتب رقم أو صوّر أوضح.</div></div>';
+    const cards = r.map((m, i) => `<div class=card><div class=hd><b>${e(m.item.name)}</b>${m.sure ? '<span class="bdg ok">مطابق ✓</span>' + (m.learned ? ' <span class="bdg ok">تعلّمت من تصحيحك</span>' : '') : '<span class="bdg ask">محتاج تأكيدك</span>'}</div>
+<div class=sm>${e([m.item.model, m.item.size].filter(Boolean).join(' · '))}</div>${m.item.used_for ? `<div class=sm>بيستخدم في: ${e(m.item.used_for)} ${m.item.used_for_general ? '<span class="bdg ask">معلومة عامة</span>' : ''}</div>` : ''}<div class=sm>بسبب: ${e(m.why.join(' + '))} · الثقة ${m.conf}%</div>
+${m.sure ? '' : '<div class=sm style="color:#ffc857">الثقة أقل من ' + SURE + '%. اتأكد بنفسك قبل ما تعتمد عليه.</div>'}
+<button class="btn sm" onclick="Vision.yes('${m.item.id}')">${m.sure ? 'افتح الصنف' : 'أيوه هو. افتحه'}</button>${m.sure ? '' : `<button class="btn sm sec" onclick="Vision.no(${i})">لا</button>`}</div>`).join('');
+    if (r.some(m => m.sure)) return cards;
+    return cards + `<div class=card><b>${r.length ? 'مش هو؟' : 'مفيش صنف مطابق في المخزن'}</b><div class=sm>تقدر تحفظه كصنف جديد بالخانات اللي فوق. الفاضي يفضل فاضي، والصورة مش بتتحفظ كصورة صنف.</div><button class="btn sm" onclick="Vision.saveNew()">حفظ كصنف جديد</button></div>`;
+  };
+  V.yes = id => H().guard(async () => { await V.learn(id); H().go('#/item/' + id); });
+  V.refresh = () => H().guard(async () => { await H().reload(); H().toast('اتحدّثت البيانات ✓'); V.render(); });
+  V.no = i => { ST.res.splice(i, 1); V.render(); };
+  V.saveNew = () => H().guard(async () => {
+    const f = ST.f; const nm = (f.name.v || f.item_type.v || '').trim(); if (!nm) return alert('اكتب الاسم أو النوع الأول.');
+    const id = DB.uid(); const src = Object.values(f).filter(x => x.web && x.web.url).map(x => x.web.url); const desc = [src.length && 'Source: ' + Array.from(new Set(src)).join(' '), f.brand.v && 'Brand: ' + f.brand.v, f.pressure.v && 'Rating: ' + f.pressure.v, f.material.v && 'Material: ' + f.material.v, f.mfg_date.v && 'Mfg date: ' + f.mfg_date.v, f.batch.v && 'Batch: ' + f.batch.v].filter(Boolean).join(' | ');
+    await DB.save('items', { id, name: nm, item_type: f.item_type.v, model: f.model.v, size: f.size.v, dims: '', part_no: f.part_no.v, description: desc, used_for: (ST.ex && ST.ex.used.v) || '', used_for_general: !(ST.ex && ST.ex.manual) });
+    const ids = []; if (f.serial.v) ids.push({ id: DB.uid(), item_id: id, kind: 'SN', value: f.serial.v }); if (f.shelf.v) ids.push({ id: DB.uid(), item_id: id, kind: 'SHELF', value: f.shelf.v });
+    if (ids.length) await DB.saveMany('item_ids', ids);
+    await V.learn(id); await H().reload(); H().toast('اتحفظ ✓ راجعه'); ST = null; H().go('#/item/' + id);
+  });
+})();
