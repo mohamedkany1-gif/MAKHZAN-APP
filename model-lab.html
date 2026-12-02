@@ -1,177 +1,162 @@
-<!doctype html>
-
-<html lang="ar" dir="rtl">
+<!DOCTYPE html><html lang="ar" dir="rtl">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>MAKHZAN Model Lab</title>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>مختبر نماذج التعرف على المعدات</title>
 <style>
-*{box-sizing:border-box}
-body{margin:0;padding:18px;background:#f2f4f7;color:#172338;font-family:Arial,sans-serif}
-main{max-width:680px;margin:auto}
-.card{background:#fff;border:1px solid #dce2ea;border-radius:14px;padding:16px;margin:12px 0}
-h1{font-size:22px;margin:4px 0 8px}
-p{line-height:1.7;color:#536176}
-input,button{font:inherit}
-input{width:100%;padding:12px}
-button{border:0;border-radius:9px;padding:12px 15px;background:#142943;color:white;margin:6px 4px 6px 0}
+body{font-family:Arial,sans-serif;background:#f3f4f6;color:#222;margin:0;padding:16px}
+.container{max-width:650px;margin:auto}
+.card{background:white;border-radius:12px;padding:16px;margin-bottom:14px;box-shadow:0 2px 8px #0001}
+h2{font-size:21px;margin-top:0}
+button{width:100%;padding:13px;border:0;border-radius:8px;background:#8d2635;color:white;font-size:16px;margin-top:10px}
 button:disabled{opacity:.5}
-img{display:block;max-width:100%;max-height:300px;margin:12px auto;border-radius:10px}
-.status{white-space:pre-wrap;direction:rtl;background:#101c2d;color:#dce8f7;padding:12px;border-radius:9px;min-height:80px;font-size:13px;line-height:1.6}
-.small{font-size:13px;color:#68768a}
+input{width:100%;margin:12px 0}
+img{max-width:100%;max-height:260px;display:block;margin:auto;border-radius:8px}
+#log{white-space:pre-wrap;direction:rtl;text-align:right;background:#171717;color:#b9f6ca;padding:12px;border-radius:8px;min-height:100px;font-size:13px;overflow-wrap:anywhere}
+.status{font-weight:bold;margin-top:10px}
+.small{font-size:13px;color:#666;line-height:1.7}
 </style>
 </head>
 <body>
-<main>
-<h1>مختبر نماذج التعرف على المعدات</h1>
-<p>صفحة اختبار منفصلة. لا تغيّر إعدادات MAKHZAN ولا تستبدل موديل CLIP الحالي. الاختبار يقيس تحميل النموذج وتشغيل الصورة فقط، ولا يحكم على دقة التعرف على أسماء المعدات.</p><section class="card">
-<label for="photo">اختار صورة معدة من الموبايل</label>
-<input id="photo" type="file" accept="image/*">
-<img id="preview" hidden alt="معاينة الصورة">
-</section><section class="card">
-<h3>MobileCLIP2 S2</h3>
-<p class="small">اختبار تحميل ONNX عبر Transformers.js. حجم ملف الرؤية المعلن 136MB، وقد يحتاج ملفات إضافية.</p>
-<button id="mobile">اختبر MobileCLIP2 S2</button>
-</section><section class="card">
-<h3>SigLIP2 Base</h3>
-<p class="small">اختبار تجريبي. توافق المعمارية مع إصدار Transformers.js المستخدم هنا غير مؤكد.</p>
-<button id="siglip">اختبر SigLIP2 Base</button>
-</section><section class="card">
+<div class="container"><div class="card">
+<h2>مختبر نماذج التعرف على المعدات</h2>
+<p class="small">صفحة اختبار منفصلة. لا تغيّر إعدادات MAKHZAN ولا تستبدل موديل CLIP الحالي. الاختبار يقيس تحميل النموذج وتشغيل الصورة فقط، ولا يقيس دقة التعرف على أسماء المعدات.</p>
+</div><div class="card">
+<h3>1. اختيار صورة المعدة</h3>
+<input type="file" id="file" accept="image/*">
+<img id="preview" hidden>
+</div><div class="card">
+<h3>2. MobileCLIP2 S2</h3>
+<p class="small">نموذج رؤية من Apple بحجم معلن 136MB لملف الرؤية، وقد يحتاج ملفات إضافية.</p>
+<button id="mobileBtn">اختبر MobileCLIP2 S2</button>
+</div><div class="card">
+<h3>3. SigLIP2 Base</h3>
+<p class="small">اختبار تجريبي منفصل. توافق النموذج مع Transformers.js يحتاج تأكيد.</p>
+<button id="siglipBtn">اختبر SigLIP2 Base</button>
+</div><div class="card">
 <h3>النتيجة والسجل</h3>
-<div id="log" class="status">اختار صورة ثم شغّل الاختبار.</div>
-</section>
-</main><script type="module">
-const $=id=>document.getElementById(id);
-const log=$('log');
-let file=null;
-let previewUrl=null;
+<div id="status" class="status">في انتظار الاختبار</div>
+<div id="log">لم يبدأ الاختبار بعد.</div>
+</div></div><script type="module">
+import { pipeline } from 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1';
 
-function say(s){
- log.textContent+='\n'+s;
- log.scrollTop=log.scrollHeight;
+const fileInput = document.getElementById('file');
+const preview = document.getElementById('preview');
+const logBox = document.getElementById('log');
+const statusBox = document.getElementById('status');
+const mobileBtn = document.getElementById('mobileBtn');
+const siglipBtn = document.getElementById('siglipBtn');
+
+let selectedFile = null;
+let imageURL = null;
+
+function log(message) {
+  logBox.textContent += '\n' + message;
 }
 
-$('photo').addEventListener('change',e=>{
- file=e.target.files&&e.target.files[0];
- if(!file)return;
+function setStatus(message) {
+  statusBox.textContent = message;
+}
 
- if(previewUrl)URL.revokeObjectURL(previewUrl);
- previewUrl=URL.createObjectURL(file);
- $('preview').src=previewUrl;
- $('preview').hidden=false;
+function lockButtons(locked) {
+  mobileBtn.disabled = locked;
+  siglipBtn.disabled = locked;
+}
 
- log.textContent='الصورة: '+file.name+
- ' ('+(file.size/1024/1024).toFixed(2)+' MB)';
+fileInput.addEventListener('change', () => {
+  selectedFile = fileInput.files[0] || null;
+
+  if (!selectedFile) return;
+
+  if (imageURL) URL.revokeObjectURL(imageURL);
+
+  imageURL = URL.createObjectURL(selectedFile);
+  preview.src = imageURL;
+  preview.hidden = false;
+
+  logBox.textContent = 'تم اختيار الصورة: ' + selectedFile.name;
+  setStatus('الصورة جاهزة للاختبار');
 });
 
-async function run(kind){
- if(!file){
-  alert('اختار صورة الأول');
-  return;
- }
-
- const buttons=[$('mobile'),$('siglip')];
- buttons.forEach(b=>b.disabled=true);
-
- const started=performance.now();
- log.textContent='تحميل مكتبة Transformers.js...';
-
- try{
-  const T=await import(
-   'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1'
-  );
-
-  T.env.allowLocalModels=false;
-
-  const url=kind==='mobile'
-   ?'plhery/mobileclip2-onnx'
-   :'onnx-community/siglip2-base-patch16-224-ONNX';
-
-  say('النموذج: '+url);
-
-  let processor,model;
-
-  if(kind==='mobile'){
-   processor=await T.AutoProcessor.from_pretrained(url,{
-    config_file_name:'onnx/s2/preprocessor_config.json'
-   });
-
-   model=await T.CLIPVisionModelWithProjection.from_pretrained(url,{
-    device:'wasm',
-    dtype:'fp32',
-    model_file_name:'onnx/s2/vision_model',
-    progress_callback:p=>{
-     if(p&&p.file&&p.total){
-      say('تحميل '+p.file+': '+
-       Math.round(100*p.loaded/p.total)+'%');
-     }
-    }
-   });
-  }else{
-   processor=await T.AutoProcessor.from_pretrained(url);
-
-   model=await T.AutoModel.from_pretrained(url,{
-    device:'wasm',
-    dtype:'fp32',
-    progress_callback:p=>{
-     if(p&&p.file&&p.total){
-      say('تحميل '+p.file+': '+
-       Math.round(100*p.loaded/p.total)+'%');
-     }
-    }
-   });
+async function runTest(modelId, label) {
+  if (!selectedFile || !imageURL) {
+    alert('اختار صورة معدة الأول');
+    return;
   }
 
-  say('اكتمل تحميل النموذج. تجهيز الصورة...');
+  lockButtons(true);
+  logBox.textContent = '';
+  setStatus('جاري الاختبار...');
 
-  const image=await T.RawImage.fromURL(previewUrl);
-  const inputs=await processor(image);
+  let start = performance.now();
 
-  const t0=performance.now();
-  const out=await model(inputs);
-  const elapsed=Math.round(performance.now()-t0);
+  try {
+    log('تحميل مكتبة Transformers.js...');
+    log('النموذج: ' + modelId);
 
-  const candidate=
-   out.image_embeds||
-   out.pooler_output||
-   out.last_hidden_state;
+    const extractor = await pipeline(
+      'image-feature-extraction',
+      modelId,
+      {
+        device: 'wasm',
+        dtype: 'fp32',
+        progress_callback: (progress) => {
+          if (progress.status === 'progress') {
+            const percent = progress.progress
+              ? Math.round(progress.progress)
+              : '';
 
-  if(!candidate){
-   throw new Error(
-    'لم أجد مخرج embedding معروف. المفاتيح: '+
-    Object.keys(out).join(', ')
-   );
+            log('تحميل ' + (progress.file || progress.name || 'ملف') +
+              (percent !== '' ? ': ' + percent + '%' : ''));
+          } else if (progress.status) {
+            log('الحالة: ' + progress.status);
+          }
+        }
+      }
+    );
+
+    log('تم تحميل النموذج.');
+    log('بدء تحليل الصورة...');
+
+    const inferenceStart = performance.now();
+
+    const output = await extractor(imageURL);
+
+    const inferenceTime = Math.round(performance.now() - inferenceStart);
+    const totalTime = Math.round(performance.now() - start);
+
+    let tensor = output;
+
+    if (Array.isArray(output)) tensor = output[0];
+
+    if (tensor && tensor.data) {
+      log('عدد عناصر المتجه: ' + tensor.data.length);
+      log('أبعاد المتجه: ' + JSON.stringify(tensor.dims || []));
+    } else {
+      log('تم تنفيذ النموذج وإرجاع نتيجة.');
+      log('نوع النتيجة: ' + typeof output);
+      log('تفاصيل: ' + JSON.stringify(output).slice(0, 1000));
+    }
+
+    log('زمن تحليل الصورة: ' + inferenceTime + ' ms');
+    log('الزمن الكلي: ' + totalTime + ' ms');
+
+    setStatus('نجح تشغيل ' + label);
+  } catch (error) {
+    log('فشل الاختبار: ' + (error.message || error));
+    if (error.stack) log(error.stack);
+    setStatus('فشل تشغيل ' + label);
+  } finally {
+    lockButtons(false);
   }
-
-  const data=candidate.data||candidate;
-  const len=data.length||0;
-
-  let norm=0;
-  for(let i=0;i<len;i++)norm+=data[i]*data[i];
-  norm=Math.sqrt(norm);
-
-  say('نجح تشغيل الصورة.');
-  say('زمن الاستدلال: '+elapsed+' ms');
-  say('أبعاد المخرج: '+
-   (candidate.dims?candidate.dims.join(' × '):'غير متاحة'));
-  say('طول المتجه: '+len);
-  say('طول المتجه الحسابي: '+norm.toFixed(4));
-  say('الزمن الإجمالي: '+
-   Math.round(performance.now()-started)+' ms');
-  say('الاختبار يثبت التحميل والتشغيل فقط، وليس دقة التعرف على المعدات.');
-
- }catch(err){
-  say('فشل الاختبار: '+
-   (err&&err.message?err.message:String(err)));
-
-  say('التفاصيل: '+
-   (err&&err.stack?err.stack.slice(0,900):'غير متاحة'));
- }finally{
-  buttons.forEach(b=>b.disabled=false);
- }
 }
 
-$('mobile').onclick=()=>run('mobile');
-$('siglip').onclick=()=>run('siglip');
+mobileBtn.addEventListener('click', () => {
+  runTest('plhery/mobileclip2-onnx', 'MobileCLIP2 S2');
+});
+
+siglipBtn.addEventListener('click', () => {
+  runTest('onnx-community/siglip2-base-patch16-224-ONNX', 'SigLIP2 Base');
+});
 </script></body>
 </html>
