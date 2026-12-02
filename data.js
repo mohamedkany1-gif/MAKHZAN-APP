@@ -16,7 +16,19 @@
   D.t = D.t || {}; ['items', 'item_ids', 'documents', 'document_lines', 'equipment'].forEach(k => { D.t[k] = D.t[k] || []; });
   const persist = () => { try { localStorage.setItem(KEY, JSON.stringify(D)); } catch (e) { alert('مساحة التخزين على الموبايل خلصت. اعمل نسخة احتياطية وامسح صور قديمة.'); } };
 
-  function chk(r) { if (r.error) throw new Error(r.error.message || String(r.error)); return r.data; }
+  function chk(r) {
+    if (r.error) {
+      // the technical detail stays in the console; the screen gets a short generic message (no table/policy names)
+      console.error('db', r.error.code, r.error.message);
+      const c = String(r.error.code || ''), m = String(r.error.message || '');
+      if (/no access/i.test(m)) throw new Error('الحساب ده مش مضاف للمخزن. كلم مدير المخزن.');
+      if (c === '42501' || /row-level security|permission denied|JWT|not allowed|admins only/i.test(m)) throw new Error('مفيش صلاحية للعملية دي.');
+      if (/password too short/i.test(m)) throw new Error('كلمة السر قصيرة (8 حروف على الأقل).');
+      if (/user not found/i.test(m)) throw new Error('المستخدم ده مش موجود في المخزن.');
+      throw new Error('مشكلة في الاتصال بالسيرفر. جرّب تاني.');
+    }
+    return r.data;
+  }
 
   DB.init = async function () {
     if (!cloud) { DB.ws = 'demo'; DB.user = { email: 'demo@local' }; return { ok: true }; }
@@ -24,7 +36,10 @@
     const s = (await sb.auth.getSession()).data.session;
     if (!s) return { ok: false, needLogin: true };
     DB.user = s.user;
-    DB.ws = chk(await sb.rpc('bootstrap_workspace', { p_name: 'Sigma' }));
+    const b = await sb.rpc('bootstrap_workspace', { p_name: 'Sigma' });
+    if (b.error && /no access/i.test(b.error.message || '')) return { ok: false, noAccess: true };
+    DB.ws = chk(b);
+    try { const m = await sb.from('members').select('role').eq('user_id', s.user.id).limit(1); DB.isAdmin = !!(m.data && m.data[0] && m.data[0].role === 'admin'); } catch (x) { DB.isAdmin = false; }
     return { ok: true };
   };
   // login by NAME: the name maps to an internal email behind the scenes (Arabic names are hex-encoded)
@@ -38,7 +53,10 @@
     const r = await sb.auth.signInWithPassword({ email: DB.nameToEmail(name), password });
     if (r.error) throw new Error('الاسم أو كلمة السر غلط');
   };
-  DB.changePassword = async function (pw) { if (!cloud) return; const r = await sb.auth.updateUser({ password: pw }); if (r.error) throw new Error(r.error.message); };
+  DB.changePassword = async function (pw) { if (!cloud) return; const r = await sb.auth.updateUser({ password: pw }); if (r.error) throw new Error('مقدرتش أغيّر كلمة السر. جرّب كلمة أقوى أو سجّل دخول تاني.'); };
+  // admin only (the server checks the role again; these are not hidden-button security)
+  DB.adminAdd = async function (name) { return chk(await sb.rpc('admin_add_member', { p_email: DB.nameToEmail(name) })); };
+  DB.adminReset = async function (name, pw) { return chk(await sb.rpc('admin_reset_password', { p_email: DB.nameToEmail(name), p_new: pw })); };
   DB.logout = async function () { if (cloud) await sb.auth.signOut(); };
 
   async function cloudAll(t, withDeleted) {

@@ -1,7 +1,8 @@
 // caches the app shell so it opens fast; data always comes live from the server
-const V='sigma-store-v29';
-const FILES=['index.html','app.css','config.js','logo.png','icon-192.png','icon-512.png','icon-maskable-512.png','apple-touch-icon.png','manifest.json','logo.js','fittings.js','util.js','data.js','sheet.js','app.js','vision.js','equip_data.js','local.js','equip.js','supabase.js','exceljs.js','jszip.js','qrcode.js','jsqr.js','extras.js'];
-self.addEventListener('install',e=>{e.waitUntil(caches.open(V).then(c=>c.addAll(FILES)));self.skipWaiting()});
+const V='sigma-store-v42';
+const FILES=['index.html','app.css','config.js','logo.png','icon-192.png','icon-512.png','icon-maskable-512.png','apple-touch-icon.png','manifest.json','logo.js','fittings.js','util.js','data.js','sheet.js','app.js','vision.js','equip_data.js','local.js','equip.js','supabase.js','exceljs.js','jszip.js','qrcode.js','jsqr.js','extras.js','cairo.woff2','cat_meta.js'];
+const IMGS=[0,1,2,3,4,5,6,7].map(n=>'cat_img_'+n+'.js');
+self.addEventListener('install',e=>{e.waitUntil(caches.open(V).then(c=>c.addAll(FILES).then(()=>Promise.all(IMGS.map(f=>c.add(f).catch(()=>{}))))));self.skipWaiting()});
 self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x!==V&&x!=='sigma-models').map(x=>caches.delete(x)))));self.clients.claim()});
 self.addEventListener('fetch',e=>{const u=new URL(e.request.url);if(u.origin!==location.origin||e.request.method!=='GET')return;e.respondWith(fetch(e.request).then(r=>{const c=r.clone();caches.open(V).then(x=>x.put(e.request,c));return r}).catch(()=>caches.match(e.request)))});
 

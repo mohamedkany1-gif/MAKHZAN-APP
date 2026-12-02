@@ -1,6 +1,7 @@
+@font-face{font-family:'Cairo';src:url(cairo.woff2) format('woff2');font-weight:400 800;font-style:normal;font-display:swap}
 /* مخزني - app theme (navy + amber), print sheet below is untouched */
 :root{--bg:#0a0e1a;--bg2:#10162a;--card:#131a2e;--line:#232c4a;--tx:#eef1fb;--mut:#8a93b0;--am:#ff5d6a;--amt:#fff;--gr:#6ee7a8;--grb:#10302a;--rd:#d92d3a;--nv:#1b2340}
-*{box-sizing:border-box;margin:0;font-family:'Noto Sans Arabic','Noto Naskh Arabic',-apple-system,'Segoe UI',Tahoma,sans-serif}
+*{box-sizing:border-box;margin:0;font-family:'Cairo','Noto Sans Arabic',-apple-system,'Segoe UI',Tahoma,sans-serif}
 html,body{background:var(--bg);color:var(--tx);overflow-x:hidden}
 body{direction:rtl;max-width:520px;margin:0 auto;min-height:100vh;padding-bottom:96px}
 a{color:var(--am)}
@@ -268,7 +269,7 @@ input,select,textarea{background:var(--bg2)}
 
 /* ===== MAKHZAN light design (final, overrides dark theme) ===== */
 :root{--bg:#F3F5F8;--bg2:#EEF1F6;--card:#fff;--line:#E1E6EE;--tx:#0F1B2D;--mut:#556070;--am:#F59E0B;--amt:#0F1B2D;--gr:#15803d;--grb:#DCFCE7;--rd:#F59E0B;--nv:#0F1B2D}
-body{font-family:Cairo,'Noto Sans Arabic',Tahoma,sans-serif}input,select,textarea,button{font-family:inherit}
+body{font-family:'Cairo','Noto Sans Arabic',Tahoma,sans-serif}input,select,textarea,button{font-family:inherit}
 html,body{background:var(--bg);color:var(--tx)}
 .msig{width:44px;height:44px;border-radius:12px;background:#F59E0B;color:#0F1B2D;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:26px;line-height:1;font-family:Arial,sans-serif;flex:none}
 .top{background:none;border:0;padding:46px 20px 10px}.top h1{color:var(--tx);font-size:24px;font-weight:800;padding-left:60px}.top p{color:var(--mut);font-size:13px;padding-left:60px}
@@ -386,3 +387,7 @@ input,select,textarea{background:#fff;color:var(--tx);border:1px solid #CBD3DF;b
 @media (prefers-reduced-motion:reduce){.lga::before{animation:none;opacity:.35}.lga .msig,.lga .sh,.lga .bx{animation:none!important;opacity:1!important;transform:none!important}}
 
 .top h1,.top p{padding-left:0!important;padding-right:0}.top .sigt{display:none!important}.acp{padding-top:22px}
+.eqty{font-size:12px;font-weight:700;color:#0b6b4f;margin-top:3px}
+
+/* permit sheet, labels and reports keep their original print font (match permit 2673) */
+.sheet *,.lbl *,.rptp *{font-family:'Noto Sans Arabic','Noto Naskh Arabic',-apple-system,'Segoe UI',Tahoma,sans-serif}

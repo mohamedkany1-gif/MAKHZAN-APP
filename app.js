@@ -22,7 +22,7 @@
   const LOGO = '<svg viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg" aria-label="MAKHZAN"><rect width="512" height="512" rx="112" fill="#0F1B2D"/><g fill="#F59E0B"><rect x="100" y="88" width="30" height="336" rx="8"/><rect x="382" y="88" width="30" height="336" rx="8"/><rect x="100" y="176" width="312" height="24" rx="8"/><rect x="100" y="282" width="312" height="24" rx="8"/><rect x="100" y="388" width="312" height="24" rx="8"/></g><g fill="#fff"><rect x="150" y="118" width="76" height="58" rx="8"/><rect x="244" y="134" width="56" height="42" rx="8"/><rect x="318" y="108" width="46" height="68" rx="8"/><rect x="150" y="224" width="58" height="58" rx="8"/><rect x="226" y="204" width="90" height="78" rx="8"/><rect x="150" y="330" width="96" height="58" rx="8"/><rect x="268" y="316" width="70" height="72" rx="8"/></g></svg>';
   const LOGO_A = '<svg viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg" aria-label="MAKHZAN"><rect width="512" height="512" rx="112" fill="#0F1B2D"/><g class="sh" fill="#F59E0B"><rect x="100" y="88" width="30" height="336" rx="8"/><rect x="382" y="88" width="30" height="336" rx="8"/><rect x="100" y="176" width="312" height="24" rx="8"/><rect x="100" y="282" width="312" height="24" rx="8"/><rect x="100" y="388" width="312" height="24" rx="8"/></g><rect class="bx" style="--i:0" x="150" y="330" width="96" height="58" rx="8" fill="#fff"/><rect class="bx" style="--i:1" x="268" y="316" width="70" height="72" rx="8" fill="#fff"/><rect class="bx" style="--i:2" x="150" y="224" width="58" height="58" rx="8" fill="#fff"/><rect class="bx" style="--i:3" x="226" y="204" width="90" height="78" rx="8" fill="#fff"/><rect class="bx" style="--i:4" x="150" y="118" width="76" height="58" rx="8" fill="#fff"/><rect class="bx" style="--i:5" x="244" y="134" width="56" height="42" rx="8" fill="#fff"/><rect class="bx" style="--i:6" x="318" y="108" width="46" height="68" rx="8" fill="#fff"/></svg>';
   const SIG = '<div class=msig>' + LOGO + '</div>';
-  const top = (h, p) => `<div class=top><h1>${h}</h1>${p ? '<p>' + p + '</p>' : ''}</div>` ;
+  const top = (h, p) => `<div class=top><h1>${e(h)}</h1>${p ? '<p>' + p + '</p>' : ''}</div>` ;
   function setPage(html, on) { app.innerHTML = html + (on ? nav(on) : ''); hydrate(); window.scrollTo(0, 0); }
   async function hydrate() {
     document.querySelectorAll('img[data-p]').forEach(async im => { const u = await DB.photoUrl(im.dataset.p); if (u) im.src = u; });
@@ -311,14 +311,14 @@ ${window.Vision ? Vision.settingsCard() : ''}
     out: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg>',
     chev: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg>'
   };
-  const SECS = [['late', 'تنبيه العهدة المتأخرة', 'bell'], ['backup', 'النسخ الاحتياطي والاستعادة', 'save'], ['tpl', 'قالب الطباعة', 'doc'], ['xl', 'إكسيل (استيراد وتصدير)', 'xl'], ['vision', 'التعرف على الصور', 'cam'], ['trash', 'السلة', 'bin'], ['acct', 'الحساب والأمان', 'user']];
+  const SECS = [['cloud', 'ربط السحابة (Supabase)', 'save'], ['late', 'تنبيه العهدة المتأخرة', 'bell'], ['backup', 'النسخ الاحتياطي والاستعادة', 'save'], ['tpl', 'قالب الطباعة', 'doc'], ['xl', 'إكسيل (استيراد وتصدير)', 'xl'], ['vision', 'التعرف على الصور', 'cam'], ['trash', 'السلة', 'bin'], ['acct', 'الحساب والأمان', 'user']];
   const SECK = { late: 'تنبيه العهدة', backup: 'النسخ الاحتياطي', tpl: 'قالب الطباعة', xl: 'إكسيل', vision: 'الصور', trash: 'السلة', acct: 'الحساب' };
   A.secT = k => { S.secOpen = S.secOpen || {}; S.secOpen[k] = !S.secOpen[k]; const b = document.getElementById('acs_' + k), r = document.getElementById('acr_' + k); if (b) b.hidden = !S.secOpen[k]; if (r) r.classList.toggle('on', !!S.secOpen[k]); };
   A.acctPage = function (cards) {
     const tmp = document.createElement('div'); tmp.innerHTML = cards; const by = {};
     const kw = { late: ['تنبيه العهدة'], backup: ['النسخ الاحتياطي'], tpl: ['قالب الطباعة'], xl: ['إكسيل'], vision: ['تمييز الصور', 'التعرف على الصور'], trash: ['السلة'], acct: ['الحساب'] };
     Array.from(tmp.children).forEach(c => { const tx = (c.querySelector('b') || c).textContent || ''; const k = Object.keys(kw).find(k => kw[k].some(w => tx.indexOf(w) >= 0)); if (k) by[k] = (by[k] || '') + c.outerHTML; else by.other = (by.other || '') + c.outerHTML; });
-    const cloud = DB.mode === 'cloud'; S.secOpen = S.secOpen || {};
+    const cloud = DB.mode === 'cloud'; S.secOpen = S.secOpen || {}; by.cloud = A.cloudCard();
     const rows = SECS.filter(s => by[s[0]]).map(s => `<div class="acr${S.secOpen[s[0]] ? ' on' : ''}" id=acr_${s[0]} onclick="A.secT('${s[0]}')"><span class=aci>${AI[s[2]]}</span><span class=acl>${s[1]}</span><span class=acc>${AI.chev}</span></div><div class=acb id=acs_${s[0]} ${S.secOpen[s[0]] ? '' : 'hidden'}>${by[s[0]]}</div>`).join('');
     return `<div class=top><h1>حسابي</h1></div>
 <div class=acp><div class=acn>محمد</div><div class=acm>${cloud ? e(DB.user.email) : 'مدير المخزن · نسخة تجريبية على الموبايل'}</div><div class=acpill>المخزن الرئيسي</div></div>
@@ -369,6 +369,22 @@ ${window.Vision ? Vision.settingsCard() : ''}
     await DB.saveMany('item_ids', [{ item_id: i1, kind: 'SN', value: '2338257' }]); await reload(); if (quiet === true) return; toast('اتملت بيانات تجريبية'); A.go('#/home');
   });
 
+
+  // ---------------- cloud status (URL + anon key come from config.js only) ----------------
+  A.cloudCard = () => {
+    if (DB.mode !== 'cloud') return `<div class=card><b>وضع محلي</b><div class=sm>التطبيق شغال محلي على الموبايل ده بس. لتفعيل قاعدة البيانات المشتركة: حط رابط Supabase والمفتاح في ملف config.js.</div></div>`;
+    setTimeout(A.cloudCheck, 50);
+    return `<div class=card><b>متصل بالسحابة ✓</b><div class=sm>البيانات على السيرفر ومحمية بالحساب.</div><div class=sm id=cl_msg>بفحص...</div>${DB.isAdmin ? `<hr><b>إدارة المستخدمين (مدير بس)</b><input id=ad_nm placeholder="اسم المستخدم" autocapitalize=off autocomplete=off><input id=ad_pw type=password placeholder="كلمة سر جديدة (8 حروف على الأقل)" autocomplete=new-password><button class="btn sm" onclick="A.adReset()">غيّر كلمة سره</button><button class="btn sm sec" onclick="A.adAdd()">ضيفه للمخزن</button><div class=sm>الحساب نفسه بيتعمل من لوحة Supabase، وبعدين تضيفه هنا.</div>` : ''}</div>`;
+  };
+  A.adReset = () => guard(async () => { const n = $('#ad_nm').value.trim(), p = $('#ad_pw').value; if (!n || !p) return alert('اكتب الاسم وكلمة السر الجديدة.'); if (p.length < 8) return alert('كلمة السر 8 حروف على الأقل.'); if (!confirm('تغيّر كلمة سر "' + n + '"؟ هيتسجل خروجه من كل الأجهزة.')) return; await DB.adminReset(n, p); $('#ad_pw').value = ''; toast('كلمة السر اتغيّرت ✓'); });
+  A.adAdd = () => guard(async () => { const n = $('#ad_nm').value.trim(); if (!n) return alert('اكتب اسم المستخدم.'); await DB.adminAdd(n); toast('اتضاف للمخزن ✓'); });
+  A.cloudCheck = async () => {
+    const C = window.ERP_CONFIG || {}, u = String(C.SUPABASE_URL || '').replace(/\/+$/, ''), H = { apikey: C.SUPABASE_ANON_KEY || '' }; const w = [];
+    try { const r = await fetch(u + '/auth/v1/settings', { headers: H }); if (r.ok) { const j = await r.json(); if (j.disable_signup === false) w.push('تنبيه: التسجيل العام مفتوح في Supabase. اقفله من Authentication عشان محدش غريب يعمل حساب.'); } } catch (x) { w.push('مفيش اتصال بالسيرفر.'); }
+    try { const t = await fetch(u + '/rest/v1/items?select=id&limit=1', { headers: H }); if (t.status === 404) w.push('الجداول مش متعملة. شغّل SQL خطوة 1.'); } catch (x) { }
+    const m = document.getElementById('cl_msg'); if (m) { m.textContent = w.length ? w.join(' · ') : 'كل حاجة تمام ✓ (التسجيل العام مقفول والجداول موجودة)'; m.style.color = w.length ? '#d92d3a' : '#0a8f4e'; m.style.fontWeight = 700; }
+  };
+
   // ---------------- login & boot ----------------
   const LOCK = {
     has: () => !!localStorage.getItem('sg_pin'),
@@ -382,11 +398,16 @@ ${window.Vision ? Vision.settingsCard() : ''}
     app.innerHTML = `<div class=lgp>${RING}<div class="lglogo lga"><div class=msig>${LOGO_A}</div></div>
 <div class=lgt><b>MAKHZAN ERP</b><span>MAKHZAN ERP · دخول مشفر</span></div>
 <div class=lgf><input id=nm placeholder="الاسم" autocomplete="username" autocapitalize=off><input id=pw type=password placeholder="كلمة السر" autocomplete="current-password" onkeydown="if(event.key==='Enter')A.doLogin()"><div class=lgb onclick="A.doLogin()">دخول</div>
-<div class=lgl><span onclick="A.forgot()">نسيت كلمة السر؟</span></div></div>
+<div class=lgl><span onclick="A.forgot()">كلم مدير المخزن</span></div></div>
 <div class=lgfp>${FP}</div><div class=lgn>${msg || 'بيانات المخزن مشفّرة · نسخ احتياطي تلقائي'}</div></div>`;
   }
-  A.doLogin = () => guard(async () => { await DB.login($('#nm').value, $('#pw').value); localStorage.removeItem('sg_out'); sessionStorage.setItem('sg_ok', '1'); const u = new URL(location.href); u.search = ''; location.replace(u.toString()); });
-  A.forgot = () => alert('كلمة السر بتتغير من جوه التطبيق: إعدادات ← تغيير كلمة السر (وانت داخل).\nلو نسيتها خالص: تتصفّر من لوحة Supabase (Authentication ← Users ← Reset password)، لأن الدخول بالاسم مش بالإيميل.');
+  A.doLogin = () => guard(async () => {
+    // lock after 5 wrong tries (30s, doubling, max 15 min). The server also rate-limits sign-ins.
+    let lk = {}; try { lk = JSON.parse(localStorage.getItem('sg_lk') || '{}'); } catch (x) { }
+    if (lk.until && Date.now() < lk.until) return toast('محاولات غلط كتير. استنى ' + Math.ceil((lk.until - Date.now()) / 1000) + ' ثانية');
+    try { await DB.login($('#nm').value, $('#pw').value); } catch (x) { const n = (lk.n || 0) + 1, o = { n }; if (n >= 5) o.until = Date.now() + Math.min(900, 30 * Math.pow(2, n - 5)) * 1000; localStorage.setItem('sg_lk', JSON.stringify(o)); throw new Error('الاسم أو كلمة السر غلط'); }
+    localStorage.removeItem('sg_lk'); localStorage.removeItem('sg_out'); sessionStorage.setItem('sg_ok', '1'); const u = new URL(location.href); u.search = ''; location.replace(u.toString()); });
+  A.forgot = () => alert('مفيش استرجاع كلمة سر بنفسك. كلم مدير المخزن وهو يغيّرها لك.');
   function lockScreen(onOk, demo) {
     document.body.classList.add('lg'); let pin = '', tries = 0;
     const dots = () => '<i class=' + (pin.length > 0 ? 'on' : '') + '></i><i class=' + (pin.length > 1 ? 'on' : '') + '></i><i class=' + (pin.length > 2 ? 'on' : '') + '></i><i class=' + (pin.length > 3 ? 'on' : '') + '></i>';
@@ -432,7 +453,7 @@ ${window.Vision ? Vision.settingsCard() : ''}
   async function boot() {
     app.innerHTML = '<div class=card>بحمّل...</div>';
     const r = await DB.init().catch(x => { app.innerHTML = '<div class=card>مش قادر يتصل بالسيرفر: ' + e(x.message) + '<br>اتأكد من النت والإعدادات.</div>'; return null; });
-    if (!r) return; if (r.needLogin || /login=1/.test(location.search) || localStorage.getItem('sg_out')) return loginScreen();
+    if (!r) return; if (r.noAccess) { document.body.classList.add('lg'); app.innerHTML = '<div class=lgp><div class=lgt><b>MAKHZAN ERP</b><span>الحساب ده مش مضاف للمخزن. كلم مدير المخزن.</span></div><div class=lgf><div class=lgb onclick="A.logout()">خروج</div></div></div>'; return; } if (r.needLogin || /login=1/.test(location.search) || localStorage.getItem('sg_out')) return loginScreen();
     const q = location.search;
     if (/lock=1/.test(q)) return lockScreen(() => { }, true);
     if (DB.mode === 'cloud' && LOCK.has() && !sessionStorage.getItem('sg_ok')) return lockScreen(start);

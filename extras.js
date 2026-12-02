@@ -92,6 +92,15 @@
   // ---------- item card header + export ----------
   const itemRows = i => matchLines(i).map(l => { const d = S().docs.find(x => x.id === l.document_id); return d ? { d, date: d.doc_date || '', no: d.doc_no || '', type: (U.DOC_TYPES[d.doc_type] || {}).ar || '', desc: l.description || '', sn: l.sn || '', qty: +l.qty || 0, who: d.receiver || d.customer || '', k: dirOf(d.doc_type) } : null; }).filter(Boolean).sort((a, b) => String(b.date).localeCompare(String(a.date)));
   X.stock = i => { const rows = itemRows(i), q = k => rows.filter(r => r.k === k).reduce((a, r) => a + r.qty, 0), dm = rows.find(r => r.k !== 'n'), sh = S().ids.find(x => x.item_id === i.id && x.kind === 'SHELF'); return { n: rows.length, inn: q('in'), out: q('out'), net: q('in') - q('out'), last: dm || null, shelf: sh ? sh.value : '' }; };
+  X.eqStock = (items, names) => {
+    const s = S(), seen = new Map(); items.forEach(i => matchLines(i).forEach(l => seen.set(l.id, l)));
+    const nn = names.map(U.norm).filter(n => n.length > 2); s.lines.forEach(l => { if (nn.includes(U.norm(l.description))) seen.set(l.id, l); });
+    const rows = [...seen.values()].filter(l => !l.struck).map(l => { const d = s.docs.find(z => z.id === l.document_id); return d ? { k: dirOf(d.doc_type), qty: +l.qty || 0, sn: l.sn || '' } : null; }).filter(Boolean);
+    const q = k => rows.filter(r => r.k === k).reduce((a, r) => a + r.qty, 0), moved = rows.filter(r => r.k !== 'n');
+    const ids = []; items.forEach(i => s.ids.filter(z => z.item_id === i.id && z.kind !== 'SECTION' && z.kind !== 'SHELF').forEach(z => ids.push(z.value)));
+    const sns = [...new Set(rows.map(r => r.sn).filter(Boolean).concat(ids))];
+    return { moved: moved.length, inn: q('in'), out: q('out'), net: q('in') - q('out'), sns };
+  };
   X.stat = i => { const dm = itemRows(i).find(r => r.k !== 'n'); return dm ? `<div style="margin-top:6px"><span class="stb ${dm.k === 'out' ? 'out' : 'in'}">${dm.k === 'out' ? 'خرج' : 'في المخزن'}</span></div>` : ''; };
   X.itemHead = function (i) {
     const rows = itemRows(i), dm = rows.find(r => r.k !== 'n'), sh = S().ids.find(x => x.item_id === i.id && x.kind === 'SHELF');

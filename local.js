@@ -44,14 +44,15 @@
   L.saveE = async e => { S().settings = Object.assign({}, S().settings, { vemb: e }); await DB.saveSettings(S().settings); };
   const rows = () => (S().equip || []).filter(r => !r.deleted_at);
   const imgSrc = r => r.img_thumb || r.img_inline || '';
-  L.textOf = r => 'a photo of a ' + (r.name_en || r.name_ar) + (r.category ? ', ' + r.category : '') + ', oilfield equipment';
+  L.textOf = r => 'a photo of a ' + (/ستانلس|stainless/i.test((r.name_en || '') + (r.name_ar || '')) ? 'stainless steel ' : '') + String(r.name_en || r.name_ar).replace(/\s*ستانلس\s*/g, ' ').trim() + (r.category ? ', ' + r.category : '') + ', oilfield equipment';
   // compute the missing embeddings (built-in text + library picture for each item). cb({done,total})
   L.sync = async function (cb) {
+    if (window.Equip && Equip.loadAllImgs) { try { await Equip.loadAllImgs(); await Equip.load(); } catch (x) { } }
     if (window.Equip && !rows().length) { try { await Equip.load(); } catch (x) { } }
     const e = L.E(), list = rows(); let done = 0, dirty = false;
     for (const r of list) {
       const it = e[r.id] = e[r.id] || { t: null, i: [] };
-      if (!it.t) { it.t = await L.embedText(L.textOf(r)); dirty = true; }
+      const tx = L.textOf(r); if (!it.t || it.tx !== tx) { it.t = await L.embedText(tx); it.tx = tx; dirty = true; }
       if (!it.i.some(x => x.k === 'lib') && imgSrc(r)) { try { it.i.push({ k: 'lib', v: await L.embedImage(imgSrc(r)) }); dirty = true; } catch (x) { } }
       cb && cb({ done: ++done, total: list.length });
     }

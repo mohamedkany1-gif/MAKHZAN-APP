@@ -118,7 +118,7 @@
     if (window.Equip && Equip.offline) return H().toast('جدول المعدات لسه متعملش في Supabase (شغّل خطوة SQL)');
     const nk = s => String(s || '').trim().toLowerCase().replace(/\s+/g, ' ');
     const same = (H().S.equip || []).find(r => !r.deleted_at && (nk(r.name_ar) === nk(ar) || (en && nk(r.name_en) === nk(en))));
-    if (same) { await V.isIt(same.id); return; }
+    if (same && !confirm('فيه معدة بنفس الاسم. تضيف واحدة جديدة برضه؟ (إلغاء = افتح الموجودة)')) { await V.isIt(same.id); return; }
     const id = DB.uid(), path = await DB.uploadPhoto(await U.resizeImage(dataBlob(ST.img), 900));
     await DB.save('equipment', { id, name_ar: ar, name_en: en, function_text: (ST.ex && ST.ex.used && ST.ex.used.v) || '', explanation: '', parts: '', category: '', image_path: path, is_photo: true, is_builtin: false, credit: 'صورة من المستخدم', license: '', sort: 999 });
     let fp = false;
