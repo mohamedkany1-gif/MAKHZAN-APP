@@ -5,7 +5,9 @@
   if (!(C.SUPABASE_URL && C.SUPABASE_ANON_KEY) || C.EQUIPMENT_TABLE) TABLES.push('equipment');
   const now = () => new Date().toISOString();
   const uid = () => (crypto.randomUUID ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => { const r = Math.random() * 16 | 0; return (c === 'x' ? r : (r & 3 | 8)).toString(16); }));
-  const cloud = !!(C.SUPABASE_URL && C.SUPABASE_ANON_KEY);
+  // TEST_MODE = وضع الاختبار: بيشتغل على الموبايل بس من غير شاشة دخول ومن غير سيرفر
+  const TEST = !!C.TEST_MODE;
+  const cloud = !TEST && !!(C.SUPABASE_URL && C.SUPABASE_ANON_KEY);
   const DB = { mode: cloud ? 'cloud' : 'demo', ws: null, user: null, uid, now, TABLES };
   let sb = null;
 

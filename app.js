@@ -39,7 +39,8 @@
   const LOGO_A = '<svg viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg" aria-label="MAKHZAN"><rect width="512" height="512" rx="112" fill="#0F1B2D"/><g class="sh" fill="#F59E0B"><rect x="100" y="88" width="30" height="336" rx="8"/><rect x="382" y="88" width="30" height="336" rx="8"/><rect x="100" y="176" width="312" height="24" rx="8"/><rect x="100" y="282" width="312" height="24" rx="8"/><rect x="100" y="388" width="312" height="24" rx="8"/></g><rect class="bx" style="--i:0" x="150" y="330" width="96" height="58" rx="8" fill="#fff"/><rect class="bx" style="--i:1" x="268" y="316" width="70" height="72" rx="8" fill="#fff"/><rect class="bx" style="--i:2" x="150" y="224" width="58" height="58" rx="8" fill="#fff"/><rect class="bx" style="--i:3" x="226" y="204" width="90" height="78" rx="8" fill="#fff"/><rect class="bx" style="--i:4" x="150" y="118" width="76" height="58" rx="8" fill="#fff"/><rect class="bx" style="--i:5" x="244" y="134" width="56" height="42" rx="8" fill="#fff"/><rect class="bx" style="--i:6" x="318" y="108" width="46" height="68" rx="8" fill="#fff"/></svg>';
   const SIG = '<div class=msig>' + LOGO + '</div>';
   const top = (h, p) => `<div class=top><h1>${e(h)}</h1>${p ? '<p>' + p + '</p>' : ''}</div>` ;
-  function setPage(html, on) { app.innerHTML = html + (on ? nav(on) : ''); hydrate(); window.scrollTo(0, 0); }
+  const TESTMODE = () => !!(window.ERP_CONFIG && window.ERP_CONFIG.TEST_MODE);
+  function setPage(html, on) { app.innerHTML = (TESTMODE() ? '<div class=tmode>وضع الاختبار · البيانات على الموبايل بس (مفيش سيرفر)</div>' : '') + html + (on ? nav(on) : ''); hydrate(); window.scrollTo(0, 0); }
   async function hydrate() {
     document.querySelectorAll('img[data-p]').forEach(async im => { const u = await DB.photoUrl(im.dataset.p); if (u) im.src = u; });
     document.querySelectorAll('.scale[data-fit]').forEach(sc => { const sh = sc.firstElementChild; if (!sh) return; A.fitSheet(sh, false); sh.style.zoom = '0.8'; });
@@ -52,7 +53,7 @@
     try {
       if (h[0] === 'home') return home();
       if (h[0] === 'docs') return docs();
-      if (h[0] === 'types') return types();
+      if (h[0] === 'types') return types(h[1]);
       if (h[0] === 'doc') { if (h[1] === 'new') return docForm(null, h[2] || 'delivery'); if (h[2] === 'edit') return docForm(h[1]); return docView(h[1]); }
       if (h[0] === 'items') return window.Equip ? Equip.main() : items();
       if (h[0] === 'item') return itemForm(h[1] === 'new' ? null : h[1]);
@@ -281,8 +282,15 @@ ${Extras.homeCards()}
   A.pickImport = () => $('#impf').click();
 
   // ---------------- documents ----------------
-  function types() {
-    setPage(top('إذن جديد', 'اختار نوع الورقة (الرقم بيتقترح وتعدله)') + Extras.pscanCard() + '<div class=grid>' + Object.entries(U.DOC_TYPES).flatMap(([k, v]) => k === 'wo' ? Object.entries(Forms.WO_TYPES).map(([c, w]) => ['wo.' + c, { ar: 'أمر شغل · ' + w.ar, en: w.code }]) : [[k, v]]).map(([k, v]) => `<div class=big style="padding:18px 6px" onclick="A.go('#/doc/new/${k}')"><span style="font-size:15px;color:var(--tx);font-weight:800;margin-top:0">${v.ar}</span><span>${v.en}</span></div>`).join('') + '</div>', 'docs');
+  function types(sub) {
+    if (sub === 'wo') {
+      const cards = Object.entries(Forms.WO_TYPES).map(([c, w]) => `<div class=big style="padding:18px 6px" onclick="A.go('#/doc/new/wo.${c}')"><span style="font-size:15px;color:var(--tx);font-weight:800;margin-top:0">${e(w.ar)}</span><span>${e(w.code)}</span></div>`).join('');
+      return setPage(top('أمر شغل', 'اختار نوع أمر الشغل (الرقم بيتقترح وتعدله)') + `<div class=card style="padding:10px 12px;cursor:pointer" onclick="A.go('#/types')"><span class=sm>‹ رجوع لكل الأنواع</span></div><div class=grid>${cards}</div>`, 'docs');
+    }
+    const cards = Object.entries(U.DOC_TYPES).map(([k, v]) => k === 'wo'
+      ? `<div class=big style="padding:18px 6px" onclick="A.go('#/types/wo')"><span style="font-size:15px;color:var(--tx);font-weight:800;margin-top:0">${v.ar}</span><span>${v.en}</span></div>`
+      : `<div class=big style="padding:18px 6px" onclick="A.go('#/doc/new/${k}')"><span style="font-size:15px;color:var(--tx);font-weight:800;margin-top:0">${v.ar}</span><span>${v.en}</span></div>`).join('');
+    setPage(top('إذن جديد', 'اختار نوع الورقة (الرقم بيتقترح وتعدله)') + Extras.pscanCard() + '<div class=grid>' + cards + '</div>', 'docs');
   }
   function docText(d) { return [d.doc_no, d.sys_no, d.customer, d.eq_description, d.maintenance_name, d.warehouse_name, d.receiver, d.driver, (U.DOC_TYPES[d.doc_type] || {}).ar].concat(linesOf(d.id).map(l => [l.description, l.sn, l.pn].join(' '))).join(' '); }
   function docs() {
@@ -578,7 +586,7 @@ ${window.Vision ? Vision.settingsCard() : ''}
 <div class=card><b>السلة</b><div class=sm style="margin:4px 0 6px">${dd.length + di.length + de.length + Draft.trashAll().length} عنصر محذوف — يمكن استعادته</div>
 <input id=trq placeholder="ابحث برقم الإذن أو النوع أو العميل" oninput="A.trq(this.value)" style="margin-bottom:8px">
 <div id=trlist style="max-height:52vh;overflow:auto;-webkit-overflow-scrolling:touch;border:1px solid #eef1f6;border-radius:12px;padding:2px 6px">${trashList(dd, di, de, S.trq || '', S.trN || 300)}</div></div>
-<div class=card style="text-align:center"><b>عن البرنامج</b><div class=sm style="margin:6px 0">MAKHZAN ERP · الإصدار 63</div><img src="sig.png" alt="توقيع" style="width:200px;max-width:72%;height:auto;display:block;margin:10px auto 2px"><div class=sm>توقيع المسؤول</div><div class=sm style="margin-top:8px;color:#8a94a6">برنامج المخزن · نسخة الموبايل · 2026</div></div>
+<div class=card style="text-align:center"><b>عن البرنامج</b><div class=sm style="margin:6px 0">MAKHZAN ERP · الإصدار 65</div><img src="sig.png" alt="توقيع" style="width:200px;max-width:72%;height:auto;display:block;margin:10px auto 2px"><div class=sm>توقيع المسؤول</div><div class=sm style="margin-top:8px;color:#8a94a6">برنامج المخزن · نسخة الموبايل · 2026</div></div>
 <div class=card><b>الحفظ التلقائي للمسودات</b><div class=sm style="margin:4px 0">أي إذن جديد بيتحفظ لوحده على الموبايل وانت بتكتب، من غير نت. لو البرنامج اتقفل أو النت قطع، تفتحه تاني وتلاقي زرار يرجّعك لنفس النقطة.</div><div class=ln>الحالة: <b>${Draft.on() ? 'شغال' : 'متوقف'}</b><button class="btn sm ${Draft.on() ? 'sec' : ''}" style="float:left;margin:0" onclick="A.draftToggle()">${Draft.on() ? 'إيقاف' : 'تشغيل'}</button></div>${Draft.list().length ? `<div class=sm style="margin-top:6px">مسودات محفوظة دلوقتي: ${Draft.list().length}</div>` : '<div class=sm style="margin-top:6px">مفيش مسودات محفوظة دلوقتي.</div>'}</div>
 <div class=card><b>كود حذف الأذون</b>
 ${DB.mode === 'cloud' && !DB.isAdmin ? '<div class=sm style="margin:4px 0">الكود ده بيتحدد من حساب المدير بس. أي حذف إذن بيطلبه من الكل.</div>' : `<div class=sm style="margin:4px 0 8px">${hasDelCode() ? 'الكود متسجل ✓ — بيتحفظ مشفّر (SHA-256) ومحدش يقدر يشوفه، حتى انت. تغييره بيطلب الكود الحالي.' : 'بيطلبه البرنامج قبل «حذف كل الأذون» بس. حذف إذن واحد أو صنف أو مسودة بيفضل تأكيد عادي. حدده من 4 أرقام على الأقل، وبيتحفظ مشفّر (SHA-256) — مش نص عادي.'}</div>

@@ -5,5 +5,8 @@
 window.ERP_CONFIG = {
   SUPABASE_URL: 'https://zgxidkqkaaevuawchooc.supabase.co',
   SUPABASE_ANON_KEY: 'sb_publishable_uZLe9h2zigoSVvSAFZgNgg_RkH7RDgr',
-  EQUIPMENT_TABLE: true
+  EQUIPMENT_TABLE: true,
+  // وضع الاختبار: true = البرنامج يفتح من غير شاشة دخول والبيانات على الموبايل بس (مش على السيرفر).
+  // رجّعها false عشان شاشة الدخول ترجع والبيانات تتوصل بالسيرفر تاني.
+  TEST_MODE: true
 };

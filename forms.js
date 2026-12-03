@@ -3,7 +3,7 @@
 (function () {
   const e = U.e;
   const HOSSAM = 'حسام الدين محمد', KHALED = 'خالد';
-  const WO_TYPES = { ACC: { code: 'WO/ACC', ar: 'مستلزمات', label: 'WO/ACC No.' }, M: { code: 'WO/M', ar: 'صيانة', label: 'WO/M No.' }, SP: { code: 'WO/SPARE PARTS', ar: 'قطع غيار', label: 'WO/Spare.P No.' }, EQ: { code: 'WO/EQ', ar: 'معدات', label: 'WO/EQ No.' } };
+  const WO_TYPES = { ACC: { code: 'WO/ACC', ar: 'اكسسوارات', label: 'WO/ACC No.' }, M: { code: 'WO/M', ar: 'صيانة', label: 'WO/M No.' }, SP: { code: 'WO/SPARE PARTS', ar: 'قطع غيار', label: 'WO/Spare.P No.' }, EQ: { code: 'WO/EQ', ar: 'معدات', label: 'WO/EQ No.' } };
   const dmy = (d, sep, pad) => { const m = String(d || '').match(/^(\d{4})-(\d{2})-(\d{2})/); if (!m) return String(d || ''); const p = x => pad ? x : String(+x); return p(m[3]) + sep + p(m[2]) + sep + m[1]; };
   const fill = (n, cells) => Array(Math.max(0, n)).fill('<tr class=fm-fr>' + cells + '</tr>').join('');
   const hdr3 = (T, logo, withLogo) => `<table class="fm-t f"><tr class=fm-h><td class=l style="width:${withLogo ? 41 : 50}%"><b class=serif>SIGMA</b> ${e(T.company_en.replace(/^SIGMA\s*/i, ''))}<br>${e(T.dept_en)}</td><td class="fm-bs" style="width:${withLogo ? 19 : 21}%">${withLogo ? `<img src="${e(logo)}"><br>` : ''}<b>${e(T.branch)}</b></td><td class="ar r">${e(T.company_ar)}<br>${e(T.dept_ar)}</td></tr></table>`;
