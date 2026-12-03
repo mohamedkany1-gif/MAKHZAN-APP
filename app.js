@@ -4,11 +4,27 @@
   const A = window.A = window.A || {};
   const $ = s => document.querySelector(s);
 
-  function toast(m, ms) { const t = document.createElement('div'); t.className = 'toast'; t.textContent = m; document.body.appendChild(t); setTimeout(() => t.remove(), ms || 2200); }
+  function toast(m, ms, actLbl, actFn) {
+    const t = document.createElement('div'); t.className = 'toast';
+    if (actLbl && actFn) {
+      const sp = document.createElement('span'); sp.textContent = m; t.appendChild(sp);
+      const b = document.createElement('button'); b.textContent = actLbl;
+      b.style.cssText = 'margin-inline-start:10px;border:0;border-radius:8px;padding:4px 10px;font-weight:800;font-size:13px;background:#fff;color:#0F1B2D;font-family:inherit';
+      b.onclick = () => { try { actFn(); } catch (x) { } t.remove(); };
+      t.appendChild(b);
+    } else t.textContent = m;
+    document.body.appendChild(t); setTimeout(() => t.remove(), ms || 2200);
+  }
   async function guard(fn) { try { return await fn(); } catch (x) { console.error(x); alert('حصلت مشكلة: ' + (x.message || x) + '\nلو مفيش نت جرّب تاني لما يرجع.'); } }
   async function reload() {
     const r = await Promise.all([DB.list('items'), DB.list('item_ids'), DB.list('documents'), DB.list('document_lines'), DB.getSettings()]);
     S.items = r[0]; S.ids = r[1]; S.docs = r[2]; S.lines = r[3]; S.settings = r[4] || {};
+    // cloud: the manager code lives hashed on the server (secrets table), never in settings
+    if (DB.mode === 'cloud' && (S.settings.del_code_hash || S.settings.del_code_salt)) {
+      S.settings.del_code_set = true;
+      delete S.settings.del_code_hash; delete S.settings.del_code_salt;
+      DB.saveSettings(S.settings).catch(() => { });
+    }
   }
   const linesOf = id => S.lines.filter(l => l.document_id === id).sort((a, b) => (a.line_no || 0) - (b.line_no || 0));
   const idsOf = id => S.ids.filter(x => x.item_id === id);
@@ -26,12 +42,12 @@
   function setPage(html, on) { app.innerHTML = html + (on ? nav(on) : ''); hydrate(); window.scrollTo(0, 0); }
   async function hydrate() {
     document.querySelectorAll('img[data-p]').forEach(async im => { const u = await DB.photoUrl(im.dataset.p); if (u) im.src = u; });
-    const sc = document.querySelector('.scale[data-fit]');
-    if (sc) { const sh = sc.firstElementChild, k = Math.min(1, (sc.parentElement.clientWidth - 16) / 794); sh.style.zoom = k; sc.style.width = 'auto'; sc.style.height = 'auto'; }
+    document.querySelectorAll('.scale[data-fit]').forEach(sc => { const sh = sc.firstElementChild; if (!sh) return; A.fitSheet(sh, false); sh.style.zoom = '0.8'; });
   }
 
   // ---------------- routing ----------------
   async function route() {
+    try { await Draft.sync(); } catch (x) { }
     const h = (location.hash || '#/home').replace(/^#\/?/, '').split('/');
     try {
       if (h[0] === 'home') return home();
@@ -49,6 +65,182 @@
     } catch (x) { console.error(x); app.innerHTML = '<div class=card>حصلت مشكلة في الشاشة: ' + e(x.message) + '</div>' + nav('home'); }
   }
   A.go = h => { location.hash = h; };
+  const ownerName = () => {
+    if (DB.mode === 'cloud') {
+      const u = DB.user || {}, md = u.user_metadata || {};
+      const n = (md.full_name || md.name || '').trim();
+      if (n) return n;
+    }
+    return 'كني';
+  };
+  // ---------------- draft auto-save (local, offline) ----------------
+  const DKEY = 'sg_drafts', AKEY = 'sg_autosave';
+  const Draft = {
+    on() { try { return localStorage.getItem(AKEY) !== '0'; } catch (x) { return true; } },
+    set(v) { try { localStorage.setItem(AKEY, v ? '1' : '0'); } catch (x) { } if (!v) this.clearAll(); },
+    all() { try { return JSON.parse(localStorage.getItem(DKEY) || '{}') || {}; } catch (x) { return {}; } },
+    write(o) { try { localStorage.setItem(DKEY, JSON.stringify(o)); } catch (x) { } try { DB.kvPut(DKEY, JSON.stringify(o)); } catch (x) { } },
+    async sync() {
+      try {
+        const raw = await DB.kvGet(DKEY); if (!raw) return;
+        const o = JSON.parse(raw) || {}, cur = this.all();
+        let ch = false;
+        Object.keys(o).forEach(k => { const a = o[k], b = cur[k]; if (a && (!b || (a.ts || 0) > (b.ts || 0))) { cur[k] = a; ch = true; } });
+        if (ch) { try { localStorage.setItem(DKEY, JSON.stringify(cur)); } catch (x) { } }
+      } catch (x) { }
+    },
+    key(F) { const d = ((F || S.F || {}).doc) || {}; if (!d.doc_type) return null; if (!d.isNew && d.id) return 'edit.' + d.id; return d.doc_type + (d.wo_type ? '.' + d.wo_type : ''); },
+    save() {
+      if (!this.on()) return;
+      const F = S.F; if (!F || !F.doc) return;
+      const k = this.key(F); if (!k) return;
+      const sig = JSON.stringify(F.doc) + '|' + JSON.stringify(F.lines);
+      if (sig === this._sig) return;
+      const all = this.all();
+      all[k] = { ts: Date.now(), type: k, F: { doc: F.doc, lines: F.lines, orig: F.orig || [] } };
+      this.write(all); this._sig = sig;
+    },
+    touch() { try { this.save(); } catch (x) { } clearTimeout(this._t); this._t = setTimeout(() => { try { this.save(); } catch (x) { } }, 600); },
+    clear(k) { if (!k) return; const all = this.all(); if (all[k]) { delete all[k]; this.write(all); } },
+    clearAll() { this.write({}); },
+    list() { const all = this.all(); return Object.keys(all).map(k => all[k]).filter(x => x && x.F && x.F.doc).sort((a, b) => b.ts - a.ts); },
+    take(k) { const all = this.all(); return all[k] || null; },
+    trashAll() { try { return JSON.parse(localStorage.getItem('sg_drafts_trash') || '[]') || []; } catch (x) { return []; } },
+    saveTrash(list) {
+      let l = list.slice(0, 10000);            // safety ceiling only; drop the oldest beyond it
+      for (; ;) {
+        try { localStorage.setItem('sg_drafts_trash', JSON.stringify(l)); return l.length; }
+        catch (e) { if (l.length <= 1) return 0; l = l.slice(0, Math.max(1, Math.floor(l.length * 0.8))); }
+      }
+    },
+    toTrash(k) {
+      const all = this.all(), x = all[k]; if (!x) return;
+      const t = this.trashAll(); t.unshift(Object.assign({ deleted_at: Date.now() }, x));
+      this.saveTrash(t);
+      delete all[k]; this.write(all);
+    },
+    fromTrash(i) {
+      const t = this.trashAll(), x = t[i]; if (!x) return;
+      const all = this.all(); all[x.type] = { ts: Date.now(), type: x.type, F: x.F };
+      this.write(all); t.splice(i, 1); this.saveTrash(t);
+    }
+  };
+  setInterval(() => { try { Draft.save(); } catch (x) { } }, 2500);
+  window.addEventListener('pagehide', () => { try { Draft.save(); } catch (x) { } });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') { try { Draft.save(); } catch (x) { } } });
+  A.restoreDraft = k => {
+    const x = Draft.take(k); if (!x || !x.F || !x.F.doc) return;
+    S.F = JSON.parse(JSON.stringify(x.F)); S.F.keep = true;
+    const d = S.F.doc;
+    const h = String(k).indexOf('edit.') === 0 ? '#/doc/' + d.id + '/edit' : '#/doc/new/' + d.doc_type + (d.wo_type ? '.' + d.wo_type : '');
+    if (location.hash === h) route(); else location.hash = h;
+  };
+  // shared two-step delete dialog (buttons stacked: تأكيد on top, إلغاء under it)
+  function askOnce(t1, m1, onYes) {
+    const wrap = document.createElement('div');
+    wrap.style.cssText = 'position:fixed;inset:0;z-index:2147483600;background:rgba(15,27,45,.55);display:flex;align-items:center;justify-content:center;padding:22px';
+    wrap.innerHTML = '<div style="background:#fff;border-radius:18px;max-width:340px;width:100%;padding:18px 16px 12px;text-align:center;box-shadow:0 18px 50px rgba(15,27,45,.35)">'
+      + '<div id=dct style="font-size:17px;font-weight:800;color:#0F1B2D;margin-bottom:6px"></div>'
+      + '<div id=dcm style="font-size:13px;color:#475569;line-height:1.7;margin-bottom:14px"></div>'
+      + '<button id=dc1 style="width:100%;border:0;border-radius:12px;background:#d92d3a;color:#fff;font-weight:800;font-size:16px;padding:13px;margin-bottom:8px">تأكيد</button>'
+      + '<button id=dc2 style="width:100%;border:1px solid #cbd5e1;border-radius:12px;background:#fff;color:#0F1B2D;font-weight:700;font-size:16px;padding:12px">إلغاء</button></div>';
+    document.body.appendChild(wrap);
+    const q = id => wrap.querySelector('#' + id);
+    q('dct').textContent = t1; q('dcm').innerHTML = m1;
+    const close = () => { if (wrap.parentNode) wrap.parentNode.removeChild(wrap); };
+    q('dc2').onclick = close;
+    q('dc1').onclick = () => { close(); onYes(); };
+  }
+  A.askOnce = askOnce;
+  // ---- manager code for permit deletion (stored hashed, never plain) ----
+  function sha256hex(txt) {
+    try {
+      if (window.crypto && crypto.subtle && crypto.subtle.digest) {
+        return crypto.subtle.digest('SHA-256', new TextEncoder().encode(txt)).then(b => Array.prototype.map.call(new Uint8Array(b), x => ('00' + x.toString(16)).slice(-2)).join(''));
+      }
+    } catch (x) { }
+    // fallback for browsers without crypto.subtle (still not plain text)
+    let h1 = 0x811c9dc5, h2 = 0xc2b2ae35;
+    for (let i = 0; i < txt.length; i++) { const c = txt.charCodeAt(i); h1 = (h1 ^ c) * 0x01000193 >>> 0; h2 = (h2 + c) * 0x85ebca6b >>> 0; }
+    return Promise.resolve(('00000000' + h1.toString(16)).slice(-8) + ('00000000' + h2.toString(16)).slice(-8) + 'f');
+  }
+  const delCodeHash = (code, salt) => sha256hex('makhzan|' + String(code || '').trim() + '|' + (salt || ''));
+  const hasDelCode = () => !!(S.settings && (S.settings.del_code_set || S.settings.del_code_hash));
+  function checkDelCode(c) {
+    if (DB.mode === 'cloud') return DB.verifyDelCode(c).then(ok => ({ ok }));
+    if (!hasDelCode()) return Promise.resolve({ ok: false, missing: true });
+    return delCodeHash(c, S.settings.del_code_salt).then(h => ({ ok: h === S.settings.del_code_hash }));
+  }
+  // confirm dialog with a code field: تأكيد on top, إلغاء under it
+  function askCode(t1, m1, onYes) {
+    if (!hasDelCode()) {
+      askOnce('لازم كود المدير', '«حذف كل الأذون» محتاج كود مدير المخزن. حدده مرة واحدة من «حسابي ← كود حذف الأذون»، وبعد كده العملية دي هتطلبه.',
+        () => { S.secOpen = S.secOpen || {}; S.secOpen.acct = true; A.go('#/settings'); });
+      return;
+    }
+    const wrap = document.createElement('div');
+    wrap.style.cssText = 'position:fixed;inset:0;z-index:2147483600;background:rgba(15,27,45,.55);display:flex;align-items:center;justify-content:center;padding:22px';
+    wrap.innerHTML = '<div style="background:#fff;border-radius:18px;max-width:340px;width:100%;padding:18px 16px 12px;text-align:center;box-shadow:0 18px 50px rgba(15,27,45,.35)">'
+      + '<div id=dct style="font-size:17px;font-weight:800;color:#0F1B2D;margin-bottom:6px"></div>'
+      + '<div id=dcm style="font-size:13px;color:#475569;line-height:1.7;margin-bottom:10px"></div>'
+      + '<input id=dcc type=password inputmode=numeric autocomplete=off placeholder="كود مدير المخزن" style="width:100%;border:1.5px solid #cbd5e1;border-radius:12px;padding:12px;font-size:16px;text-align:center;letter-spacing:3px;margin-bottom:6px;font-family:inherit">'
+      + '<div id=dce style="font-size:12px;color:#d92d3a;font-weight:700;min-height:16px;margin-bottom:8px"></div>'
+      + '<button id=dc1 style="width:100%;border:0;border-radius:12px;background:#d92d3a;color:#fff;font-weight:800;font-size:16px;padding:13px;margin-bottom:8px">تأكيد</button>'
+      + '<button id=dc2 style="width:100%;border:1px solid #cbd5e1;border-radius:12px;background:#fff;color:#0F1B2D;font-weight:700;font-size:16px;padding:12px">إلغاء</button></div>';
+    document.body.appendChild(wrap);
+    const q = id => wrap.querySelector('#' + id);
+    q('dct').textContent = t1; q('dcm').innerHTML = m1;
+    const close = () => { if (wrap.parentNode) wrap.parentNode.removeChild(wrap); };
+    q('dc2').onclick = close;
+    q('dcc').focus();
+    const go = () => {
+      const c = (q('dcc').value || '').trim();
+      if (!c) { q('dce').textContent = 'اكتب الكود الأول.'; return; }
+      q('dc1').disabled = true;
+      checkDelCode(c).then(r => {
+        q('dc1').disabled = false;
+        if (!r.ok) { q('dce').textContent = 'الكود غلط. الحذف متوقف.'; q('dcc').value = ''; q('dcc').focus(); return; }
+        close(); onYes();
+      });
+    };
+    q('dc1').onclick = go;
+    q('dcc').onkeydown = ev => { if (ev.key === 'Enter') go(); };
+  }
+  A.askCode = askCode;
+
+  A.dropDraft = k => {
+    const x = Draft.take(k); if (!x) return;
+    const n = (x.F.lines || []).filter(l => ((l.description || '') + '').trim()).length;
+    const tt = (U.DOC_TYPES[(x.F.doc || {}).doc_type] || {}).title || k;
+    askOnce('حذف المسودة', e(tt) + ' · ' + n + ' بند<br>سيتم نقل المسودة إلى السلة، ويمكن استعادتها من «السلة» في حسابي.',
+      () => { Draft.toTrash(k); S.F = null; toast('تم نقل المسودة إلى السلة'); route(); });
+  };
+  A.draftToggle = () => { Draft.set(!Draft.on()); route(); };
+  A.undraft = i => { Draft.fromTrash(i); toast('تمت استعادة المسودة'); route(); };
+  A.trq = v => { S.trq = v; const box = document.getElementById('trlist'); if (box) box.innerHTML = trashList(S.trashDocs || [], S.trashItems || [], S.trashEquip || [], v, S.trN || 300); };
+  A.trMore = () => { S.trN = (S.trN || 300) + 300; const box = document.getElementById('trlist'); if (box) box.innerHTML = trashList(S.trashDocs || [], S.trashItems || [], S.trashEquip || [], S.trq || '', S.trN); };
+  A.trashView = id => { S.trashOpen = id; A.go('#/doc/' + id + '/edit'); };
+  A.delAllDocs = () => {
+    const n = S.docs.length; if (!n) return toast('مفيش أذون');
+    askCode('حذف كل الأذون', 'عدد الأذون: ' + n + '<br>سيتم نقلها كلها إلى السلة، ويمكن استعادتها.',
+      () => guard(async () => { for (const d of S.docs.slice()) { await DB.remove('documents', d.id); } await reload(); toast('تم نقل كل الأذون إلى السلة'); A.go('#/docs'); })());
+  };
+  function trashList(dd, di, de, q, limit) {
+    S.trashDocs = dd; S.trashItems = di; S.trashEquip = de || [];
+    const nq = (q || '').trim().toLowerCase();
+    const f = x => !nq || [x.doc_no, x.customer, x.eq_description, (U.DOC_TYPES[x.doc_type] || {}).title, (U.DOC_TYPES[x.doc_type] || {}).ar].join(' ').toLowerCase().indexOf(nq) >= 0;
+    const docs = dd.filter(f), items = di.filter(x => !nq || (x.name || '').toLowerCase().indexOf(nq) >= 0), eqp = (de || []).filter(x => !nq || (x.name_ar || '').toLowerCase().indexOf(nq) >= 0), dr = Draft.trashAll();
+    const lim = limit || 300;
+    let out = '';
+    if (docs.length) out += docs.slice(0, lim).map(d => `<div class=ln onclick="A.trashView('${d.id}')" style="cursor:pointer">إذن ${e(d.doc_no || '—')} · ${e((U.DOC_TYPES[d.doc_type] || {}).title || '')} · ${e(d.customer || '')} <button class="btn sm sec" style="float:left;margin:0" onclick="event.stopPropagation();A.undel('documents','${d.id}')">استعادة</button></div>`).join('');
+    if (items.length) out += items.slice(0, Math.max(0, lim - docs.length)).map(d => `<div class=ln>صنف ${e(d.name)} <button class="btn sm sec" style="float:left;margin:0" onclick="A.undel('items','${d.id}')">استعادة</button></div>`).join('');
+    if (eqp.length) out += eqp.slice(0, Math.max(0, lim - docs.length - items.length)).map(d => `<div class=ln>معدة ${e(d.name_ar || '')} <button class="btn sm sec" style="float:left;margin:0" onclick="A.undel('equipment','${d.id}')">استعادة</button></div>`).join('');
+    if (dr.length) out += '<div class=sm style="margin:8px 0 4px">مسودات محذوفة:</div>' + dr.map((x, i) => { const tt = (U.DOC_TYPES[((x.F || {}).doc || {}).doc_type] || {}).title || x.type; const n = ((x.F || {}).lines || []).filter(l => ((l.description || '') + '').trim()).length; return `<div class=ln>${e(tt)} · ${n} بند · ${new Date(x.deleted_at).toLocaleDateString('ar-EG')} <button class="btn sm sec" style="float:left;margin:0" onclick="A.undraft(${i})">استعادة</button></div>`; }).join('');
+    if (!out) out = '<div class=sm>مفيش نتايج.</div>';
+    const total = docs.length + items.length + eqp.length;
+    if (total > lim) out += `<button class="btn sm sec" style="width:100%;margin-top:8px" onclick="A.trMore()">عرض المزيد (${total - lim})</button>`;
+    return out;
+  }
 
   // ---------------- home ----------------
   function ringsHtml(month, open) {
@@ -66,6 +258,10 @@
   }
 
   async function home() {
+    const dr = Draft.list();
+    const draftCard = dr.length ? `<div class=card style="border:1.5px solid #F59E0B;background:#FFF8E7"><div class=hd><b>إذن مفتوح (مسودة محفوظة)</b><span class=sm>${new Date(dr[0].ts).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })}</span></div>
+${dr.map(x => { const tt = (U.DOC_TYPES[x.F.doc.doc_type] || {}).title || x.type; const n = x.F.lines.filter(l => ((l.description || '') + '').trim()).length; const isEd = String(x.type).indexOf('edit.') === 0; return `<div class=ln>${isEd ? 'تعديل ' : ''}${e(tt)}${x.F.doc.doc_no ? ' ' + e(x.F.doc.doc_no) : ''}${x.F.doc.wo_type ? ' · ' + e((Forms.WO_TYPES[x.F.doc.wo_type] || {}).ar || x.F.doc.wo_type) : ''} · ${n} بند <button class="btn sm" style="float:left;margin:0" onclick="A.restoreDraft('${x.type}')">استكمال</button><button class="btn sm sec" style="float:left;margin:0 6px 0 0" onclick="A.dropDraft('${x.type}')">مسح</button></div>`; }).join('')}
+<div class=sm style="margin-top:5px">بيتحفظ لوحده على الموبايل وانت بتكتب، ويفضل موجود لو النت قطع أو البرنامج اتقفل.</div></div>` : '';
     const ym = U.today().slice(0, 7), month = S.docs.filter(d => (d.doc_date || '').slice(0, 7) === ym).length;
     const open = S.docs.filter(d => d.doc_type === 'custody').length;
     const lb = await DB.lastBackupAt(); const age = lb ? (Date.now() - new Date(lb)) / 36e5 : null;
@@ -73,7 +269,7 @@
     const recent = sortDocs(S.docs).slice(0, 5);
     const dirk = t => ['entry', 'return'].includes(t) ? 'in' : 'out';
     const ops = recent.map(d => { const ls = linesOf(d.id).filter(l => !l.struck), l0 = ls[0] || {}, k = dirk(d.doc_type); return `<div class=op onclick="A.go('#/doc/${d.id}')"><span class="tpb ${k === 'in' ? 'i' : 'o'}">${e((U.DOC_TYPES[d.doc_type] || {}).ar || '')}</span><div><b>${e(l0.description || d.eq_description || d.customer || ('إذن ' + (d.doc_no || '')))}</b><span class=g>${e(d.doc_no || '')} · ${ls.length} بند${l0.sn ? ' · SN ' + e(l0.sn) : ''} · ${e(U.fmtDate(d.doc_date))}</span></div></div>`; }).join('');
-    setPage(`<div class=mkh><div class=mkh1><div class=mkh2><div class=msig>${LOGO}</div><div><small>MAKHZAN ERP</small><b>أهلاً محمد</b></div></div><button class=xb onclick="A.logout()">خروج</button></div><div class=hs>المخزن الرئيسي</div></div>
+    setPage(`<div class=mkh><div class=mkh1><div class=mkh2><div class=msig>${LOGO}</div><div><small>MAKHZAN ERP</small><b>أهلاً ${e(ownerName())}</b></div></div></div><div class=hs>المخزن الرئيسي</div></div>${draftCard}
 <div class=hbtns><div class="hb am" onclick="A.psFor('entry')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 11l5 5 5-5M5 21h14"/></svg><b>استلام</b><span>صوّر وسجّل</span></div><div class="hb nv" onclick="A.psFor('delivery')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21V9M7 13l5-5 5 5M5 3h14"/></svg><b>تسليم</b><span>صوّر وسلّم</span></div></div>
 <div class=idb onclick="A.go('#/scan')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>صوّر جهاز وتعرّف عليه</div>
 <div class=shr><span onclick="A.go('#/items')">المخزن</span><span onclick="A.go('#/types')">+ إذن جديد</span><span onclick="A.go('#/docs')">كل الأذون <em>${S.docs.length}</em></span><span onclick="A.go('#/report')">سجل الحركات</span><span onclick="A.go('#/overdue')">العهدة</span><span onclick="A.go('#/qr')">مسح QR</span><span onclick="A.go('#/pscan')">مسح ورقة</span></div>
@@ -86,28 +282,28 @@ ${Extras.homeCards()}
 
   // ---------------- documents ----------------
   function types() {
-    setPage(top('إذن جديد', 'اختار نوع الورقة (الرقم بيتقترح وتعدله)') + Extras.pscanCard() + '<div class=grid>' + Object.entries(U.DOC_TYPES).map(([k, v]) => `<div class=big style="padding:18px 6px" onclick="A.go('#/doc/new/${k}')"><span style="font-size:15px;color:var(--tx);font-weight:800;margin-top:0">${v.ar}</span><span>${v.en}</span></div>`).join('') + '</div>', 'docs');
+    setPage(top('إذن جديد', 'اختار نوع الورقة (الرقم بيتقترح وتعدله)') + Extras.pscanCard() + '<div class=grid>' + Object.entries(U.DOC_TYPES).flatMap(([k, v]) => k === 'wo' ? Object.entries(Forms.WO_TYPES).map(([c, w]) => ['wo.' + c, { ar: 'أمر شغل · ' + w.ar, en: w.code }]) : [[k, v]]).map(([k, v]) => `<div class=big style="padding:18px 6px" onclick="A.go('#/doc/new/${k}')"><span style="font-size:15px;color:var(--tx);font-weight:800;margin-top:0">${v.ar}</span><span>${v.en}</span></div>`).join('') + '</div>', 'docs');
   }
   function docText(d) { return [d.doc_no, d.sys_no, d.customer, d.eq_description, d.maintenance_name, d.warehouse_name, d.receiver, d.driver, (U.DOC_TYPES[d.doc_type] || {}).ar].concat(linesOf(d.id).map(l => [l.description, l.sn, l.pn].join(' '))).join(' '); }
   function docs() {
     let list = sortDocs(S.docs); if (S.filter !== 'all') list = list.filter(d => d.doc_type === S.filter);
     if (S.q) list = list.map(d => [d, U.fuzzy(S.q, docText(d))]).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]).map(x => x[0]);
-    const revs = d => S.docs.filter(x => x.doc_type === d.doc_type && x.doc_no === d.doc_no && x.doc_year === d.doc_year).length;
+    const revs = d => S.docs.filter(x => x.doc_type === d.doc_type && (x.wo_type || '') === (d.wo_type || '') && x.doc_no === d.doc_no && x.doc_year === d.doc_year).length;
     const ym = U.today().slice(0, 7), mo = S.docs.filter(d => (d.doc_date || '').slice(0, 7) === ym).length, cnt = k => S.docs.filter(d => d.doc_type === k).length;
     setPage(top('الأذون', 'سجل كل الأذون') + `<div class=dstats><div><b>${S.docs.length}</b><span>إجمالي الأذون</span></div><div><b>${mo}</b><span>الشهر ده</span></div><div><b>${Object.keys(U.DOC_TYPES).filter(k => cnt(k)).length}</b><span>أنواع مستخدمة</span></div></div>
 <div class=sbox><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input id=dq placeholder="رقم الإذن، العميل، SN، صنف ..." value="${e(S.q)}" oninput="A.dq(this.value)"></div>
 <div class=fscroll><span class="fc ${S.filter === 'all' ? 'on' : ''}" onclick="A.df('all')">الكل<em>${S.docs.length}</em></span>${Object.entries(U.DOC_TYPES).map(([k, v]) => `<span class="fc ${S.filter === k ? 'on' : ''}" onclick="A.df('${k}')">${v.ar}<em>${cnt(k)}</em></span>`).join('')}</div>
-<div class=shr style="margin-top:6px"><span onclick="A.go('#/report')">سجل الحركات</span><span onclick="A.go('#/overdue')">العهدة المفتوحة</span><span onclick="A.go('#/types')">+ إذن بإيدي</span></div><div id=dl>${docCards(list, revs)}</div><button class="btn red" onclick="A.go('#/pscan')">مسح ورقة جديدة</button>`, 'docs');
+<div class=shr style="margin-top:6px"><span onclick="A.go('#/report')">سجل الحركات</span><span onclick="A.go('#/overdue')">العهدة المفتوحة</span><span onclick="A.go('#/types')">+ إذن بإيدي</span><span onclick="A.delAllDocs()" style="color:#d92d3a">مسح كل الأذون</span></div><div id=dl>${docCards(list, revs)}</div><button class="btn red" onclick="A.go('#/pscan')">مسح ورقة جديدة</button>`, 'docs');
   }
   const TCOL = ['#7b8cc4', '#ff5d6a', '#6ee7a8', '#ffc857', '#b48cff', '#5bc8ff', '#ff8fd0', '#8a93b0'];
   function docCards(list, revs) {
     const keys = Object.keys(U.DOC_TYPES);
     return list.map(d => { const c = TCOL[Math.max(0, keys.indexOf(d.doc_type)) % TCOL.length], n = linesOf(d.id).length; return `<div class=pc style="--c:${c};--t:${c}1f" onclick="A.go('#/doc/${d.id}')"><div class=pi><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h8l5 5v13H6z"/><path d="M14 3v5h5"/><path d="M9 13h6M9 17h6"/></svg></div><div class=pb><div class=pt><b class=pn>${e(d.doc_no || '—')}</b><span class=tg>${e((U.DOC_TYPES[d.doc_type] || {}).ar || '')}</span></div><div class=pcu>${e(d.customer || '')}</div>${d.eq_description ? `<div class=pe>${e(d.eq_description)}</div>` : ''}<div class=pm><span>${e(U.fmtDate(d.doc_date))}</span><span>${n} بند</span>${d.photo_path ? '<span>صورة</span>' : ''}${d.revision > 1 ? `<span class=warn>مراجعة ${d.revision}</span>` : revs(d) > 1 ? '<span class=warn>له مراجعات</span>' : ''}</div></div></div>`; }).join('') || '<div class=card><div class=sm>مفيش أذون بالشكل ده.</div></div>';
   }
-  A.dq = v => { S.q = v; const revs = d => S.docs.filter(x => x.doc_type === d.doc_type && x.doc_no === d.doc_no && x.doc_year === d.doc_year).length; let list = sortDocs(S.docs); if (S.filter !== 'all') list = list.filter(d => d.doc_type === S.filter); if (v) list = list.map(d => [d, U.fuzzy(v, docText(d))]).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]).map(x => x[0]); $('#dl').innerHTML = docCards(list, revs); };
+  A.dq = v => { S.q = v; const revs = d => S.docs.filter(x => x.doc_type === d.doc_type && (x.wo_type || '') === (d.wo_type || '') && x.doc_no === d.doc_no && x.doc_year === d.doc_year).length; let list = sortDocs(S.docs); if (S.filter !== 'all') list = list.filter(d => d.doc_type === S.filter); if (v) list = list.map(d => [d, U.fuzzy(v, docText(d))]).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]).map(x => x[0]); $('#dl').innerHTML = docCards(list, revs); };
   A.df = k => { S.filter = k; docs(); };
 
-  function suggestNo(type, year) { const n = S.docs.filter(d => d.doc_type === type && d.doc_year == year).map(d => parseInt(d.doc_no)).filter(x => !isNaN(x)); return n.length ? String(Math.max.apply(null, n) + 1) : ''; }
+  function suggestNo(type, year, sub) { if (type === 'pr') return ''; const n = S.docs.filter(d => d.doc_type === type && d.doc_year == year && (type !== 'wo' || d.wo_type === sub)).map(d => parseInt(d.doc_no)).filter(x => !isNaN(x)); return n.length ? String(Math.max.apply(null, n) + 1) : ''; }
   function suggestSys() { return ''; }
   const blankLine = () => ({ id: DB.uid(), pr: 'S.B', description: '', qty: 1, meters: '', tons: '', sn: '', pn: '', struck: false });
 
@@ -115,56 +311,91 @@ ${Extras.homeCards()}
     if (preset) { S.F = preset; S.F.keep = true; }
     else if (!id && S.F && S.F.keep && S.F.doc.isNew) { S.F.keep = false; }
     else if (!id) {
-      const y = new Date().getFullYear();
-      Extras.flags = null; S.F = { doc: { id: DB.uid(), isNew: true, doc_type: type, doc_year: y, doc_no: suggestNo(type, y), sys_no: suggestSys(), doc_date: U.today(), revision: 1, customer: '', eq_description: '', maintenance_name: '', warehouse_name: '', confirm_name: '', receiver: '', vehicle_no: '', driver: '', vehicle_note: '' }, lines: [blankLine()], orig: [] };
+      const y = new Date().getFullYear(), tp = String(type).split('.'); type = tp[0];
+      Extras.flags = null; S.F = { doc: { id: DB.uid(), isNew: true, doc_type: type, wo_type: type === 'wo' ? tp[1] : undefined, doc_year: y, doc_no: suggestNo(type, y, tp[1]), sys_no: suggestSys(), doc_date: U.today(), revision: 1, customer: '', eq_description: '', maintenance_name: '', warehouse_name: '', confirm_name: '', receiver: '', vehicle_no: '', driver: '', vehicle_note: '' }, lines: [blankLine()], orig: [] }; if (type === 'wo' || type === 'pr') S.F.lines[0].pr = '';
     } else if (!S.F || S.F.doc.id !== id) {
-      const d = S.docs.find(x => x.id === id); if (!d) return A.go('#/docs');
+      const d = S.docs.find(x => x.id === id) || (S.trashDocs || []).find(x => x.id === id); if (!d) return A.go('#/docs');
       Extras.flags = null; S.F = { doc: Object.assign({}, d), lines: linesOf(id).map(l => Object.assign({}, l)), orig: linesOf(id).map(l => l.id) };
     }
     renderForm();
   }
+  const hint = T => 'سيبه فاضي = ' + T.confirm_name;
+  const kh = d => `<label style="display:flex;gap:6px;align-items:center"><input type=checkbox style="width:auto" ${d.khaled_on ? 'checked' : ''} onchange="A.f('khaled_on',this.checked)">${e(Forms.KHALED)} بيوقّع بدل ${e(Forms.HOSSAM)} (يتطبع تحت اسمه)</label>`;
+  function nameCard(d, T) {
+    const F = d.doc_type;
+    if (F === 'wo') return `<div class=card><label>القسم (Department)</label><input value="${e(d.department || '')}" oninput="A.f('department',this.value)"><div class=row><div><label>Coordinated by</label><input value="${e(d.coordinated_by || '')}" oninput="A.f('coordinated_by',this.value)"></div><div><label>Requested By</label><input value="${e(d.requested_by || '')}" oninput="A.f('requested_by',this.value)"></div></div><div class=row><div><label>CONFIRM (ثابت)</label><input value="${e(T.confirm_name)}" disabled></div><div><label>PAGE</label><input placeholder="1/1" value="${e(d.page_no || '')}" oninput="A.f('page_no',this.value)"></div></div><label>Responsible Sigma Base (${hint(T)})</label><input placeholder="${e(T.confirm_name)}" value="${e(d.responsible || '')}" oninput="A.f('responsible',this.value)">${kh(d)}</div>`;
+    if (F === 'pr') return `<div class=card><label>R.S.B (${hint(T)})</label><input placeholder="${e(T.confirm_name)}" value="${e(d.rsb_name || '')}" oninput="A.f('rsb_name',this.value)">${kh(d)}<div class=row><div><label>CONFIRM (ثابت)</label><input value="${e(T.confirm_name)}" disabled></div><div><label>عنوان الخانة</label>${maintCtl(d)}<input style="margin-top:6px" value="${e(d.pr_maint || '')}" oninput="A.f('pr_maint',this.value)"></div></div></div>`;
+    let h = `<div class=card><div class=row><div><label>عنوان الخانة</label>${maintCtl(d)}<input style="margin-top:6px" value="${e(d.maintenance_name || '')}" oninput="A.f('maintenance_name',this.value)"></div><div><label>WARE HOUSE</label><input value="${e(d.warehouse_name || '')}" oninput="A.f('warehouse_name',this.value)"></div></div><div class=row><div><label>${Sheet.mlabel(d)} (السطر التاني - اختياري)</label><input value="${e(d.maintenance_name2 || '')}" oninput="A.f('maintenance_name2',this.value)"></div><div><label>WARE HOUSE (السطر التاني - اختياري)</label><input value="${e(d.warehouse_name2 || '')}" oninput="A.f('warehouse_name2',this.value)"></div></div>
+<label>CONFIRM (ثابت من القالب: ${e(T.confirm_name)})</label><input placeholder="سيبه فاضي لو نفس القالب" value="${e(d.confirm_name || '')}" oninput="A.f('confirm_name',this.value)">
+<div class=row><div><label>المستلم</label><input value="${e(d.receiver || '')}" oninput="A.f('receiver',this.value)"></div><div><label>السائق</label><input value="${e(d.driver || '')}" oninput="A.f('driver',this.value)"></div></div>
+<div class=row><div><label>رقم السيارة</label><input value="${e(d.vehicle_no || '')}" oninput="A.f('vehicle_no',this.value)"></div><div><label>بيان السيارة</label><input value="${e(d.vehicle_note || '')}" oninput="A.f('vehicle_note',this.value)"></div></div></div>`;
+    if (F === 'return') {
+      const a = h.indexOf('<div class=row><div><label>MAINTENANCE (السطر التاني'), b = h.indexOf('<div class=row><div><label>المستلم</label>');
+      if (a > 0 && b > a) h = h.slice(0, a) + h.slice(b);
+    }
+    return h;
+  }
   function renderForm() {
     const F = S.F, d = F.doc, dt = U.DOC_TYPES[d.doc_type] || {}; const T = Sheet.tpl(S.settings.template);
     const names = S.items.map(i => `<option value="${e(i.name)}">`).join('');
-    setPage(top((d.isNew ? 'إذن جديد · ' : 'تعديل · ') + dt.ar, 'كل حاجة تتعدل بعد الحفظ') + `${Extras.banner()}${d.isNew && !(Extras.flags) ? `<div class=qrb style="margin:12px 14px 0" onclick="A.psFor('${d.doc_type}')"><i>${'<svg viewBox="0 0 24 24" fill=none stroke=currentColor stroke-width=1.8 stroke-linecap=round stroke-linejoin=round><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx=12 cy=13 r=3.5 /></svg>'}</i><span>املا الإذن من صورة الورقة</span></div>` : ''}
-<div class=card><div class=row><div><label>رقم الإذن (NO)</label><input value="${e(d.doc_no)}" oninput="A.f('doc_no',this.value)" inputmode=numeric></div><div><label>السنة</label><input value="${e(d.doc_year)}" oninput="A.f('doc_year',this.value)" inputmode=numeric></div></div>
+    const trashBar = (S.trashOpen && S.trashOpen === d.id) ? `<div class=card style="border:1.5px solid #F59E0B;background:#FFF8E7;margin:12px 14px 0"><div class=sm>الإذن ده في السلة. تقدر تعدله أو ترجّعه.</div><button class="btn sm" style="margin-top:6px" onclick="A.undel('documents','${d.id}')">استعادة الإذن</button></div>` : '';
+    setPage(top((d.isNew ? 'إذن جديد · ' : 'تعديل · ') + dt.ar, 'كل حاجة تتعدل بعد الحفظ') + `${trashBar}${Extras.banner()}${d.isNew && !(Extras.flags) ? `<div class=qrb style="margin:12px 14px 0" onclick="A.psFor('${d.doc_type}')"><i>${'<svg viewBox="0 0 24 24" fill=none stroke=currentColor stroke-width=1.8 stroke-linecap=round stroke-linejoin=round><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx=12 cy=13 r=3.5 /></svg>'}</i><span>املا الإذن من صورة الورقة</span></div>` : ''}
+<div class=card><div class=row><div><label>رقم الإذن (NO)</label><input value="${e(d.doc_no)}" oninput="A.f('doc_no',this.value)" ${d.doc_type === 'pr' ? '' : 'inputmode=numeric'}></div><div><label>السنة</label><input value="${e(d.doc_year)}" oninput="A.f('doc_year',this.value)" inputmode=numeric></div></div>
 <div class=row><div><label>رقم السيستم (تكتبه بنفسك)</label><input placeholder="اتركه فاضي أو اكتبه" value="${e(d.sys_no || '')}" oninput="A.f('sys_no',this.value)"></div><div><label>التاريخ</label><input class="${Extras.fl('doc_date').trim()}" type=date value="${e(d.doc_date || '')}" oninput="A.f('doc_date',this.value)"></div></div>
-<label>العميل / الموقع</label><input class="${Extras.fl('customer').trim()}" value="${e(d.customer || '')}" oninput="A.f('customer',this.value)">
-<label>بيان المعدة / العهدة</label><input class="${Extras.fl('eq_description').trim()}" value="${e(d.eq_description || '')}" oninput="A.f('eq_description',this.value)"></div>
+<label>${d.doc_type === 'return' ? 'من (العميل / الجهة)' : 'العميل / الموقع'}</label><input class="${Extras.fl('customer').trim()}" value="${e(d.customer || '')}" oninput="A.f('customer',this.value)">
+${d.doc_type === 'wo' ? '' : `<label>${d.doc_type === 'return' ? 'الى' : d.doc_type === 'pr' ? 'بيان (Description)' : 'بيان المعدة / العهدة'}</label><input class="${Extras.fl('eq_description').trim()}" value="${e(d.eq_description || '')}" oninput="A.f('eq_description',this.value)">`}</div>
 <datalist id=inames>${names}</datalist>
 <div class=card><div class=hd><b>البنود</b><span class=sm id=cnt>${F.lines.length} بند</span></div><div id=lines>${F.lines.map(lineHTML).join('')}</div>
 <button class="btn sm" onclick="A.addLine()">+ بند</button><button class="btn sm sec" onclick="A.pasteLines()">لصق قائمة</button>
 <div id=pastebox></div>
 <div class=hd style="margin-top:8px"><span>الإجمالي</span><span class=mtot id=tot>${Sheet.totals(F.lines) || 0}</span></div><div class=sm id=words>${e(U.tafqeet(Sheet.totals(F.lines)))} فقط · قطعة لا غير</div></div>
-<div class=card><div class=row><div><label>MAINTENANCE</label><input value="${e(d.maintenance_name || '')}" oninput="A.f('maintenance_name',this.value)"></div><div><label>WARE HOUSE</label><input value="${e(d.warehouse_name || '')}" oninput="A.f('warehouse_name',this.value)"></div></div><div class=row><div><label>MAINTENANCE (السطر التاني - اختياري)</label><input value="${e(d.maintenance_name2 || '')}" oninput="A.f('maintenance_name2',this.value)"></div><div><label>WARE HOUSE (السطر التاني - اختياري)</label><input value="${e(d.warehouse_name2 || '')}" oninput="A.f('warehouse_name2',this.value)"></div></div>
-<label>CONFIRM (ثابت من القالب: ${e(T.confirm_name)})</label><input placeholder="سيبه فاضي لو نفس القالب" value="${e(d.confirm_name || '')}" oninput="A.f('confirm_name',this.value)">
-<div class=row><div><label>المستلم</label><input value="${e(d.receiver || '')}" oninput="A.f('receiver',this.value)"></div><div><label>السائق</label><input value="${e(d.driver || '')}" oninput="A.f('driver',this.value)"></div></div>
-<div class=row><div><label>رقم السيارة</label><input value="${e(d.vehicle_no || '')}" oninput="A.f('vehicle_no',this.value)"></div><div><label>بيان السيارة</label><input value="${e(d.vehicle_note || '')}" oninput="A.f('vehicle_note',this.value)"></div></div></div>
-<div class=card><b>صورة الورقة الأصلية</b><div style="margin-top:6px">${d.photo_path ? `<img class=ph data-p="${e(d.photo_path)}">` : '<div class=sm>مفيش صورة</div>'}</div><input type=file accept="image/*" capture=environment style="margin-top:6px" onchange="A.docPhoto(this)"></div>
+${nameCard(d, T)}<div class=card><b>صورة الورقة الأصلية</b><div style="margin-top:6px">${d.photo_path ? `<img class=ph data-p="${e(d.photo_path)}">` : '<div class=sm>مفيش صورة</div>'}</div><input type=file accept="image/*" capture=environment style="margin-top:6px" onchange="A.docPhoto(this)"></div>
 <button class=btn onclick="A.saveDoc()">حفظ</button><button class="btn sec" onclick="history.back()">رجوع</button>`, 'docs');
+  }
+  const prOther = l => !!l.prn || (l.pr && l.pr !== 'S.B' && l.pr !== 'W.H');
+  const prCtl = (l, i) => `<div class=prc><select onchange="A.prSel(${i},this.value)"${prOther(l) ? ' style="visibility:hidden"' : ''}><option value="S.B"${!prOther(l) && l.pr !== 'W.H' ? ' selected' : ''}>S.B</option><option value="W.H"${!prOther(l) && l.pr === 'W.H' ? ' selected' : ''}>W.H</option><option value="N"${prOther(l) ? ' selected' : ''}>#</option></select>${prOther(l) ? `<input class=prn data-i=${i} inputmode=numeric placeholder="رقم" value="${e(l.pr || '')}" oninput="A.l(${i},'pr',this.value)"><button type=button class=prb onclick="A.prSel(${i},'S.B')">▾</button>` : ''}</div>`;
+  A.prSel = (i, v) => { const l = S.F.lines[i]; if (v === 'N') { l.prn = true; l.pr = ''; } else { l.prn = false; l.pr = v; } renderForm(); Draft.touch(); if (v === 'N') { const el = document.querySelector('.prn[data-i="' + i + '"]'); if (el) el.focus(); } };
+  const MAINT_OPTS = ['MAINTENANCE', 'OPERATION'];
+  const maintCtl = d => d.maint_custom
+    ? `<div class=prc><select style="visibility:hidden"><option>${e(d.maint_label || '')}</option></select><input class=prn data-k=maint_label placeholder="اسم الخانة" value="${e(d.maint_label || '')}" oninput="A.f('maint_label',this.value)"><button type=button class=prb onclick="A.maintSel('MAINTENANCE')">▾</button></div>`
+    : `<select onchange="A.maintSel(this.value)">${MAINT_OPTS.map(o => `<option${Sheet.mlabel(d) === o ? ' selected' : ''}>${o}</option>`).join('')}<option value="N">أخرى</option></select>`;
+  A.maintSel = v => { const d = S.F.doc; if (v === 'N') { d.maint_custom = true; d.maint_label = ''; } else { d.maint_custom = false; d.maint_label = v; } renderForm(); Draft.touch(); if (v === 'N') { const el = document.querySelector('.prn[data-k=maint_label]'); if (el) el.focus(); } };
+  const QTY_ORIG = (l, i) => `<div class=row><div class=prcell><label>P.R</label>${prCtl(l, i)}</div><div><label>عدد</label><input class="${Extras.fl('qty', i).trim()}" inputmode=decimal value="${e(l.qty == null ? '' : l.qty)}" oninput="A.l(${i},'qty',this.value)"></div><div><label>متر</label><input inputmode=decimal value="${e(l.meters || '')}" oninput="A.l(${i},'meters',this.value)"></div><div><label>ك/طن</label><input inputmode=decimal value="${e(l.tons || '')}" oninput="A.l(${i},'tons',this.value)"></div></div>
+`;
+  function qtyRow(l, i) {
+    const t = S.F.doc.doc_type, Q = (lab, k, ex) => `<div><label>${lab}</label><input ${ex || 'inputmode=decimal'} class="${k === 'qty' ? Extras.fl('qty', i).trim() : ''}" value="${e(l[k] == null ? '' : l[k])}" oninput="A.l(${i},'${k}',this.value)"></div>`;
+    if (t === 'wo') return `<div class=row>${Q('QTY', 'qty')}${Q('UNIT', 'unit', '')}<div><label>ORIGIN</label><select onchange="A.l(${i},'origin',this.value)"><option value="">—</option><option${l.origin === 'CH' ? ' selected' : ''}>CH</option><option${l.origin === 'W' ? ' selected' : ''}>W</option></select></div></div><label>NOTES</label><input value="${e(l.notes || '')}" oninput="A.l(${i},'notes',this.value)">`;
+    if (t === 'pr') return `<div class=row>${Q('عدد', 'qty')}${Q('متر', 'meters')}${Q('الخانة التالتة', 'tons')}</div>`;
+    return QTY_ORIG(l, i);
   }
   function lineHTML(l, i) {
     return `<div class=line><span class=x onclick="A.delLine(${i})">✕</span><span class=sm>بند ${i + 1}</span>
 <textarea rows=2 class="${Extras.fl('description', i).trim()}" list=inames placeholder="بيان الصنف (مثال: flange 4&quot; #600)" oninput="A.l(${i},'description',this.value)">${e(l.description)}</textarea>
-<div class=row><div><label>P.R</label><select onchange="A.l(${i},'pr',this.value)"><option${l.pr === 'S.B' ? ' selected' : ''}>S.B</option><option${l.pr === 'W.H' ? ' selected' : ''}>W.H</option><option${l.pr && l.pr !== 'S.B' && l.pr !== 'W.H' ? ' selected' : ''}>${e(l.pr && l.pr !== 'S.B' && l.pr !== 'W.H' ? l.pr : '')}</option></select></div><div><label>عدد</label><input class="${Extras.fl('qty', i).trim()}" inputmode=decimal value="${e(l.qty == null ? '' : l.qty)}" oninput="A.l(${i},'qty',this.value)"></div><div><label>متر</label><input inputmode=decimal value="${e(l.meters || '')}" oninput="A.l(${i},'meters',this.value)"></div><div><label>ك/طن</label><input inputmode=decimal value="${e(l.tons || '')}" oninput="A.l(${i},'tons',this.value)"></div></div>
+${qtyRow(l, i)}
 <div class=row><div><label>SN</label><input value="${e(l.sn || '')}" oninput="A.l(${i},'sn',this.value)"></div><div><label>PN / MN</label><input value="${e(l.pn || '')}" oninput="A.l(${i},'pn',this.value)"></div></div>
 <label style="display:flex;gap:6px;align-items:center"><input type=checkbox style="width:auto" ${l.struck ? 'checked' : ''} onchange="A.l(${i},'struck',this.checked)">بند مشطوب (يفضل ظاهر ومش بيتحسب)</label></div>`;
   }
-  A.f = (k, v) => { S.F.doc[k] = v; try { event.target.classList.remove('yl'); } catch (x) { } Extras.clr(k); };
-  A.l = (i, k, v) => { S.F.lines[i][k] = v; try { event.target.classList.remove('yl'); } catch (x) { } Extras.clr(k, i); if (['qty', 'struck'].includes(k)) { const t = Sheet.totals(S.F.lines); $('#tot').textContent = t || 0; $('#words').textContent = U.tafqeet(t) + ' فقط · قطعة لا غير'; } };
-  A.addLine = () => { S.F.lines.push(blankLine()); renderForm(); setTimeout(() => window.scrollTo(0, document.body.scrollHeight / 2), 50); };
-  A.delLine = i => { if (S.F.lines.length > 1 || confirm('تمسح آخر بند؟')) { S.F.lines.splice(i, 1); renderForm(); } };
+  A.f = (k, v) => { S.F.doc[k] = v; try { event.target.classList.remove('yl'); } catch (x) { } Extras.clr(k); Draft.touch(); };
+  A.l = (i, k, v) => { S.F.lines[i][k] = v; try { event.target.classList.remove('yl'); } catch (x) { } Extras.clr(k, i); if (['qty', 'struck'].includes(k)) { const t = Sheet.totals(S.F.lines); $('#tot').textContent = t || 0; $('#words').textContent = U.tafqeet(t) + ' فقط · قطعة لا غير'; } Draft.touch(); };
+  A.addLine = () => { S.F.lines.push(blankLine()); renderForm(); Draft.touch(); setTimeout(() => window.scrollTo(0, document.body.scrollHeight / 2), 50); };
+  A.delLine = i => {
+    const ln = S.F.lines[i]; if (!ln) return;
+    const nm = (ln.description || '').trim();
+    askOnce('حذف البند', 'البند رقم ' + (i + 1) + (nm ? ' · ' + e(nm) : '') + '<br>سيُحذف من هذا الإذن فقط، ويمكنك التراجع فورًا.',
+      () => { S.F.lines.splice(i, 1); if (!S.F.lines.length) S.F.lines.push(blankLine()); renderForm(); Draft.touch();
+        toast('تم حذف البند', 7000, 'تراجع', () => { S.F.lines.splice(i, 0, ln); renderForm(); Draft.touch(); toast('تم استعادة البند'); }); });
+  };
   A.pasteLines = () => { $('#pastebox').innerHTML = '<textarea id=pt rows=6 placeholder="كل سطر = بند (العدد بيبقى 1، تعدله بعد كده)"></textarea><button class="btn sm" onclick="A.doPaste()">أضف السطور</button>'; };
-  A.doPaste = () => { const t = ($('#pt').value || '').split('\n').map(x => x.trim()).filter(Boolean); if (!t.length) return; if (S.F.lines.length === 1 && !S.F.lines[0].description) S.F.lines = []; t.forEach(x => { const l = blankLine(); l.description = x; S.F.lines.push(l); }); renderForm(); };
+  A.doPaste = () => { const t = ($('#pt').value || '').split('\n').map(x => x.trim()).filter(Boolean); if (!t.length) return; if (S.F.lines.length === 1 && !S.F.lines[0].description) S.F.lines = []; t.forEach(x => { const l = blankLine(); l.description = x; S.F.lines.push(l); }); renderForm(); Draft.touch(); };
   A.docPhoto = async inp => guard(async () => { const f = inp.files[0]; if (!f) return; const b = await U.resizeImage(f, 1600); S.F.doc.photo_path = await DB.uploadPhoto(b); renderForm(); toast('الصورة اتحفظت'); });
 
   A.saveDoc = () => guard(async () => {
-    const F = S.F, d = Object.assign({}, F.doc); const isNew = !!d.isNew; delete d.isNew;
+    const F = S.F, d = Object.assign({}, F.doc); const isNew = !!d.isNew; delete d.isNew; const dk = Draft.key(F);
     d.doc_year = parseInt(d.doc_year) || new Date().getFullYear(); d.doc_no = String(d.doc_no || '').trim();
     if (!d.doc_no) { if (!confirm('رقم الإذن فاضي. تحفظه كمسودة بدون رقم؟')) return; }
     const lines = F.lines.filter(l => (l.description || '').trim() || l.sn);
     if (!lines.length) return alert('ضيف بند واحد على الأقل.');
-    const same = S.docs.filter(x => x.id !== d.id && x.doc_type === d.doc_type && x.doc_no === d.doc_no && x.doc_year === d.doc_year && d.doc_no);
+    const same = S.docs.filter(x => x.id !== d.id && x.doc_type === d.doc_type && (x.wo_type || '') === (d.wo_type || '') && x.doc_no === d.doc_no && x.doc_year === d.doc_year && d.doc_no);
     if (same.length) {
       const maxRev = Math.max.apply(null, same.map(x => x.revision || 1).concat([d.revision || 1]));
       if (!confirm(`الرقم ${d.doc_no}/${d.doc_year} موجود قبل كده.\nتحفظه كمراجعة ${maxRev + 1} (القديم يفضل محفوظ)؟`)) return;
@@ -172,31 +403,74 @@ ${Extras.homeCards()}
     }
     d.total_qty = Sheet.totals(lines);
     const nameMap = new Map(S.items.map(i => [U.norm(i.name), i.id]));
-    const rows = lines.map((l, i) => ({ id: l.id, document_id: d.id, line_no: i + 1, pr: l.pr || 'S.B', description: l.description, qty: U.num(l.qty), meters: U.num(l.meters), tons: U.num(l.tons), sn: l.sn || null, pn: l.pn || null, struck: !!l.struck, item_id: l.item_id || nameMap.get(U.norm(l.description)) || null, parent_line_id: l.parent_line_id || null }));
+    const rows = lines.map((l, i) => ({ id: l.id, document_id: d.id, line_no: i + 1, pr: l.pr == null ? 'S.B' : l.pr, description: l.description, qty: U.num(l.qty), meters: U.num(l.meters), tons: U.num(l.tons), sn: l.sn || null, pn: l.pn || null, struck: !!l.struck, item_id: l.item_id || nameMap.get(U.norm(l.description)) || null, parent_line_id: l.parent_line_id || null })).map((r, k) => { const l = lines[k]; if (l.unit) r.unit = l.unit; if (l.origin) r.origin = l.origin; if (l.notes) r.notes = l.notes; return r; });
     delete d.created_at;
     await DB.save('documents', d);
     await DB.saveMany('document_lines', rows);
     const keep = new Set(rows.map(r => r.id));
     for (const oid of F.orig) if (!keep.has(oid)) await DB.remove('document_lines', oid);
-    await reload(); S.F = null; Extras.flags = null; toast('اتحفظ ✓'); A.go('#/doc/' + d.id);
+    await reload(); S.F = null; Extras.flags = null; Draft.clear(dk); toast('اتحفظ ✓'); A.go('#/doc/' + d.id);
   });
 
+  // stretch the blank ruled rows so the sheet fills the A4 page (screen preview and print/PDF alike)
+  A.fitSheet = (sh, forPrint) => {
+    const rows = sh.querySelectorAll('table.items tr.fillr');
+    if (!rows.length) return;
+    Array.prototype.forEach.call(rows, r => Array.prototype.forEach.call(r.children, td => { td.style.height = ''; }));
+    const prevZoom = sh.style.zoom; sh.style.zoom = '1';
+    let natural, target;
+    if (forPrint) {
+      let pm = document.getElementById('pmRoot');
+      if (!pm) { pm = document.createElement('div'); pm.id = 'pmRoot'; document.body.appendChild(pm); }
+      pm.innerHTML = ''; pm.appendChild(sh.cloneNode(true));
+      natural = pm.firstElementChild.getBoundingClientRect().height;
+      pm.innerHTML = '';
+      target = 1123 - 37 - 14; // A4 at 96dpi, minus the print top margin and a small bottom gap
+    } else {
+      natural = sh.getBoundingClientRect().height;
+      target = 1123;
+    }
+    sh.style.zoom = prevZoom;
+    const extra = target - natural;
+    if (!(extra > 2)) return;
+    const add = extra / rows.length;
+    Array.prototype.forEach.call(rows, r => Array.prototype.forEach.call(r.children, td => { td.style.height = (23.7 + add).toFixed(2) + 'px'; }));
+  };
+  A.sheetFull = id => {
+    const d = S.docs.find(x => x.id === id) || (S.trashDocs || []).find(x => x.id === id); if (!d) return;
+    const o = document.createElement('div'); o.className = 'pvfull';
+    o.innerHTML = '<button class=pvx>إغلاق</button><div class=pvin>' + Sheet.sheetHTML(d, linesOf(id), S.settings) + '</div>';
+    document.body.appendChild(o);
+    o.querySelector('.pvx').onclick = () => o.remove();
+    const fsh = o.querySelector('.sheet');
+    if (fsh) { A.fitSheet(fsh, false); fsh.style.zoom = String(Math.min(1, (window.innerWidth - 12) / 794)); }
+    document.body.style.overflow = 'hidden';
+    const kill = () => { o.remove(); document.body.style.overflow = ''; window.removeEventListener('hashchange', kill); };
+    o.querySelector('.pvx').onclick = kill;
+    window.addEventListener('hashchange', kill);
+  };
   async function docView(id) {
     if (id === 'first' && S.docs[0]) id = S.docs[0].id;
     const d = S.docs.find(x => x.id === id); if (!d) return A.go('#/docs');
-    const lines = linesOf(id), others = S.docs.filter(x => x.id !== id && x.doc_type === d.doc_type && x.doc_no === d.doc_no && x.doc_year === d.doc_year && d.doc_no).sort((a, b) => a.revision - b.revision);
+    const lines = linesOf(id), others = S.docs.filter(x => x.id !== id && x.doc_type === d.doc_type && (x.wo_type || '') === (d.wo_type || '') && x.doc_no === d.doc_no && x.doc_year === d.doc_year && d.doc_no).sort((a, b) => a.revision - b.revision);
     const html = Sheet.sheetHTML(d, lines, S.settings); $('#printRoot').innerHTML = `<div class=scale>${html}</div>`;
     setPage(top((U.DOC_TYPES[d.doc_type] || {}).ar + ' · ' + (d.doc_no || '—'), (d.revision > 1 ? 'مراجعة ' + d.revision + ' · ' : '') + U.fmtDate(d.doc_date)) + `
 <div class=card><div class=hd><b>بيانات الإذن</b><span class=ok>${e((U.DOC_TYPES[d.doc_type]||{}).en||'')}</span></div><div class=fgrid><div class=fb><small>رقم الإذن</small><b>${e(d.doc_no||'—')}</b></div><div class=fb><small>التاريخ</small><b>${e(U.fmtDate(d.doc_date))}</b></div><div class=fb><small>العميل</small><b>${e(d.customer||'—')}</b></div><div class=fb><small>عدد البنود</small><b>${lines.length}</b></div><div class=fb><small>المعدة</small><b>${e(d.eq_description||'—')}</b></div><div class=fb><small>رقم النظام</small><b>${e(d.sys_no||'—')}</b></div></div></div>
 <div class=row style="margin:0 14px"><button class="btn red" style="margin:6px 0" onclick="A.print()">طباعة PDF</button><button class="btn red" style="margin:6px 0" onclick="A.xlsx('${id}')">تصدير إكسيل</button></div>
-<div class=card style="padding:8px"><div class=scale data-fit>${html}</div></div>
+<div class=card style="padding:8px"><div class=hd><b>معاينة الورقة</b><button class="btn sm sec" style="margin:0" onclick="A.sheetFull('${id}')">ملء الشاشة</button></div><div class="scale pvbox" data-fit>${html}</div><div class=sm style="margin-top:6px">اسحب الورقة لرؤية باقيها، أو افتحها ملء الشاشة وقرّب بإصبعين.</div></div>
 <div class=row style="margin:0 14px"><button class="btn sec" style="margin:6px 0" onclick="A.go('#/doc/${id}/edit')">تعديل</button><button class="btn sec" style="margin:6px 0;color:#ff6b76;border-color:#ff6b76" onclick="A.delDoc('${id}')">حذف</button></div>
 ${d.photo_path ? `<div class=card><b>صورة الورقة الأصلية</b><img class=ph data-p="${e(d.photo_path)}" style="height:auto;margin-top:6px"></div>` : ''}
 ${others.length ? `<div class=card><b>نسخ تانية بنفس الرقم</b>${others.map(o => `<div class=ln onclick="A.go('#/doc/${o.id}')" style="cursor:pointer">مراجعة ${o.revision} · ${e(U.fmtDate(o.doc_date))} · ${linesOf(o.id).length} بند <span class=sm>(اتفتح للمقارنة)</span></div>`).join('')}</div>` : ''}`, 'docs');
   }
-  A.print = () => window.print();
+  A.print = () => { const sh = document.querySelector('#printRoot .sheet'); if (sh) A.fitSheet(sh, true); window.print(); };
   A.xlsx = id => guard(async () => { const d = S.docs.find(x => x.id === id); const b = await Sheet.exportDocXlsx(d, linesOf(id), S.settings); U.download(b, `${d.doc_type}_${d.doc_no || 'draft'}_${d.doc_year}${d.revision > 1 ? '_r' + d.revision : ''}.xlsx`); });
-  A.delDoc = id => guard(async () => { if (!confirm('تنقل الإذن للسلة؟ تقدر ترجعه 30 يوم من الإعدادات.')) return; await DB.remove('documents', id); await DB.removeWhere('document_lines', 'document_id', id); await reload(); toast('اتنقل للسلة'); A.go('#/docs'); });
+  A.delDoc = id => {
+    const d = S.docs.find(x => x.id === id) || {};
+    const tt = (U.DOC_TYPES[d.doc_type] || {}).title || 'الإذن';
+    const nn = d.doc_no ? (' · رقم ' + d.doc_no + '/' + (d.doc_year || '')) : '';
+    askOnce('حذف الإذن', e(tt) + nn + '<br>سيتم نقل الإذن إلى السلة، ويمكن استعادته من «السلة» في حسابي.',
+      () => guard(async () => { await DB.remove('documents', id); await reload(); toast('تم نقل الإذن إلى السلة'); A.go('#/docs'); })());
+  };
   A.importDoc = inp => guard(async () => {
     const f = inp.files[0]; if (!f) return; const r = await Sheet.parseDocXlsx(await f.arrayBuffer());
     const y = r.doc.doc_year || new Date().getFullYear(), type = 'delivery';
@@ -248,7 +522,8 @@ ${!i.isNew ? Extras.timeline(i) : ''}
   A.if = (k, v) => { IF.item[k] = v; };
   A.idf = (k, f, v) => { IF.ids[k][f] = v; };
   A.addId = () => { IF.ids.push({ id: DB.uid(), kind: 'SN', value: '' }); renderItem(); };
-  A.delId = k => { IF.ids.splice(k, 1); renderItem(); };
+  A.demoClear = () => askOnce('مسح بيانات التجربة', 'سيتم حذف بيانات التجربة من هذا الجهاز، ولا يمكن التراجع عن هذه الخطوة.', () => DB.resetDemo());
+  A.delId = k => { const r = IF.ids[k]; if (!r) return; askOnce('حذف الرقم', 'سيُحذف الرقم ' + e(r.value || '') + ' من هذا الصنف.', () => { IF.ids.splice(k, 1); renderItem(); }); };
   A.itPhoto = inp => guard(async () => { const f = inp.files[0]; if (!f) return; IF.item.photo_path = await DB.uploadPhoto(await U.resizeImage(f, 1200)); renderItem(); toast('الصورة اتحفظت'); });
   A.saveItem = () => guard(async () => {
     const i = Object.assign({}, IF.item); const isNew = !!i.isNew; delete i.isNew; delete i.created_at;
@@ -260,7 +535,11 @@ ${!i.isNew ? Extras.timeline(i) : ''}
     await DB.saveMany('item_ids', rows); const keep = new Set(rows.map(r => r.id)); for (const o of IF.origIds) if (!keep.has(o)) await DB.remove('item_ids', o);
     await reload(); toast('اتحفظ ✓'); A.go('#/items');
   });
-  A.delItem = () => guard(async () => { if (!confirm('تنقل الصنف للسلة؟')) return; await DB.remove('items', IF.item.id); await DB.removeWhere('item_ids', 'item_id', IF.item.id); await reload(); A.go('#/items'); });
+  A.delItem = () => {
+    const it = (IF && IF.item) || {};
+    askOnce('حذف الصنف', e(it.name || 'الصنف') + '<br>سيتم نقل الصنف إلى السلة، ويمكن استعادته من «السلة» في حسابي.',
+      () => guard(async () => { await DB.remove('items', it.id); await reload(); toast('تم نقل الصنف إلى السلة'); A.go('#/items'); })());
+  };
 
   // ---------------- search ----------------
   function search() {
@@ -279,7 +558,7 @@ ${!i.isNew ? Extras.timeline(i) : ''}
 
   // ---------------- settings, backup, export ----------------
   async function settings() {
-    const bl = await DB.listBackups(); const T = Sheet.tpl(S.settings.template); const dd = await DB.listDeleted('documents'), di = await DB.listDeleted('items');
+    const bl = await DB.listBackups(); const T = Sheet.tpl(S.settings.template); const dd = await DB.listDeleted('documents'), di = await DB.listDeleted('items'), de = await DB.listDeleted('equipment');
     const lock = !S.tplOpen ? 'disabled' : '';
     const cards = `
 ${Extras.settingsCard()}
@@ -296,8 +575,16 @@ ${S.tplOpen ? '<button class=btn onclick="A.saveTpl()">حفظ القالب</butt
 <button class="btn sm" onclick="A.pickImport2()">استيراد إذن</button><button class="btn sm sec" onclick="A.itemsXlsx()">تصدير الأصناف</button><button class="btn sm sec" onclick="document.getElementById('impi').click()">استيراد أصناف</button>
 <input type=file id=impf accept=".xlsx" hidden onchange="A.importDoc(this)"><input type=file id=impi accept=".xlsx" hidden onchange="A.importItems(this)"></div>
 ${window.Vision ? Vision.settingsCard() : ''}
-<div class=card><b>السلة</b>${dd.concat(di).length ? dd.map(d => `<div class=ln>إذن ${e(d.doc_no || '—')} · ${e(d.customer || '')} <button class="btn sm sec" style="float:left;margin:0" onclick="A.undel('documents','${d.id}')">رجّع</button></div>`).join('') + di.map(d => `<div class=ln>صنف ${e(d.name)} <button class="btn sm sec" style="float:left;margin:0" onclick="A.undel('items','${d.id}')">رجّع</button></div>`).join('') : '<div class=sm>السلة فاضية.</div>'}</div>
-<div class=card><b>الحساب</b><div class=sm>مدير واحد (انت). جاهز لإضافة مستخدمين بعدين.</div>${DB.mode === 'cloud' ? '<button class="btn sm" onclick="A.setPin()">' + (LOCK.has() ? 'تغيير PIN / البصمة' : 'تفعيل PIN وبصمة') + '</button>' + (LOCK.has() ? '<button class="btn sm sec" onclick="A.clearPin()">إلغاء PIN</button>' : '') + '<button class="btn sm sec" onclick="A.chgPw()">تغيير كلمة السر</button><button class="btn sm sec" onclick="A.logout()">تسجيل خروج</button>' : '<button class="btn sm" onclick="A.seed()">ملّي بيانات تجريبية</button><button class="btn sm red" onclick="if(confirm(\'تمسح بيانات التجربة؟\'))DB.resetDemo()">مسح التجربة</button>'}</div>`; setPage(A.acctPage(cards), 'settings');
+<div class=card><b>السلة</b><div class=sm style="margin:4px 0 6px">${dd.length + di.length + de.length + Draft.trashAll().length} عنصر محذوف — يمكن استعادته</div>
+<input id=trq placeholder="ابحث برقم الإذن أو النوع أو العميل" oninput="A.trq(this.value)" style="margin-bottom:8px">
+<div id=trlist style="max-height:52vh;overflow:auto;-webkit-overflow-scrolling:touch;border:1px solid #eef1f6;border-radius:12px;padding:2px 6px">${trashList(dd, di, de, S.trq || '', S.trN || 300)}</div></div>
+<div class=card style="text-align:center"><b>عن البرنامج</b><div class=sm style="margin:6px 0">MAKHZAN ERP · الإصدار 63</div><img src="sig.png" alt="توقيع" style="width:200px;max-width:72%;height:auto;display:block;margin:10px auto 2px"><div class=sm>توقيع المسؤول</div><div class=sm style="margin-top:8px;color:#8a94a6">برنامج المخزن · نسخة الموبايل · 2026</div></div>
+<div class=card><b>الحفظ التلقائي للمسودات</b><div class=sm style="margin:4px 0">أي إذن جديد بيتحفظ لوحده على الموبايل وانت بتكتب، من غير نت. لو البرنامج اتقفل أو النت قطع، تفتحه تاني وتلاقي زرار يرجّعك لنفس النقطة.</div><div class=ln>الحالة: <b>${Draft.on() ? 'شغال' : 'متوقف'}</b><button class="btn sm ${Draft.on() ? 'sec' : ''}" style="float:left;margin:0" onclick="A.draftToggle()">${Draft.on() ? 'إيقاف' : 'تشغيل'}</button></div>${Draft.list().length ? `<div class=sm style="margin-top:6px">مسودات محفوظة دلوقتي: ${Draft.list().length}</div>` : '<div class=sm style="margin-top:6px">مفيش مسودات محفوظة دلوقتي.</div>'}</div>
+<div class=card><b>كود حذف الأذون</b>
+${DB.mode === 'cloud' && !DB.isAdmin ? '<div class=sm style="margin:4px 0">الكود ده بيتحدد من حساب المدير بس. أي حذف إذن بيطلبه من الكل.</div>' : `<div class=sm style="margin:4px 0 8px">${hasDelCode() ? 'الكود متسجل ✓ — بيتحفظ مشفّر (SHA-256) ومحدش يقدر يشوفه، حتى انت. تغييره بيطلب الكود الحالي.' : 'بيطلبه البرنامج قبل «حذف كل الأذون» بس. حذف إذن واحد أو صنف أو مسودة بيفضل تأكيد عادي. حدده من 4 أرقام على الأقل، وبيتحفظ مشفّر (SHA-256) — مش نص عادي.'}</div>
+${hasDelCode() ? '<input id=dcold type=password inputmode=numeric autocomplete=off placeholder="الكود الحالي" style="margin-bottom:6px">' : ''}
+<input id=dcnew type=password inputmode=numeric autocomplete=off placeholder="${hasDelCode() ? 'الكود الجديد' : 'كود من 4 أرقام على الأقل'}" style="margin-bottom:8px">
+<button class="btn sm" onclick="A.setDelCode()">تأكيد</button>`}${DB.mode === 'cloud' ? '<button class="btn sm" onclick="A.setPin()">' + (LOCK.has() ? 'تغيير PIN / البصمة' : 'تفعيل PIN وبصمة') + '</button>' + (LOCK.has() ? '<button class="btn sm sec" onclick="A.askOnce(\'إلغاء PIN\',\'سيتم إلغاء رمز الدخول والبصمة على هذا الجهاز.\',()=>A.clearPin())">إلغاء PIN</button>' : '') + '<button class="btn sm sec" onclick="A.chgPw()">تغيير كلمة السر</button><button class="btn sm sec" onclick="A.logout()">تسجيل خروج</button>' : ''}</div>`; setPage(A.acctPage(cards), 'settings');
   }
   // ---------------- "حسابي": profile card + list rows (each row opens the same cards as before) ----------------
   const AI = {
@@ -308,20 +595,21 @@ ${window.Vision ? Vision.settingsCard() : ''}
     cam: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>',
     bin: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>',
     user: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>',
+    disk: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3h11l3 3v15H5z"/><path d="M8 3v6h7V3M8 15h8"/></svg>',
     out: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg>',
     chev: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg>'
   };
-  const SECS = [['cloud', 'ربط السحابة (Supabase)', 'save'], ['late', 'تنبيه العهدة المتأخرة', 'bell'], ['backup', 'النسخ الاحتياطي والاستعادة', 'save'], ['tpl', 'قالب الطباعة', 'doc'], ['xl', 'إكسيل (استيراد وتصدير)', 'xl'], ['vision', 'التعرف على الصور', 'cam'], ['trash', 'السلة', 'bin'], ['acct', 'الحساب والأمان', 'user']];
+  const SECS = [['cloud', 'ربط السحابة (Supabase)', 'save'], ['late', 'تنبيه العهدة المتأخرة', 'bell'], ['backup', 'النسخ الاحتياطي والاستعادة', 'save'], ['draft', 'الحفظ التلقائي للمسودات', 'disk'], ['about', 'عن البرنامج', 'user'], ['tpl', 'قالب الطباعة', 'doc'], ['xl', 'إكسيل (استيراد وتصدير)', 'xl'], ['vision', 'التعرف على الصور', 'cam'], ['trash', 'السلة', 'bin'], ['acct', 'الحساب والأمان', 'user']];
   const SECK = { late: 'تنبيه العهدة', backup: 'النسخ الاحتياطي', tpl: 'قالب الطباعة', xl: 'إكسيل', vision: 'الصور', trash: 'السلة', acct: 'الحساب' };
   A.secT = k => { S.secOpen = S.secOpen || {}; S.secOpen[k] = !S.secOpen[k]; const b = document.getElementById('acs_' + k), r = document.getElementById('acr_' + k); if (b) b.hidden = !S.secOpen[k]; if (r) r.classList.toggle('on', !!S.secOpen[k]); };
   A.acctPage = function (cards) {
     const tmp = document.createElement('div'); tmp.innerHTML = cards; const by = {};
-    const kw = { late: ['تنبيه العهدة'], backup: ['النسخ الاحتياطي'], tpl: ['قالب الطباعة'], xl: ['إكسيل'], vision: ['تمييز الصور', 'التعرف على الصور'], trash: ['السلة'], acct: ['الحساب'] };
+    const kw = { late: ['تنبيه العهدة'], draft: ['الحفظ التلقائي'], about: ['عن البرنامج'], backup: ['النسخ الاحتياطي'], tpl: ['قالب الطباعة'], xl: ['إكسيل'], vision: ['تمييز الصور', 'التعرف على الصور'], trash: ['السلة'], acct: ['الحساب'] };
     Array.from(tmp.children).forEach(c => { const tx = (c.querySelector('b') || c).textContent || ''; const k = Object.keys(kw).find(k => kw[k].some(w => tx.indexOf(w) >= 0)); if (k) by[k] = (by[k] || '') + c.outerHTML; else by.other = (by.other || '') + c.outerHTML; });
     const cloud = DB.mode === 'cloud'; S.secOpen = S.secOpen || {}; by.cloud = A.cloudCard();
     const rows = SECS.filter(s => by[s[0]]).map(s => `<div class="acr${S.secOpen[s[0]] ? ' on' : ''}" id=acr_${s[0]} onclick="A.secT('${s[0]}')"><span class=aci>${AI[s[2]]}</span><span class=acl>${s[1]}</span><span class=acc>${AI.chev}</span></div><div class=acb id=acs_${s[0]} ${S.secOpen[s[0]] ? '' : 'hidden'}>${by[s[0]]}</div>`).join('');
     return `<div class=top><h1>حسابي</h1></div>
-<div class=acp><div class=acn>محمد</div><div class=acm>${cloud ? e(DB.user.email) : 'مدير المخزن · نسخة تجريبية على الموبايل'}</div><div class=acpill>المخزن الرئيسي</div></div>
+<div class=acp><div class=acn>${e(ownerName())}</div><div class=acm>${cloud ? e(DB.user.email) : 'مدير المخزن · نسخة تجريبية على الموبايل'}</div><div class=acpill>المخزن الرئيسي</div></div>
 <div class=acg>${rows}</div>${by.other || ''}
 <div class=aclo><button onclick="A.logout()">${AI.out}<span>تسجيل خروج</span></button></div>`;
   };
@@ -330,8 +618,8 @@ ${window.Vision ? Vision.settingsCard() : ''}
   A.saveTpl = () => guard(async () => { const t = {}; ['company_en', 'dept_en', 'branch', 'company_ar', 'dept_ar', 'confirm_name', 'receipt_phrase', 'footer_note'].forEach(k => t[k] = $('#t_' + k).value); S.settings.template = t; await DB.saveSettings(S.settings); S.tplOpen = false; toast('القالب اتحفظ'); settings(); });
   A.logo = inp => guard(async () => { const f = inp.files[0]; if (!f) return; const b = await U.resizeImage(f, 400); const url = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(b); }); S.settings.logo = url; await DB.saveSettings(S.settings); settings(); });
   A.backupNow = () => guard(async () => { await DB.makeBackup('manual'); toast('النسخة اتعملت ✓'); settings(); });
-  A.restore = id => guard(async () => { if (!confirm('هترجّع كل البيانات زي ما كانت في النسخة دي. اللي اتضاف بعدها هيروح للسلة. هيتعمل نسخة قبل الاستعادة تلقائي. تكمل؟')) return; const snap = await DB.getBackup(id); await DB.applySnapshot(snap); await reload(); toast('اتعملت استعادة ✓'); settings(); });
-  A.restoreFile = inp => guard(async () => { const f = inp.files[0]; if (!f) return; let txt; if (/\.zip$/i.test(f.name)) { const z = await JSZip.loadAsync(await f.arrayBuffer()); txt = await z.file('data.json').async('string'); } else txt = await f.text(); const snap = JSON.parse(txt); if (!snap.documents || !snap.items) return alert('الملف مش نسخة صحيحة.'); if (!confirm(`نسخة فيها ${snap.documents.length} إذن و${snap.items.length} صنف. تستعيدها؟`)) return; await DB.applySnapshot(snap); await reload(); toast('اتعملت استعادة ✓'); settings(); });
+  A.restore = id => askOnce('استعادة نسخة احتياطية', 'هترجّع كل البيانات زي ما كانت في النسخة دي. اللي اتضاف بعدها هيروح للسلة. هيتعمل نسخة قبل الاستعادة تلقائي. تكمل؟', () => guard(async () => { const snap = await DB.getBackup(id); await DB.applySnapshot(snap); await reload(); toast('اتعملت استعادة ✓'); settings(); }));
+  A.restoreFile = inp => guard(async () => { const f = inp.files[0]; if (!f) return; let txt; if (/\.zip$/i.test(f.name)) { await Lib.load('jszip'); const z = await JSZip.loadAsync(await f.arrayBuffer()); txt = await z.file('data.json').async('string'); } else txt = await f.text(); const snap = JSON.parse(txt); if (!snap.documents || !snap.items) return alert('الملف مش نسخة صحيحة.'); if (!confirm(`نسخة فيها ${snap.documents.length} إذن و${snap.items.length} صنف. تستعيدها؟`)) return; await DB.applySnapshot(snap); await reload(); toast('اتعملت استعادة ✓'); settings(); });
   A.undel = (t, id) => guard(async () => { await DB.restore(t, id); if (t === 'documents') await DB.restoreWhere('document_lines', 'document_id', id); if (t === 'items') await DB.restoreWhere('item_ids', 'item_id', id); await reload(); toast('اترجع ✓'); settings(); });
   A.logout = async () => {
     // always end up on the login screen: clear every "already in" flag first, then try the server sign-out (never let a failure block it)
@@ -341,17 +629,17 @@ ${window.Vision ? Vision.settingsCard() : ''}
     const u = new URL(location.href); u.search = ''; u.hash = ''; location.replace(u.toString());
   };
 
-  async function flatXlsx(headers, rows, name) { const wb = new ExcelJS.Workbook(); const ws = wb.addWorksheet(name); ws.addRow(headers).font = { bold: true }; rows.forEach(r => ws.addRow(r)); ws.columns.forEach(c => c.width = 22); return new Blob([await wb.xlsx.writeBuffer()]); }
+  async function flatXlsx(headers, rows, name) { await Lib.load('exceljs'); const wb = new ExcelJS.Workbook(); const ws = wb.addWorksheet(name); ws.addRow(headers).font = { bold: true }; rows.forEach(r => ws.addRow(r)); ws.columns.forEach(c => c.width = 22); return new Blob([await wb.xlsx.writeBuffer()]); }
   A.itemsXlsx = () => guard(async () => { const rows = S.items.map(i => [i.name, i.item_type, i.model, i.size, i.dims, i.part_no, idsOf(i.id).filter(x => x.kind !== 'SECTION').map(x => x.kind + ':' + x.value).join(' | '), i.description, i.used_for]); U.download(await flatXlsx(['الاسم', 'النوع', 'الموديل', 'المقاس', 'الأبعاد', 'Part No', 'SN / PN', 'الوصف', 'بيتستخدم في'], rows, 'Items'), 'items.xlsx'); });
   A.importItems = inp => guard(async () => {
-    const f = inp.files[0]; if (!f) return; const wb = new ExcelJS.Workbook(); await wb.xlsx.load(await f.arrayBuffer()); const ws = wb.worksheets[0]; const g = []; ws.eachRow((r, n) => { g[n] = []; for (let c = 1; c <= 12; c++) { let v = r.getCell(c).value; if (v && v.richText) v = v.richText.map(x => x.text).join(''); if (v && v.result != null) v = v.result; g[n].push(v == null ? '' : String(v).trim()); } });
+    const f = inp.files[0]; if (!f) return; await Lib.load('exceljs'); const wb = new ExcelJS.Workbook(); await wb.xlsx.load(await f.arrayBuffer()); const ws = wb.worksheets[0]; const g = []; ws.eachRow((r, n) => { g[n] = []; for (let c = 1; c <= 12; c++) { let v = r.getCell(c).value; if (v && v.richText) v = v.richText.map(x => x.text).join(''); if (v && v.result != null) v = v.result; g[n].push(v == null ? '' : String(v).trim()); } });
     const h = g[1].map(U.norm); const ci = re => h.findIndex(x => re.test(x)); const c = { name: ci(/^(الاسم|name)/), type: ci(/^(النوع|type)/), model: ci(/^(الموديل|model)/), size: ci(/^(المقاس|size)/), dims: ci(/^(الابعاد|dim)/), pn: ci(/part/), sn: ci(/^sn|^pn|رقم/), desc: ci(/^(الوصف|desc)/), use: ci(/(بيتستخدم|used)/) };
     if (c.name < 0) return alert('لازم يبقى فيه عمود "الاسم" في أول صف.');
     let n = 0; const rows = [], idr = []; for (let r = 2; r < g.length; r++) { const x = g[r]; if (!x || !x[c.name]) continue; const id = DB.uid(); rows.push({ id, name: x[c.name], item_type: c.type >= 0 ? x[c.type] : '', model: c.model >= 0 ? x[c.model] : '', size: c.size >= 0 ? x[c.size] : '', dims: c.dims >= 0 ? x[c.dims] : '', part_no: c.pn >= 0 ? x[c.pn] : '', description: c.desc >= 0 ? x[c.desc] : '', used_for: c.use >= 0 ? x[c.use] : '', used_for_general: true }); if (c.sn >= 0 && x[c.sn]) x[c.sn].split('|').map(s => s.trim()).filter(Boolean).forEach(s => { const m = s.match(/^(SN|PN|MN|BARCODE)\s*[:：]\s*(.+)$/i); idr.push({ id: DB.uid(), item_id: id, kind: m ? m[1].toUpperCase() : 'SN', value: m ? m[2].trim() : s }); }); n++; }
     if (!n || !confirm(`هيضيف ${n} صنف. تكمل؟`)) return; await DB.saveMany('items', rows); await DB.saveMany('item_ids', idr); await reload(); toast(n + ' صنف اتضافوا'); items();
   });
   A.fullExport = () => guard(async () => {
-    toast('بجهز التصدير...', 4000); const z = new JSZip(); const snap = await DB.snapshot(); z.file('data.json', JSON.stringify(snap));
+    toast('بجهز التصدير...', 4000); await Lib.load('jszip'); const z = new JSZip(); const snap = await DB.snapshot(); z.file('data.json', JSON.stringify(snap));
     z.file('items.xlsx', await flatXlsx(['الاسم', 'النوع', 'الموديل', 'المقاس', 'الأبعاد', 'Part No', 'SN / PN', 'الوصف', 'بيتستخدم في'], S.items.map(i => [i.name, i.item_type, i.model, i.size, i.dims, i.part_no, idsOf(i.id).filter(x => x.kind !== 'SECTION').map(x => x.kind + ':' + x.value).join(' | '), i.description, i.used_for]), 'Items'));
     z.file('all_lines.xlsx', await flatXlsx(['النوع', 'NO', 'السنة', 'مراجعة', 'التاريخ', 'العميل', 'بيان المعدة', 'بند', 'P.R', 'الوصف', 'عدد', 'متر', 'ك/طن', 'SN', 'PN'], S.docs.flatMap(d => linesOf(d.id).map(l => [(U.DOC_TYPES[d.doc_type] || {}).ar, d.doc_no, d.doc_year, d.revision, d.doc_date, d.customer, d.eq_description, l.line_no, l.pr, l.description, l.qty, l.meters, l.tons, l.sn, l.pn])), 'Lines'));
     for (const d of S.docs) { try { z.file(`permits/${d.doc_type}_${d.doc_no || 'draft'}_${d.doc_year}_r${d.revision || 1}.xlsx`, await Sheet.exportDocXlsx(d, linesOf(d.id), S.settings)); } catch (x) { } }
@@ -411,7 +699,7 @@ ${window.Vision ? Vision.settingsCard() : ''}
   function lockScreen(onOk, demo) {
     document.body.classList.add('lg'); let pin = '', tries = 0;
     const dots = () => '<i class=' + (pin.length > 0 ? 'on' : '') + '></i><i class=' + (pin.length > 1 ? 'on' : '') + '></i><i class=' + (pin.length > 2 ? 'on' : '') + '></i><i class=' + (pin.length > 3 ? 'on' : '') + '></i>';
-    app.innerHTML = `<div class="lgp lk"><div class=lkh><div class=msig>${LOGO}</div><b>MAKHZAN ERP</b></div><div class=lkg>أهلاً محمد</div><div class=lks>ادخل الـ PIN أو استخدم البصمة</div><div class=dots id=dots>${dots()}</div>
+    app.innerHTML = `<div class="lgp lk"><div class=lkh><div class=msig>${LOGO}</div><b>MAKHZAN ERP</b></div><div class=lkg>أهلاً ${e(ownerName())}</div><div class=lks>ادخل الـ PIN أو استخدم البصمة</div><div class=dots id=dots>${dots()}</div>
 <div class=pad>${[1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => `<button onclick="A.pk('${n}')">${n}</button>`).join('')}<button class=ghost onclick="A.pk('c')">مسح</button><button onclick="A.pk('0')">0</button><button class=fpb onclick="A.bio()">${FP}</button></div>
 <div class=lkx onclick="A.logout()">دخول بالاسم وكلمة السر</div></div>`;
     const ok = () => { sessionStorage.setItem('sg_ok', '1'); document.body.classList.remove('lg'); onOk(); };
@@ -447,6 +735,28 @@ ${window.Vision ? Vision.settingsCard() : ''}
     } else toast('اتحفظ الـ PIN');
     route();
   });
+  A.setDelCode = () => guard(async () => {
+    const oldI = document.getElementById('dcold'), newI = document.getElementById('dcnew');
+    const nw = ((newI && newI.value) || '').trim();
+    if (!/^[0-9]{4,12}$/.test(nw)) return toast('الكود 4 أرقام على الأقل (أرقام بس).', 3200);
+    if (hasDelCode()) {
+      const oc = ((oldI && oldI.value) || '').trim();
+      const r = await checkDelCode(oc);
+      if (!r.ok) { if (oldI) oldI.value = ''; return toast('الكود الحالي غلط.', 3000); }
+    }
+    if (DB.mode === 'cloud') {
+      await DB.setDelCode(nw);
+      delete S.settings.del_code_hash; delete S.settings.del_code_salt;
+      S.settings.del_code_set = true;
+      await DB.saveSettings(S.settings);
+      toast('تم حفظ كود الحذف ✓'); settings(); return;
+    }
+    const salt = DB.uid();
+    S.settings.del_code_salt = salt;
+    S.settings.del_code_hash = await delCodeHash(nw, salt);
+    await DB.saveSettings(S.settings);
+    toast('تم حفظ كود الحذف ✓'); settings();
+  });
   A.clearPin = () => { localStorage.removeItem('sg_pin'); localStorage.removeItem('sg_cred'); toast('اتشال الـ PIN'); route(); };
   A.chgPw = () => guard(async () => { const p = prompt('كلمة السر الجديدة (8 حروف على الأقل)'); if (!p) return; if (p.length < 8) return alert('قصيرة'); await DB.changePassword(p); toast('اتغيرت كلمة السر'); });
 
@@ -475,8 +785,9 @@ ${window.Vision ? Vision.settingsCard() : ''}
     window.addEventListener('hashchange', route);
     window.addEventListener('resize', () => hydrate());
     // automatic backup if the last one is older than a day (server cron does it too when enabled)
-    try { const lb = await DB.lastBackupAt(); if (!lb || Date.now() - new Date(lb) > 864e5) await DB.makeBackup('auto'); } catch (x) { console.warn('auto backup', x); }
-    route();
+    await route();
+    try { window.__splashDone && window.__splashDone(); } catch (x) { }
+    setTimeout(() => { DB.lastBackupAt().then(lb => { if (!lb || Date.now() - new Date(lb) > 864e5) return DB.makeBackup('auto'); }).catch(x => console.warn('auto backup', x)); }, 2500);
     if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => { });
   }
   boot();
