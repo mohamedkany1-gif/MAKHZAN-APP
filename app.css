@@ -150,7 +150,7 @@ body.lg{background:var(--bg)}
 .lgl{display:flex;justify-content:space-between;font-size:14px;color:var(--mut);margin-top:4px}
 .lgfp{position:absolute;bottom:50px;left:50%;transform:translateX(-50%);width:72px;height:72px;border-radius:50%;border:2px solid var(--am);background:var(--bg2);display:flex;align-items:center;justify-content:center}
 .lgfp svg,.lk .pad button.fpb svg{stroke:var(--am)}
-.lgn{position:absolute;bottom:16px;width:100%;text-align:center;font-size:12px;color:var(--mut)}
+.lgn{position:absolute;bottom:16px;width:100%;text-align:center;font-size:15px;color:var(--mut)}
 .lk .lkh{display:flex;align-items:center;justify-content:center;gap:10px;margin-top:54px}.lk .lkh img{height:40px;background:#fff;border-radius:11px;padding:4px}.lk .lkh b{font-size:26px;font-weight:800}
 .lk .lkg{text-align:center;font-size:22px;font-weight:700;margin-top:6px}.lk .lks{text-align:center;color:var(--mut);font-size:14px;margin-top:4px}
 .lk .dots{display:flex;gap:16px;justify-content:center;margin-top:18px;direction:ltr}.lk .dots i{width:16px;height:16px;border-radius:50%;border:2px solid var(--mut)}.lk .dots i.on{background:var(--am);border-color:var(--am)}
@@ -457,3 +457,16 @@ input,select,textarea{background:#fff;color:var(--tx);border:1px solid #CBD3DF;b
 .eqg .eqc{position:relative}.eqgc{position:absolute;top:14px;left:14px;z-index:1;background:rgba(15,27,45,.78);color:#fff;font-size:11px;padding:2px 9px;border-radius:999px}
 .eqd .eqz{touch-action:pan-y}
 .eqt{display:flex;flex-wrap:nowrap;overflow-x:auto;gap:6px;padding-bottom:4px;-webkit-overflow-scrolling:touch}.eqt .chip{flex:0 0 auto;white-space:nowrap}
+
+/* بطاقة المسودة: صف مرن، الزراير لوحدها بدون تعويم */
+.drw{display:flex;align-items:center;gap:8px;flex-wrap:wrap;border-bottom:1px solid var(--line);padding:10px 0;font-size:15px}
+.drw:last-of-type{border-bottom:0}
+.drwt{flex:1 1 150px;min-width:0;line-height:1.55;overflow-wrap:anywhere}
+.drwb{display:flex;gap:6px;flex:0 0 auto;margin-inline-start:auto}
+.drwb .btn{margin:0;padding:0 14px;height:40px;line-height:40px;font-size:13px;border-radius:14px}
+
+/* صفوف الحقول: العنوان بياخد سطرين ثابتين والمربعات بتفضل على نفس الخط */
+.row>div{display:flex;flex-direction:column;min-width:0}
+.row>div>label{min-height:32px;display:flex;align-items:flex-end;margin:10px 0 5px;line-height:1.25}
+.row>div>input,.row>div>select,.row>div>textarea,.row>div>.prc{margin-top:auto}
+.row>div>input:not([type=file]),.row>div>select{height:56px;box-sizing:border-box}

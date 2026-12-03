@@ -261,7 +261,7 @@
   async function home() {
     const dr = Draft.list();
     const draftCard = dr.length ? `<div class=card style="border:1.5px solid #F59E0B;background:#FFF8E7"><div class=hd><b>إذن مفتوح (مسودة محفوظة)</b><span class=sm>${new Date(dr[0].ts).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })}</span></div>
-${dr.map(x => { const tt = (U.DOC_TYPES[x.F.doc.doc_type] || {}).title || x.type; const n = x.F.lines.filter(l => ((l.description || '') + '').trim()).length; const isEd = String(x.type).indexOf('edit.') === 0; return `<div class=ln>${isEd ? 'تعديل ' : ''}${e(tt)}${x.F.doc.doc_no ? ' ' + e(x.F.doc.doc_no) : ''}${x.F.doc.wo_type ? ' · ' + e((Forms.WO_TYPES[x.F.doc.wo_type] || {}).ar || x.F.doc.wo_type) : ''} · ${n} بند <button class="btn sm" style="float:left;margin:0" onclick="A.restoreDraft('${x.type}')">استكمال</button><button class="btn sm sec" style="float:left;margin:0 6px 0 0" onclick="A.dropDraft('${x.type}')">مسح</button></div>`; }).join('')}
+${dr.map(x => { const tt = (U.DOC_TYPES[x.F.doc.doc_type] || {}).title || x.type; const n = x.F.lines.filter(l => ((l.description || '') + '').trim()).length; const isEd = String(x.type).indexOf('edit.') === 0; return `<div class=drw><div class=drwt>${isEd ? 'تعديل ' : ''}${e(tt)}${x.F.doc.doc_no ? ' ' + e(x.F.doc.doc_no) : ''}${x.F.doc.wo_type ? ' · ' + e((Forms.WO_TYPES[x.F.doc.wo_type] || {}).ar || x.F.doc.wo_type) : ''} · ${n} بند</div><div class=drwb><button class="btn sm" onclick="A.restoreDraft('${x.type}')">استكمال</button><button class="btn sm sec" onclick="A.dropDraft('${x.type}')">مسح</button></div></div>`; }).join('')}
 <div class=sm style="margin-top:5px">بيتحفظ لوحده على الموبايل وانت بتكتب، ويفضل موجود لو النت قطع أو البرنامج اتقفل.</div></div>` : '';
     const ym = U.today().slice(0, 7), month = S.docs.filter(d => (d.doc_date || '').slice(0, 7) === ym).length;
     const open = S.docs.filter(d => d.doc_type === 'custody').length;
@@ -343,13 +343,14 @@ ${Extras.homeCards()}
     }
     return h;
   }
-  function renderForm() {
+  function renderForm(keep) {
+    const _y = keep ? window.scrollY : 0;
     const F = S.F, d = F.doc, dt = U.DOC_TYPES[d.doc_type] || {}; const T = Sheet.tpl(S.settings.template);
     const names = S.items.map(i => `<option value="${e(i.name)}">`).join('');
     const trashBar = (S.trashOpen && S.trashOpen === d.id) ? `<div class=card style="border:1.5px solid #F59E0B;background:#FFF8E7;margin:12px 14px 0"><div class=sm>الإذن ده في السلة. تقدر تعدله أو ترجّعه.</div><button class="btn sm" style="margin-top:6px" onclick="A.undel('documents','${d.id}')">استعادة الإذن</button></div>` : '';
     setPage(top((d.isNew ? 'إذن جديد · ' : 'تعديل · ') + dt.ar, 'كل حاجة تتعدل بعد الحفظ') + `${trashBar}${Extras.banner()}${d.isNew && !(Extras.flags) ? `<div class=qrb style="margin:12px 14px 0" onclick="A.psFor('${d.doc_type}')"><i>${'<svg viewBox="0 0 24 24" fill=none stroke=currentColor stroke-width=1.8 stroke-linecap=round stroke-linejoin=round><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx=12 cy=13 r=3.5 /></svg>'}</i><span>املا الإذن من صورة الورقة</span></div>` : ''}
 <div class=card><div class=row><div><label>رقم الإذن (NO)</label><input value="${e(d.doc_no)}" oninput="A.f('doc_no',this.value)" ${d.doc_type === 'pr' ? '' : 'inputmode=numeric'}></div><div><label>السنة</label><input value="${e(d.doc_year)}" oninput="A.f('doc_year',this.value)" inputmode=numeric></div></div>
-<div class=row><div><label>رقم السيستم (تكتبه بنفسك)</label><input placeholder="اتركه فاضي أو اكتبه" value="${e(d.sys_no || '')}" oninput="A.f('sys_no',this.value)"></div><div><label>التاريخ</label><input class="${Extras.fl('doc_date').trim()}" type=date value="${e(d.doc_date || '')}" oninput="A.f('doc_date',this.value)"></div></div>
+<div class=row><div><label>رقم السيستم (تكتبه بنفسك)</label><input placeholder="اتركه فاضي" value="${e(d.sys_no || '')}" oninput="A.f('sys_no',this.value)"></div><div><label>التاريخ</label><input class="${Extras.fl('doc_date').trim()}" type=date value="${e(d.doc_date || '')}" oninput="A.f('doc_date',this.value)"></div></div>
 <label>${d.doc_type === 'return' ? 'من (العميل / الجهة)' : 'العميل / الموقع'}</label><input class="${Extras.fl('customer').trim()}" value="${e(d.customer || '')}" oninput="A.f('customer',this.value)">
 ${d.doc_type === 'wo' ? '' : `<label>${d.doc_type === 'return' ? 'الى' : d.doc_type === 'pr' ? 'بيان (Description)' : 'بيان المعدة / العهدة'}</label><input class="${Extras.fl('eq_description').trim()}" value="${e(d.eq_description || '')}" oninput="A.f('eq_description',this.value)">`}</div>
 <datalist id=inames>${names}</datalist>
@@ -359,15 +360,16 @@ ${d.doc_type === 'wo' ? '' : `<label>${d.doc_type === 'return' ? 'الى' : d.do
 <div class=hd style="margin-top:8px"><span>الإجمالي</span><span class=mtot id=tot>${Sheet.totals(F.lines) || 0}</span></div><div class=sm id=words>${e(U.tafqeet(Sheet.totals(F.lines)))} فقط · قطعة لا غير</div></div>
 ${nameCard(d, T)}<div class=card><b>صورة الورقة الأصلية</b><div style="margin-top:6px">${d.photo_path ? `<img class=ph data-p="${e(d.photo_path)}">` : '<div class=sm>مفيش صورة</div>'}</div><input type=file accept="image/*" capture=environment style="margin-top:6px" onchange="A.docPhoto(this)"></div>
 <button class=btn onclick="A.saveDoc()">حفظ</button><button class="btn sec" onclick="history.back()">رجوع</button>`, 'docs');
+    if (keep) window.scrollTo(0, _y);
   }
   const prOther = l => !!l.prn || (l.pr && l.pr !== 'S.B' && l.pr !== 'W.H');
   const prCtl = (l, i) => `<div class=prc><select onchange="A.prSel(${i},this.value)"${prOther(l) ? ' style="visibility:hidden"' : ''}><option value="S.B"${!prOther(l) && l.pr !== 'W.H' ? ' selected' : ''}>S.B</option><option value="W.H"${!prOther(l) && l.pr === 'W.H' ? ' selected' : ''}>W.H</option><option value="N"${prOther(l) ? ' selected' : ''}>#</option></select>${prOther(l) ? `<input class=prn data-i=${i} inputmode=numeric placeholder="رقم" value="${e(l.pr || '')}" oninput="A.l(${i},'pr',this.value)"><button type=button class=prb onclick="A.prSel(${i},'S.B')">▾</button>` : ''}</div>`;
-  A.prSel = (i, v) => { const l = S.F.lines[i]; if (v === 'N') { l.prn = true; l.pr = ''; } else { l.prn = false; l.pr = v; } renderForm(); Draft.touch(); if (v === 'N') { const el = document.querySelector('.prn[data-i="' + i + '"]'); if (el) el.focus(); } };
+  A.prSel = (i, v) => { const l = S.F.lines[i]; if (v === 'N') { l.prn = true; l.pr = ''; } else { l.prn = false; l.pr = v; } renderForm(true); Draft.touch(); if (v === 'N') { const el = document.querySelector('.prn[data-i="' + i + '"]'); if (el) el.focus(); } };
   const MAINT_OPTS = ['MAINTENANCE', 'OPERATION'];
   const maintCtl = d => d.maint_custom
     ? `<div class=prc><select style="visibility:hidden"><option>${e(d.maint_label || '')}</option></select><input class=prn data-k=maint_label placeholder="اسم الخانة" value="${e(d.maint_label || '')}" oninput="A.f('maint_label',this.value)"><button type=button class=prb onclick="A.maintSel('MAINTENANCE')">▾</button></div>`
     : `<select onchange="A.maintSel(this.value)">${MAINT_OPTS.map(o => `<option${Sheet.mlabel(d) === o ? ' selected' : ''}>${o}</option>`).join('')}<option value="N">أخرى</option></select>`;
-  A.maintSel = v => { const d = S.F.doc; if (v === 'N') { d.maint_custom = true; d.maint_label = ''; } else { d.maint_custom = false; d.maint_label = v; } renderForm(); Draft.touch(); if (v === 'N') { const el = document.querySelector('.prn[data-k=maint_label]'); if (el) el.focus(); } };
+  A.maintSel = v => { const d = S.F.doc; if (v === 'N') { d.maint_custom = true; d.maint_label = ''; } else { d.maint_custom = false; d.maint_label = v; } renderForm(true); Draft.touch(); if (v === 'N') { const el = document.querySelector('.prn[data-k=maint_label]'); if (el) el.focus(); } };
   const QTY_ORIG = (l, i) => `<div class=row><div class=prcell><label>P.R</label>${prCtl(l, i)}</div><div><label>عدد</label><input class="${Extras.fl('qty', i).trim()}" inputmode=decimal value="${e(l.qty == null ? '' : l.qty)}" oninput="A.l(${i},'qty',this.value)"></div><div><label>متر</label><input inputmode=decimal value="${e(l.meters || '')}" oninput="A.l(${i},'meters',this.value)"></div><div><label>ك/طن</label><input inputmode=decimal value="${e(l.tons || '')}" oninput="A.l(${i},'tons',this.value)"></div></div>
 `;
   function qtyRow(l, i) {
@@ -390,12 +392,12 @@ ${qtyRow(l, i)}
     const ln = S.F.lines[i]; if (!ln) return;
     const nm = (ln.description || '').trim();
     askOnce('حذف البند', 'البند رقم ' + (i + 1) + (nm ? ' · ' + e(nm) : '') + '<br>سيُحذف من هذا الإذن فقط، ويمكنك التراجع فورًا.',
-      () => { S.F.lines.splice(i, 1); if (!S.F.lines.length) S.F.lines.push(blankLine()); renderForm(); Draft.touch();
-        toast('تم حذف البند', 7000, 'تراجع', () => { S.F.lines.splice(i, 0, ln); renderForm(); Draft.touch(); toast('تم استعادة البند'); }); });
+      () => { S.F.lines.splice(i, 1); if (!S.F.lines.length) S.F.lines.push(blankLine()); renderForm(true); Draft.touch();
+        toast('تم حذف البند', 7000, 'تراجع', () => { S.F.lines.splice(i, 0, ln); renderForm(true); Draft.touch(); toast('تم استعادة البند'); }); });
   };
   A.pasteLines = () => { $('#pastebox').innerHTML = '<textarea id=pt rows=6 placeholder="كل سطر = بند (العدد بيبقى 1، تعدله بعد كده)"></textarea><button class="btn sm" onclick="A.doPaste()">أضف السطور</button>'; };
-  A.doPaste = () => { const t = ($('#pt').value || '').split('\n').map(x => x.trim()).filter(Boolean); if (!t.length) return; if (S.F.lines.length === 1 && !S.F.lines[0].description) S.F.lines = []; t.forEach(x => { const l = blankLine(); l.description = x; S.F.lines.push(l); }); renderForm(); Draft.touch(); };
-  A.docPhoto = async inp => guard(async () => { const f = inp.files[0]; if (!f) return; const b = await U.resizeImage(f, 1600); S.F.doc.photo_path = await DB.uploadPhoto(b); renderForm(); toast('الصورة اتحفظت'); });
+  A.doPaste = () => { const t = ($('#pt').value || '').split('\n').map(x => x.trim()).filter(Boolean); if (!t.length) return; if (S.F.lines.length === 1 && !S.F.lines[0].description) S.F.lines = []; t.forEach(x => { const l = blankLine(); l.description = x; S.F.lines.push(l); }); renderForm(true); Draft.touch(); };
+  A.docPhoto = async inp => guard(async () => { const f = inp.files[0]; if (!f) return; const b = await U.resizeImage(f, 1600); S.F.doc.photo_path = await DB.uploadPhoto(b); renderForm(true); toast('الصورة اتحفظت'); });
 
   A.saveDoc = () => guard(async () => {
     const F = S.F, d = Object.assign({}, F.doc); const isNew = !!d.isNew; delete d.isNew; const dk = Draft.key(F);
@@ -586,13 +588,13 @@ ${window.Vision ? Vision.settingsCard() : ''}
 <div class=card><b>السلة</b><div class=sm style="margin:4px 0 6px">${dd.length + di.length + de.length + Draft.trashAll().length} عنصر محذوف — يمكن استعادته</div>
 <input id=trq placeholder="ابحث برقم الإذن أو النوع أو العميل" oninput="A.trq(this.value)" style="margin-bottom:8px">
 <div id=trlist style="max-height:52vh;overflow:auto;-webkit-overflow-scrolling:touch;border:1px solid #eef1f6;border-radius:12px;padding:2px 6px">${trashList(dd, di, de, S.trq || '', S.trN || 300)}</div></div>
-<div class=card style="text-align:center"><b>عن البرنامج</b><div class=sm style="margin:6px 0">MAKHZAN ERP · الإصدار 65</div><img src="sig.png" alt="توقيع" style="width:200px;max-width:72%;height:auto;display:block;margin:10px auto 2px"><div class=sm>توقيع المسؤول</div><div class=sm style="margin-top:8px;color:#8a94a6">برنامج المخزن · نسخة الموبايل · 2026</div></div>
+<div class=card style="text-align:center"><b>عن البرنامج</b><div class=sm style="margin:6px 0">MAKHZAN ERP · الإصدار 70</div><img src="sig.png" alt="توقيع" style="width:200px;max-width:72%;height:auto;display:block;margin:10px auto 2px"><div class=sm>توقيع المسؤول</div><div class=sm style="margin-top:8px;color:#8a94a6">برنامج المخزن · نسخة الموبايل · 2026</div></div>
 <div class=card><b>الحفظ التلقائي للمسودات</b><div class=sm style="margin:4px 0">أي إذن جديد بيتحفظ لوحده على الموبايل وانت بتكتب، من غير نت. لو البرنامج اتقفل أو النت قطع، تفتحه تاني وتلاقي زرار يرجّعك لنفس النقطة.</div><div class=ln>الحالة: <b>${Draft.on() ? 'شغال' : 'متوقف'}</b><button class="btn sm ${Draft.on() ? 'sec' : ''}" style="float:left;margin:0" onclick="A.draftToggle()">${Draft.on() ? 'إيقاف' : 'تشغيل'}</button></div>${Draft.list().length ? `<div class=sm style="margin-top:6px">مسودات محفوظة دلوقتي: ${Draft.list().length}</div>` : '<div class=sm style="margin-top:6px">مفيش مسودات محفوظة دلوقتي.</div>'}</div>
 <div class=card><b>كود حذف الأذون</b>
 ${DB.mode === 'cloud' && !DB.isAdmin ? '<div class=sm style="margin:4px 0">الكود ده بيتحدد من حساب المدير بس. أي حذف إذن بيطلبه من الكل.</div>' : `<div class=sm style="margin:4px 0 8px">${hasDelCode() ? 'الكود متسجل ✓ — بيتحفظ مشفّر (SHA-256) ومحدش يقدر يشوفه، حتى انت. تغييره بيطلب الكود الحالي.' : 'بيطلبه البرنامج قبل «حذف كل الأذون» بس. حذف إذن واحد أو صنف أو مسودة بيفضل تأكيد عادي. حدده من 4 أرقام على الأقل، وبيتحفظ مشفّر (SHA-256) — مش نص عادي.'}</div>
 ${hasDelCode() ? '<input id=dcold type=password inputmode=numeric autocomplete=off placeholder="الكود الحالي" style="margin-bottom:6px">' : ''}
 <input id=dcnew type=password inputmode=numeric autocomplete=off placeholder="${hasDelCode() ? 'الكود الجديد' : 'كود من 4 أرقام على الأقل'}" style="margin-bottom:8px">
-<button class="btn sm" onclick="A.setDelCode()">تأكيد</button>`}${DB.mode === 'cloud' ? '<button class="btn sm" onclick="A.setPin()">' + (LOCK.has() ? 'تغيير PIN / البصمة' : 'تفعيل PIN وبصمة') + '</button>' + (LOCK.has() ? '<button class="btn sm sec" onclick="A.askOnce(\'إلغاء PIN\',\'سيتم إلغاء رمز الدخول والبصمة على هذا الجهاز.\',()=>A.clearPin())">إلغاء PIN</button>' : '') + '<button class="btn sm sec" onclick="A.chgPw()">تغيير كلمة السر</button><button class="btn sm sec" onclick="A.logout()">تسجيل خروج</button>' : ''}</div>`; setPage(A.acctPage(cards), 'settings');
+<button class="btn sm" onclick="A.setDelCode()">تأكيد</button>`}${DB.mode === 'cloud' ? '<button class="btn sm sec" onclick="A.chgPw()">تغيير كلمة السر</button><button class="btn sm sec" onclick="A.logout()">تسجيل خروج</button>' : ''}</div>`; setPage(A.acctPage(cards), 'settings');
   }
   // ---------------- "حسابي": profile card + list rows (each row opens the same cards as before) ----------------
   const AI = {
@@ -695,7 +697,7 @@ ${hasDelCode() ? '<input id=dcold type=password inputmode=numeric autocomplete=o
 <div class=lgt><b>MAKHZAN ERP</b><span>MAKHZAN ERP · دخول مشفر</span></div>
 <div class=lgf><input id=nm placeholder="الاسم" autocomplete="username" autocapitalize=off><input id=pw type=password placeholder="كلمة السر" autocomplete="current-password" onkeydown="if(event.key==='Enter')A.doLogin()"><div class=lgb onclick="A.doLogin()">دخول</div>
 <div class=lgl><span onclick="A.forgot()">كلم مدير المخزن</span></div></div>
-<div class=lgfp>${FP}</div><div class=lgn>${msg || 'بيانات المخزن مشفّرة · نسخ احتياطي تلقائي'}</div></div>`;
+<div class=lgn>${msg || 'البيانات محفوظة ومشفرة في قاعدة بيانات MAKHZAN ERP'}</div></div>`;
   }
   A.doLogin = () => guard(async () => {
     // lock after 5 wrong tries (30s, doubling, max 15 min). The server also rate-limits sign-ins.
@@ -772,9 +774,9 @@ ${hasDelCode() ? '<input id=dcold type=password inputmode=numeric autocomplete=o
     app.innerHTML = '<div class=card>بحمّل...</div>';
     const r = await DB.init().catch(x => { app.innerHTML = '<div class=card>مش قادر يتصل بالسيرفر: ' + e(x.message) + '<br>اتأكد من النت والإعدادات.</div>'; return null; });
     if (!r) return; if (r.noAccess) { document.body.classList.add('lg'); app.innerHTML = '<div class=lgp><div class=lgt><b>MAKHZAN ERP</b><span>الحساب ده مش مضاف للمخزن. كلم مدير المخزن.</span></div><div class=lgf><div class=lgb onclick="A.logout()">خروج</div></div></div>'; return; } if (r.needLogin || /login=1/.test(location.search) || localStorage.getItem('sg_out')) return loginScreen();
-    const q = location.search;
-    if (/lock=1/.test(q)) return lockScreen(() => { }, true);
-    if (DB.mode === 'cloud' && LOCK.has() && !sessionStorage.getItem('sg_ok')) return lockScreen(start);
+    // الـ PIN والبصمة اتشالوا خلاص: أي بيانات قديمة بتتشال والبرنامج بيفتح على طول لو الجلسة موجودة
+    try { localStorage.removeItem('sg_pin'); localStorage.removeItem('sg_cred'); } catch (x) { }
+    sessionStorage.setItem('sg_ok', '1');
     return start();
   }
   // demo only: remove duplicate copies of the two sample items (older builds re-seeded them); copies go to the trash, never hard-deleted
