@@ -1,1 +1,202 @@
+name: Build MAKHZAN APK
 
+# الغلاف اللي بيتبني هنا بيحمّل الموقع من GitHub Pages، فأي تحديث في الموقع بيوصل
+# للتطبيق المثبت أوتوماتيك من غير إعادة تثبيت.
+#
+# مفتاح التوقيع:
+#   - بيتولد مرة واحدة (mode = key) وبيتحفظ في الريبو **مشفّر** بمفتاح سري انت بس اللي تعرفه.
+#   - مفيش أي keystore ولا باسورد بيطلع في artifact ولا في اللوج ولا في أي رسالة.
+#   - لازم تضيف السر KEY_PASSPHRASE الأول (Settings ← Secrets and variables ← Actions).
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "key = توليد مفتاح التوقيع مرة واحدة | build = بناء الـ APK"
+        type: choice
+        options:
+          - build
+          - key
+        default: build
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    env:
+      SIGN_DIR: .signing
+      BUNDLE: .signing/bundle.tar.gz.enc
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Read version
+        id: v
+        run: |
+          CODE=$(jq -r '.versionCode // 1' apk-version.json 2>/dev/null || echo 1)
+          NAME=$(jq -r '.versionName // "1"' apk-version.json 2>/dev/null || echo 1)
+          echo "code=$CODE" >> "$GITHUB_OUTPUT"
+          echo "name=$NAME" >> "$GITHUB_OUTPUT"
+
+      - name: Check secrets and key
+        id: chk
+        env:
+          PP: ${{ secrets.KEY_PASSPHRASE }}
+        run: |
+          if [ -n "$PP" ]; then echo "pass=1" >> "$GITHUB_OUTPUT"; else echo "pass=0" >> "$GITHUB_OUTPUT"; fi
+          if [ -f "$BUNDLE" ]; then echo "bundle=1" >> "$GITHUB_OUTPUT"; else echo "bundle=0" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Guard
+        run: |
+          if [ "${{ steps.chk.outputs.pass }}" != "1" ]; then
+            echo "::error::مفيش سر KEY_PASSPHRASE. ضيفه من Settings ← Secrets and variables ← Actions الأول."
+            exit 1
+          fi
+          if [ "${{ github.event.inputs.mode }}" = "build" ] && [ "${{ steps.chk.outputs.bundle }}" != "1" ]; then
+            echo "::error::مفيش مفتاح توقيع في الريبو. شغّل الـ workflow بـ mode = key مرة واحدة."
+            exit 1
+          fi
+          if [ "${{ github.event.inputs.mode }}" = "key" ] && [ "${{ steps.chk.outputs.bundle }}" = "1" ]; then
+            echo "::error::المفتاح موجود بالفعل. مش هنعمل واحد جديد (ده هيخلي التحديثات مش تتنصب فوق القديم)."
+            exit 1
+          fi
+
+      - name: Generate signing key (once)
+        if: ${{ github.event.inputs.mode == 'key' }}
+        env:
+          PP: ${{ secrets.KEY_PASSPHRASE }}
+        run: |
+          set -euo pipefail
+          echo "::add-mask::$PP"
+          umask 077
+          TMP=$(mktemp -d)
+          KS_PASS=$(openssl rand -hex 24)
+          keytool -genkeypair -v -keystore "$TMP/release.p12" -storetype PKCS12 -alias makhzan \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -storepass "$KS_PASS" -keypass "$KS_PASS" \
+            -dname "CN=MAKHZAN ERP, OU=Sigma, O=Sigma Petroleum Services, L=Alexandria, C=EG" > /dev/null
+          printf '%s' "$KS_PASS" > "$TMP/ks-pass.txt"
+          printf 'alias=makhzan\n' > "$TMP/meta.txt"
+          tar -czf "$TMP/bundle.tar.gz" -C "$TMP" release.p12 ks-pass.txt meta.txt
+          mkdir -p "$SIGN_DIR"
+          openssl enc -aes-256-cbc -pbkdf2 -iter 300000 -salt -in "$TMP/bundle.tar.gz" -out "$BUNDLE" -pass env:PP
+          rm -rf "$TMP"
+          git config user.name "MAKHZAN build"
+          git config user.email "build@users.noreply.github.com"
+          git add "$BUNDLE"
+          git commit -m "signing key (encrypted)" > /dev/null
+          git push
+          {
+            echo "### مفتاح التوقيع اتولد واتحفظ مشفّر"
+            echo ""
+            echo "الملف \`.signing/bundle.tar.gz.enc\` اتحفظ في الريبو، ومفتوح بس بالسر KEY_PASSPHRASE اللي انت حطيته."
+            echo "مفيش أي حاجة تتنزّل ومفيش أي باسورد بيظهر في أي مكان."
+            echo ""
+            echo "الخطوة الجاية: شغّل الـ workflow تاني واختار mode = build."
+          } >> "$GITHUB_STEP_SUMMARY"
+          - name: Setup Java
+        if: ${{ github.event.inputs.mode == 'build' }}
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Setup Node
+        if: ${{ github.event.inputs.mode == 'build' }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Setup Android SDK
+        if: ${{ github.event.inputs.mode == 'build' }}
+        uses: android-actions/setup-android@v3
+
+      - name: Unlock signing key
+        if: ${{ github.event.inputs.mode == 'build' }}
+        env:
+          PP: ${{ secrets.KEY_PASSPHRASE }}
+        run: |
+          set -euo pipefail
+          echo "::add-mask::$PP"
+          OUT="$RUNNER_TEMP/sign"
+          mkdir -p "$OUT"
+          chmod 700 "$OUT"
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 300000 -in "$BUNDLE" -out "$OUT/bundle.tar.gz" -pass env:PP
+          tar -xzf "$OUT/bundle.tar.gz" -C "$OUT"
+          rm -f "$OUT/bundle.tar.gz"
+          KS_PASS=$(cat "$OUT/ks-pass.txt")
+          echo "::add-mask::$KS_PASS"
+          echo "KS_PASS=$KS_PASS" >> "$GITHUB_ENV"
+          echo "KS_FILE=$OUT/release.p12" >> "$GITHUB_ENV"
+
+      - name: Install Capacitor
+        if: ${{ github.event.inputs.mode == 'build' }}
+        run: |
+          npm init -y > /dev/null
+          npm i --no-audit --no-fund @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6 @capacitor/filesystem@6 @capacitor/share@6
+
+      - name: Create Android project
+        if: ${{ github.event.inputs.mode == 'build' }}
+        run: |
+          npx cap add android
+          npx cap sync android
+
+      - name: Set version and name
+        if: ${{ github.event.inputs.mode == 'build' }}
+        run: |
+          sed -i "s/versionCode 1/versionCode ${{ steps.v.outputs.code }}/" android/app/build.gradle
+          sed -i "s/versionName \"1.0\"/versionName \"${{ steps.v.outputs.name }}\"/" android/app/build.gradle
+          sed -i 's#<string name="app_name">.*</string>#<string name="app_name">مخزني</string>#' android/app/src/main/res/values/strings.xml
+
+      - name: Launcher icon
+        if: ${{ github.event.inputs.mode == 'build' }}
+        run: |
+          set -e
+          for pair in mdpi:48 hdpi:72 xhdpi:96 xxhdpi:144 xxxhdpi:192; do
+            d="${pair%%:*}"; s="${pair##*:}"
+            for f in ic_launcher.png ic_launcher_round.png ic_launcher_foreground.png; do
+              p="android/app/src/main/res/mipmap-$d/$f"
+              if [ -f "$p" ]; then convert icon-512.png -resize "${s}x${s}" "$p"; fi
+            done
+          done
+
+      - name: Signing config
+        if: ${{ github.event.inputs.mode == 'build' }}
+        run: |
+          set -euo pipefail
+          cat >> android/app/build.gradle <<'GRADLE'
+
+          android {
+              signingConfigs {
+                  release {
+                      storeFile file(System.getenv("KS_FILE"))
+                      storePassword System.getenv("KS_PASS")
+                      keyAlias "makhzan"
+                      keyPassword System.getenv("KS_PASS")
+                  }
+              }
+              buildTypes {
+                  release {
+                      signingConfig signingConfigs.release
+                      minifyEnabled false
+                  }
+              }
+          }
+          GRADLE
+
+      - name: Build APK
+        if: ${{ github.event.inputs.mode == 'build' }}
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon
+
+      - name: Upload APK
+        if: ${{ github.event.inputs.mode == 'build' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: makhzan-apk
+          path: android/app/build/outputs/apk/release/*.apk
+          retention-days: 30
