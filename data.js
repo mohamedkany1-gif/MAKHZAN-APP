@@ -83,6 +83,9 @@
   // login by NAME: the name maps to an internal email behind the scenes (Arabic names are hex-encoded)
   DB.nameToEmail = function (name) {
     name = String(name || '').trim().toLowerCase(); if (name.includes('@')) return name;
+    // أسماء مختصرة للدخول: اكتب KANY بدل الإيميل (يتظبط من config.js لو حبيت)
+    const AL = Object.assign({ kany: 'kanywork1@gmail.com' }, (C.LOGIN_ALIAS || {}));
+    if (AL[name]) return String(AL[name]).trim().toLowerCase();
     if (/^[a-z0-9._-]+$/.test(name)) return name + '@sigma-store.app';
     return 'u' + Array.from(new TextEncoder().encode(name)).map(b => b.toString(16).padStart(2, '0')).join('') + '@sigma-store.app';
   };
