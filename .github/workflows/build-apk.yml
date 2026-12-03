@@ -50,14 +50,16 @@ jobs:
           sed -i "s/versionCode 1/versionCode $C/" android/app/build.gradle
           sed -i "s/versionName \"1.0\"/versionName \"$N\"/" android/app/build.gradle
           sed -i 's#<string name="app_name">.*</string>#<string name="app_name">مخزني</string>#' android/app/src/main/res/values/strings.xml
-          for F in $(find android/app/src/main/res -name 'ic_launcher*.png'); do
-            S=$(identify -format %w "$F")
-            case "$F" in
-              *foreground*) convert icon-maskable-512.png -resize "${S}x${S}" "$F" ;;
-              *) convert icon-512.png -resize "${S}x${S}" "$F" ;;
-            esac
-            echo "icon: $F ${S}px"
-          done
+          pip install -q pillow
+          python3 - <<'PY'
+          import glob
+          from PIL import Image
+          for f in glob.glob('android/app/src/main/res/**/ic_launcher*.png', recursive=True):
+              w = Image.open(f).size[0]
+              src = 'icon-maskable-512.png' if 'foreground' in f else 'icon-512.png'
+              Image.open(src).convert('RGBA').resize((w, w), Image.LANCZOS).save(f)
+              print('icon', f, w)
+          PY
           printf '<?xml version="1.0" encoding="utf-8"?>\n<resources><color name="ic_launcher_background">#0F1B2D</color></resources>\n' > android/app/src/main/res/values/ic_launcher_background.xml
       - name: Signing
         run: |
