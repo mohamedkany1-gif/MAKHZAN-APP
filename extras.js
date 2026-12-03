@@ -142,7 +142,8 @@ ${reportTable()}`, 'home');
     return `<div class=lbl><div class=lq>${qrSvg('ERPITEM:' + i.id, 3)}</div><div class=lt><b>${e(i.name || '')}</b><span>${e([i.model, i.size].filter(Boolean).join(' · '))}</span><span dir=ltr>${e(ids || i.part_no || '')}</span></div></div>`;
   }
   let LN = 6;
-  function label(id) {
+  async function label(id) {
+    try { await window.Lib.load('qrcode'); } catch (x) { }
     const i = S().items.find(x => x.id === id); if (!i) return A.go('#/items');
     page('ملصق QR', e(i.name), `<div class=card><div class=lbls1>${labelHTML(i)}</div><label>عدد الملصقات في الصفحة</label><select onchange="A.lnSet(this.value,'${id}')">${[1, 6, 12, 24].map(n => `<option${n === LN ? ' selected' : ''}>${n}</option>`).join('')}</select><div class=sm style="margin-top:8px">لما تمسح الـQR بالكاميرا من التطبيق بيفتح كارت الصنف وسجل حركته.</div></div><button class="btn red" onclick="A.lnPrint('${id}')">طباعة</button><button class="btn sec" onclick="history.back()">رجوع</button>`, 'items');
   }
@@ -159,6 +160,7 @@ ${reportTable()}`, 'home');
     s.sq = txt; A.go('#/search');
   }
   async function qr() {
+    try { await window.Lib.load('jsqr'); } catch (x) { }
     page('مسح QR', 'وجّه الكاميرا على الملصق', `<div class=card><div class=qrv><video id=qv playsinline muted></video><div class=qrf></div></div><div class=sm id=qmsg style="margin-top:8px">بيفتح الكاميرا...</div><label style="margin-top:10px">أو صورة فيها QR</label><input type=file accept="image/*" capture=environment onchange="A.qrFile(this)"></div><button class="btn sec" onclick="history.back()">رجوع</button>`, 'search');
     try {
       stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });

@@ -1,0 +1,15 @@
+{
+  "appId": "app.makhzan.erp",
+  "appName": "مخزني",
+  "webDir": "www",
+  "server": {
+    "url": "https://mohamedkany1-gif.github.io/MAKHZAN-APP/",
+    "cleartext": false,
+    "androidScheme": "https"
+  },
+  "android": {
+    "allowMixedContent": false,
+    "captureInput": true,
+    "webContentsDebuggingEnabled": false
+  }
+}
