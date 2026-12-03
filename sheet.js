@@ -10,10 +10,13 @@
     form_title_en: 'Request A blance Statement'
   };
   const tpl = s => Object.assign({}, DEFAULT_TPL, s || {});
+  // Header label of the maintenance signature box: per-document, default MAINTENANCE (OPERATION on the entry receipt).
+  const mlabel = d => { d = d || {}; const v = d.maint_label; if (d.maint_custom) return v || ''; if (v === 'MAINTENANCE' || v === 'OPERATION') return v; return d.doc_type === 'return' ? 'OPERATION' : 'MAINTENANCE'; };
   function totals(lines) { return lines.filter(l => !l.struck).reduce((a, l) => a + (U.num(l.qty) || 0), 0); }
 
   function sheetHTML(doc, lines, settings) {
     const T = tpl(settings && settings.template), logo = (settings && settings.logo) || 'logo.png';
+    if (window.Forms && Forms.has(doc.doc_type)) return doc.doc_type === 'wo' ? Forms.woHTML(doc, lines, settings, T) : doc.doc_type === 'pr' ? Forms.prHTML(doc, lines, settings, T, logo) : Forms.retHTML(doc, lines, settings, T, logo);
     const dt = U.DOC_TYPES[doc.doc_type] || U.DOC_TYPES.delivery;
     const many = lines.length > 24;
     const tot = totals(lines);
@@ -29,7 +32,7 @@
 <table class="t items"><colgroup><col style="width:7%"><col style="width:8%"><col><col style="width:8%"><col style="width:8%"><col style="width:8%"></colgroup>
 <thead><tr class=lab><th>Item<br>البند</th><th>P.R</th><th>Description<br>بيان الصنف</th><th>عدد</th><th>متر</th><th>ك/طن</th></tr></thead><tbody>${rows}${fillRows}
 <tr class=tot><td colspan=3 class=ar>${e(U.tafqeet(tot))} فقط &nbsp;·&nbsp; قطعة لا غير</td><td><b>${tot || ''}</b></td><td></td><td></td></tr></tbody></table>
-<table class="t sig up"><tr class=lab><td>CONFIRM</td><td>MAINTENANCE</td><td>WARE HOUSE</td></tr><tr><td class=ar>${e(doc.confirm_name || T.confirm_name)}</td><td class=ar>${e(doc.maintenance_name)}</td><td class=ar>${e(doc.warehouse_name)}</td></tr><tr><td class=ar>${e(doc.confirm_name2 || doc.confirm_name || T.confirm_name)}</td><td class=ar>${e(doc.maintenance_name2 || doc.maintenance_name)}</td><td class=ar>${e(doc.warehouse_name2 || doc.warehouse_name)}</td></tr></table>
+<table class="t sig up"><tr class=lab><td>CONFIRM</td><td>${e(mlabel(doc))}</td><td>WARE HOUSE</td></tr><tr><td class=ar>${e(doc.confirm_name || T.confirm_name)}</td><td class=ar>${e(doc.maintenance_name)}</td><td class=ar>${e(doc.warehouse_name)}</td></tr><tr><td class=ar>${e(doc.confirm_name2 || doc.confirm_name || T.confirm_name)}</td><td class=ar>${e(doc.maintenance_name2 || doc.maintenance_name)}</td><td class=ar>${e(doc.warehouse_name2 || doc.warehouse_name)}</td></tr></table>
 <div class=note2>${e(T.receipt_phrase)}</div>
 <table class="t sig"><tr><td class=lab style="width:13%">Receiver</td><td>${e(doc.receiver)}</td><td class=ar style="width:11%">المستلم</td><td class=yel style="width:15%">${e(doc.vehicle_no || '#N/A')}</td><td class=ar style="width:12%">رقم السيارة</td><td style="width:14%">${e(doc.driver || '#N/A')}</td><td class=ar style="width:9%">السائق</td></tr>
 <tr><td class=lab>Signature</td><td></td><td class=ar>التوقيع</td><td>${e(doc.vehicle_note || '#N/A')}</td><td class=ar>بيان السيارة</td><td>#N/A</td><td class=ar>التوقيع</td></tr></table>
@@ -41,7 +44,7 @@
   const lineDesc = l => (l.description || '') + (l.pn ? ' MN:' + l.pn : '') + (l.sn ? ' SN:' + l.sn : '');
   async function exportDocXlsx(doc, lines, settings) {
     const T = tpl(settings && settings.template), dt = U.DOC_TYPES[doc.doc_type] || U.DOC_TYPES.delivery;
-    const wb = new ExcelJS.Workbook(); wb.creator = 'Sigma Store';
+    await window.Lib.load('exceljs'); const wb = new ExcelJS.Workbook(); wb.creator = 'Sigma Store';
     const ws = wb.addWorksheet(String(dt.en || 'Permit').replace(/[\\\/?*\[\]:]/g, ' ').slice(0, 31), { views: [{ rightToLeft: false, showGridLines: false }], pageSetup: { paperSize: 9, orientation: 'portrait', fitToPage: true, fitToWidth: 1, fitToHeight: lines.length > 24 ? 0 : 1, horizontalCentered: true, margins: { left: .4, right: .4, top: .4, bottom: .4, header: 0, footer: 0 } } });
     ws.columns = PX.map(p => ({ width: (p - 5) / 7 }));
     const thin = { style: 'thin', color: { argb: 'FF000000' } }, B = { top: thin, left: thin, bottom: thin, right: thin };
@@ -62,7 +65,7 @@
     for (let k = lines.length; k < 24; k++) { r++; H(r, 27); put(r, 1, 1, '', { plain: true }); put(r, 2, 2, '', { plain: true }); put(r, 3, 10, '', { plain: true }); put(r, 11, 11, '', { plain: true }); put(r, 12, 13, '', { plain: true }); put(r, 14, 14, '', { plain: true }); }
     const tot = totals(lines);
     r++; H(r, 25); put(r, 1, 10, U.tafqeet(tot) + ' فقط  ·  قطعة لا غير', { rtl: 1 }); put(r, 11, 11, tot || ''); put(r, 12, 13, ''); put(r, 14, 14, '');
-    r++; H(r, 29); put(r, 1, 3, 'CONFIRM', { fill: GRAY }); put(r, 4, 8, 'MAINTENANCE', { fill: GRAY }); put(r, 9, 14, 'WARE HOUSE', { fill: GRAY });
+    r++; H(r, 29); put(r, 1, 3, 'CONFIRM', { fill: GRAY }); put(r, 4, 8, mlabel(doc), { fill: GRAY }); put(r, 9, 14, 'WARE HOUSE', { fill: GRAY });
     r++; H(r, 29); put(r, 1, 3, doc.confirm_name || T.confirm_name, { rtl: 1 }); put(r, 4, 8, doc.maintenance_name || '', { rtl: 1 }); put(r, 9, 14, doc.warehouse_name || '', { rtl: 1 });
     r++; H(r, 29); put(r, 1, 3, doc.confirm_name2 || doc.confirm_name || T.confirm_name, { rtl: 1 }); put(r, 4, 8, doc.maintenance_name2 || doc.maintenance_name || '', { rtl: 1 }); put(r, 9, 14, doc.warehouse_name2 || doc.warehouse_name || '', { rtl: 1 });
     r++; H(r, 28); put(r, 1, 14, T.receipt_phrase, { rtl: 1, size: 9 });
@@ -76,7 +79,7 @@
   // ---------- Excel import (reads the same layout, tolerant) ----------
   const cellText = c => { if (c == null) return ''; if (c.richText) return c.richText.map(x => x.text).join(''); if (c.result != null) return String(c.result); if (c instanceof Date) return U.parseDate(c); if (typeof c === 'object' && c.text) return String(c.text); return String(c); };
   async function parseDocXlsx(buffer) {
-    const wb = new ExcelJS.Workbook(); await wb.xlsx.load(buffer);
+    await window.Lib.load('exceljs'); const wb = new ExcelJS.Workbook(); await wb.xlsx.load(buffer);
     const ws = wb.worksheets[0]; if (!ws) throw new Error('الملف فاضي');
     const grid = []; ws.eachRow({ includeEmpty: true }, (row, rn) => { const a = []; for (let c = 1; c <= 14; c++) a.push(cellText(row.getCell(c).value).trim()); grid[rn] = a; });
     const doc = { doc_type: 'delivery' }, lines = [];
@@ -106,5 +109,5 @@
     return { doc, lines };
   }
 
-  window.Sheet = { DEFAULT_TPL, tpl, sheetHTML, exportDocXlsx, parseDocXlsx, totals };
+  window.Sheet = { DEFAULT_TPL, tpl, sheetHTML, exportDocXlsx, parseDocXlsx, totals, mlabel };
 })();

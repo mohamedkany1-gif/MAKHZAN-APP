@@ -9,12 +9,34 @@
   const DB = { mode: cloud ? 'cloud' : 'demo', ws: null, user: null, uid, now, TABLES };
   let sb = null;
 
+  // ---------- crash-safe mirror (IndexedDB) ----------
+  // localStorage is what the app reads; a hard kill (phone off) can drop the last
+  // writes before the browser flushes it to disk, so every write is mirrored to
+  // IndexedDB, which is committed immediately. On boot the newest copy wins.
+  const KV = (() => {
+    let p = null;
+    const open = () => p || (p = new Promise((res, rej) => {
+      try { const r = indexedDB.open('makhzan_store', 1); r.onupgradeneeded = () => { r.result.createObjectStore('kv'); }; r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); } catch (e) { rej(e); }
+    }));
+    return {
+      put(k, v) { open().then(db => new Promise(res => { try { const t = db.transaction('kv', 'readwrite'); t.objectStore('kv').put(v, k); t.oncomplete = res; t.onerror = res; } catch (e) { res(); } })).catch(() => { }); },
+      get(k) { return open().then(db => new Promise(res => { try { const q = db.transaction('kv').objectStore('kv').get(k); q.onsuccess = () => res(q.result); q.onerror = () => res(null); } catch (e) { res(null); } })).catch(() => null); }
+    };
+  })();
+  DB.kvPut = (k, v) => KV.put(k, v);
+  DB.kvGet = k => KV.get(k);
+
   // ---------- demo store ----------
   const KEY = 'erp_demo_v1';
   const load = () => { try { return JSON.parse(localStorage.getItem(KEY)) || null; } catch (e) { return null; } };
   let D = load() || { t: { items: [], item_ids: [], documents: [], document_lines: [] }, settings: {}, backups: [], photos: {} };
   D.t = D.t || {}; ['items', 'item_ids', 'documents', 'document_lines', 'equipment'].forEach(k => { D.t[k] = D.t[k] || []; });
-  const persist = () => { try { localStorage.setItem(KEY, JSON.stringify(D)); } catch (e) { alert('مساحة التخزين على الموبايل خلصت. اعمل نسخة احتياطية وامسح صور قديمة.'); } };
+  const persist = () => {
+    D._ts = Date.now();
+    const json = JSON.stringify(D);
+    try { localStorage.setItem(KEY, json); } catch (e) { alert('مساحة التخزين على الموبايل خلصت. اعمل نسخة احتياطية وامسح صور قديمة.'); }
+    KV.put(KEY, json);
+  };
 
   function chk(r) {
     if (r.error) {
@@ -31,7 +53,21 @@
   }
 
   DB.init = async function () {
-    if (!cloud) { DB.ws = 'demo'; DB.user = { email: 'demo@local' }; return { ok: true }; }
+    if (!cloud) {
+      DB.ws = 'demo'; DB.user = { email: 'demo@local' };
+      try {
+        const raw = await KV.get(KEY);
+        if (raw) {
+          const o = JSON.parse(raw);
+          if (o && (o._ts || 0) > (D._ts || 0)) {
+            D = o; D.t = D.t || {}; ['items', 'item_ids', 'documents', 'document_lines', 'equipment'].forEach(k => { D.t[k] = D.t[k] || []; });
+            D.settings = D.settings || {}; D.backups = D.backups || []; D.photos = D.photos || {};
+          }
+        }
+      } catch (e) { }
+      return { ok: true };
+    }
+    try { await window.Lib.load('supabase'); } catch (x) { return { ok: false, needLogin: true }; }
     sb = window.supabase.createClient(C.SUPABASE_URL, C.SUPABASE_ANON_KEY);
     const s = (await sb.auth.getSession()).data.session;
     if (!s) return { ok: false, needLogin: true };
@@ -172,6 +208,18 @@
   DB.lastBackupAt = async function () {
     const l = await DB.listBackups();
     return l.length ? l[0].created_at : null;
+  };
+
+  // ---------- manager (delete) code: hashed on the server, never kept in settings ----------
+  DB.verifyDelCode = async function (code) {
+    if (!cloud) return false;
+    try { const r = await sb.rpc('verify_manager_code', { p_code: String(code || '') }); return r.error ? false : r.data === true; } catch (x) { return false; }
+  };
+  DB.setDelCode = async function (code) {
+    if (!cloud) return false;
+    const r = await sb.rpc('set_manager_code', { p_code: String(code || '') });
+    if (r.error) { console.error('delcode', r.error.message); throw new Error('مفيش صلاحية للعملية دي.'); }
+    return true;
   };
 
   // ---------- photos ----------

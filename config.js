@@ -3,7 +3,7 @@
 // The anon key is MEANT to be public (data is protected by login + row level security). NEVER put the service_role / secret key here.
 // Leave both empty to run in LOCAL mode (data stays on this phone only).
 window.ERP_CONFIG = {
-  SUPABASE_URL: '',
-  SUPABASE_ANON_KEY: '',
+  SUPABASE_URL: 'https://zgxidkqkaaevuawchooc.supabase.co',
+  SUPABASE_ANON_KEY: 'sb_publishable_uZLe9h2zigoSVvSAFZgNgg_RkH7RDgr',
   EQUIPMENT_TABLE: true
 };
