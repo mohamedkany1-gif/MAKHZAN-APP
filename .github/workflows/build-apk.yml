@@ -22,7 +22,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
-      - uses: android-actions/setup-android@v3
       - name: Unlock key
         run: |
           set -euo pipefail
