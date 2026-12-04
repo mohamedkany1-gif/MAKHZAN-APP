@@ -234,8 +234,12 @@
   };
 
   // Call this after any equipment create, edit or delete.
+  // تحميل مسبق في الخلفية (بيملأ الكاش بس)
+  Q.preload = () => Q.load().catch(() => { });
+
   Q.invalidate = () => {
     Q._loadPromise = null;
+    try { window.__bumpData && window.__bumpData(); } catch (e) { }
   };
 
   const IMG_SECS = [

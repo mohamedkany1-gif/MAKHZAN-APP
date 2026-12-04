@@ -470,3 +470,6 @@ input,select,textarea{background:#fff;color:var(--tx);border:1px solid #CBD3DF;b
 .row>div>label{min-height:32px;display:flex;align-items:flex-end;margin:10px 0 5px;line-height:1.25}
 .row>div>input,.row>div>select,.row>div>textarea,.row>div>.prc{margin-top:auto}
 .row>div>input:not([type=file]),.row>div>select{height:56px;box-sizing:border-box}
+
+/* سرعة العرض: الكروت اللي بره الشاشة مش بتترسم غير لما تقرب منها (الشكل زي ما هو) */
+.eqg>.eqc,.eqg>.big,#dl>.pc,.lst>.ln{content-visibility:auto;contain-intrinsic-size:auto 280px}
