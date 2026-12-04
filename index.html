@@ -1,19 +1,167 @@
-<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8">
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="object-src 'none'; base-uri 'self'; form-action 'self'"><meta name="referrer" content="no-referrer"><script>if(window.top!==window.self){try{window.top.location=window.self.location}catch(e){document.documentElement.innerHTML=""}}</script><meta name="theme-color" content="#0F1B2D"><link rel="manifest" href="manifest.json"><link rel="apple-touch-icon" href="apple-touch-icon.png"><link rel="icon" type="image/png" href="icon-192.png">
-<title>MAKHZAN ERP</title><style>#spl{position:fixed;inset:0;z-index:2147483000;background:#F3F5F8;display:flex;align-items:center;justify-content:center;overflow:hidden;transition:opacity .22s ease}
-#spl .splg{position:absolute;left:50%;top:50%;width:30px;height:30px;margin:-15px 0 0 -15px;border-radius:50%;background:#0F1B2D;transform:scale(0);transition:transform .5s cubic-bezier(.6,.05,.3,1);will-change:transform}
-#spl img{position:relative;width:112px;height:112px;border-radius:26px;box-shadow:0 10px 30px rgba(15,27,45,.28);animation:splin .45s ease-out both;transition:opacity .25s ease,transform .5s ease}
-#spl.splgo .splg{transform:scale(160)}#spl.splgo img{opacity:0;transform:scale(.9)}#spl.spld{opacity:0;pointer-events:none}
-@keyframes splin{from{opacity:0;transform:scale(.82)}to{opacity:1;transform:scale(1)}}
-@media (prefers-reduced-motion:reduce){#spl{display:none}}</style><link rel="preload" href="cairo.woff2" as="font" type="font/woff2" crossorigin><link rel="stylesheet" href="app.css"></head><body>
-<div id="spl"><span class="splg"></span><img src="icon-192.png" alt=""></div><script>(function(){var s=document.getElementById("spl");if(!s)return;var t0=Date.now(),gone=false;
-function out(){if(gone)return;gone=true;s.className="splgo spld";setTimeout(function(){if(s.parentNode)s.parentNode.removeChild(s)},450)}
-function done(){if(gone)return;var w=350-(Date.now()-t0);setTimeout(function(){if(gone)return;s.className="splgo";setTimeout(out,420)},w>0?w:0)}
-window.__splashDone=done;setTimeout(done,1800)})()</script>
-<div id="app"></div><div id="printRoot"></div>
-<script>window.Lib=(function(){var M={supabase:'supabase.js',exceljs:'exceljs.js',jszip:'jszip.js',qrcode:'qrcode.js',jsqr:'jsqr.js',equip_data:'equip_data.js'},P={};
-return {load:function(n){if(!M[n])return Promise.resolve();if(P[n])return P[n];P[n]=new Promise(function(res,rej){var s=document.createElement('script');s.src=M[n];s.onload=function(){res()};s.onerror=function(){rej(new Error('load '+n))};document.head.appendChild(s)});return P[n]}}})();</script>
+<meta http-equiv="Content-Security-Policy" content="object-src 'none'; base-uri 'self'; form-action 'self'">
+<meta name="referrer" content="no-referrer">
+
+<script>
+if(window.top!==window.self){
+try{window.top.location=window.self.location}
+catch(e){document.documentElement.innerHTML=""}
+}
+</script>
+
+<meta name="theme-color" content="#0F1B2D">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" type="image/png" href="icon-192.png">
+<title>MAKHZAN ERP</title>
+
+<style>
+#spl{
+position:fixed;
+inset:0;
+z-index:2147483000;
+background:#F3F5F8;
+display:flex;
+align-items:center;
+justify-content:center;
+overflow:hidden;
+transition:opacity .22s ease
+}
+#spl .splg{
+position:absolute;
+left:50%;
+top:50%;
+width:30px;
+height:30px;
+margin:-15px 0 0 -15px;
+border-radius:50%;
+background:#0F1B2D;
+transform:scale(0);
+transition:transform .5s cubic-bezier(.6,.05,.3,1);
+will-change:transform
+}
+#spl img{
+position:relative;
+width:112px;
+height:112px;
+border-radius:26px;
+box-shadow:0 10px 30px rgba(15,27,45,.28);
+animation:splin .45s ease-out both;
+transition:opacity .25s ease,transform .5s ease
+}
+#spl.splgo .splg{transform:scale(160)}
+#spl.splgo img{opacity:0;transform:scale(.9)}
+#spl.spld{opacity:0;pointer-events:none}
+@keyframes splin{
+from{opacity:0;transform:scale(.82)}
+to{opacity:1;transform:scale(1)}
+}
+@media(prefers-reduced-motion:reduce){
+#spl{display:none}
+}
+</style>
+
+<link rel="preload" href="cairo.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="app.css">
+</head>
+
+<body>
+
+<div id="spl">
+<span class="splg"></span>
+<img src="icon-192.png" alt="">
+</div>
+
+<script>
+(function(){
+var s=document.getElementById("spl");
+if(!s)return;
+
+var t0=Date.now();
+var gone=false;
+
+function out(){
+if(gone)return;
+gone=true;
+s.className="splgo spld";
+
+setTimeout(function(){
+if(s.parentNode)s.parentNode.removeChild(s);
+},450);
+}
+
+function done(){
+if(gone)return;
+
+var w=350-(Date.now()-t0);
+
+setTimeout(function(){
+if(gone)return;
+s.className="splgo";
+setTimeout(out,420);
+},Math.max(0,w));
+}
+
+window.__splashDone=done;
+setTimeout(done,900);
+})();
+</script>
+
+<div id="app"></div>
+<div id="printRoot"></div>
+
+<script>
+window.Lib=(function(){
+var M={
+supabase:'supabase.js',
+exceljs:'exceljs.js',
+jszip:'jszip.js',
+qrcode:'qrcode.js',
+jsqr:'jsqr.js',
+equip_data:'equip_data.js'
+};
+
+var P={};
+
+return{
+load:function(n){
+if(!M[n])return Promise.resolve();
+if(P[n])return P[n];
+
+P[n]=new Promise(function(res,rej){
+var s=document.createElement('script');
+s.src=M[n];
+s.onload=function(){res()};
+s.onerror=function(){
+delete P[n];
+rej(new Error('load '+n));
+};
+document.head.appendChild(s);
+});
+
+return P[n];
+}
+};
+})();
+</script>
+
 <script src="config.js"></script>
-<script src="logo.js"></script><script src="fittings.js"></script><script src="util.js"></script><script src="data.js"></script><script src="sheet.js"></script><script src="forms.js"></script><script src="extras.js"></script><script src="app.js"></script><script src="vision.js"></script><script src="cat_meta.js"></script><script src="equip.js"></script><script src="local.js"></script>
-</body></html>
+<script src="logo.js"></script>
+<script src="fittings.js"></script>
+<script src="util.js"></script>
+<script src="data.js"></script>
+<script src="sheet.js"></script>
+<script src="forms.js"></script>
+<script src="extras.js"></script>
+<script src="app.js"></script>
+<script src="vision.js"></script>
+<script src="cat_meta.js"></script>
+<script src="equip.js"></script>
+<script src="local.js"></script>
+
+</body>
+</html>
