@@ -33,7 +33,7 @@ jobs:
           echo "KS_FILE=$O/release.p12" >> "$GITHUB_ENV"
       - run: |
           rsync -a --exclude='.git' --exclude='.github' --exclude='.signing' --exclude='www' ./ www/
-          jq 'del(.server)' capacitor.config.json > c.tmp && mv c.tmp capacitor.config.json
+          jq -e '(.server.url|startswith("https://")) and (.server.cleartext==false)' capacitor.config.json
       - run: |
           npm init -y >/dev/null
           npm i @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6 @capacitor/filesystem@6 @capacitor/share@6
