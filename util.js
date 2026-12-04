@@ -82,5 +82,49 @@
     } catch (e) { console.warn('native save', e); }
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
   };
+
+  // Real PDF from the print layout (the WebView has no window.print): the same print CSS is rendered in a hidden frame,
+  // turned into an image per A4 page, packed into a PDF file and handed to U.download (share sheet in the APK).
+  U.pdf = async function (name, html) {
+    await window.Lib.load('html2canvas');
+    const root = document.createElement('div'); root.id = 'pdfRoot';
+    root.style.cssText = 'position:absolute;left:0;top:0;z-index:-1;width:794px;background:#fff;direction:ltr';
+    const st = document.createElement('style');
+    try {
+      let rules = '';
+      Array.prototype.forEach.call(document.styleSheets, ss => { let rs; try { rs = ss.cssRules; } catch (x) { return; } Array.prototype.forEach.call(rs, r => { if (r.type === 4 && /print/.test(r.conditionText || (r.media && r.media.mediaText) || '')) Array.prototype.forEach.call(r.cssRules, q => { if (q.type !== 6 && !/^body>/.test(q.selectorText || '') && !/^(html|body)/.test(q.selectorText || '')) rules += q.cssText.split('#printRoot').join('#pdfRoot') + '\n'; }); }); });
+      st.textContent = rules + '#pdfRoot{display:block!important}#pdfRoot .rptp{padding:28px 30px}';
+      document.head.appendChild(st); root.innerHTML = html; document.body.appendChild(root);
+      try { await Promise.race([document.fonts.ready, new Promise(r => setTimeout(r, 2500))]); } catch (x) { }
+      await Promise.all(Array.prototype.map.call(root.querySelectorAll('img'), im => im.complete ? 0 : new Promise(r => { im.onload = im.onerror = r; setTimeout(r, 3000); })));
+      const W = 794, PH = 1123, K = 2.5;
+      const H = Math.max(PH, Math.ceil(root.scrollHeight));
+      const cv = await window.html2canvas(root, { scale: K, backgroundColor: '#ffffff', width: W, height: H, windowWidth: W, windowHeight: H, scrollX: 0, scrollY: 0, x: 0, y: 0, useCORS: true, logging: false });
+      const pages = Math.max(1, Math.ceil(H / PH)), jp = [];
+      for (let p = 0; p < pages; p++) {
+        const c = document.createElement('canvas'); c.width = Math.round(W * K); c.height = Math.round(PH * K);
+        const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(cv, 0, -p * PH * K);
+        const b = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.92)); jp.push({ w: c.width, h: c.height, d: new Uint8Array(await b.arrayBuffer()) });
+      }
+      const enc = new TextEncoder(), parts = [], off = []; let len = 0;
+      const add = a => { const u = typeof a === 'string' ? enc.encode(a) : a; parts.push(u); len += u.length; };
+      const obj = (n, body) => { off[n] = len; add(n + ' 0 obj\n'); add(body); add('\nendobj\n'); };
+      add('%PDF-1.4\n');
+      const N = jp.length; obj(1, '<</Type/Catalog/Pages 2 0 R>>');
+      obj(2, '<</Type/Pages/Count ' + N + '/Kids[' + jp.map((_, i) => (3 + i * 3) + ' 0 R').join(' ') + ']>>');
+      jp.forEach((j, i) => {
+        const pg = 3 + i * 3, im = pg + 1, ct = pg + 2, cs = 'q 595.28 0 0 841.89 0 0 cm /Im0 Do Q';
+        obj(pg, '<</Type/Page/Parent 2 0 R/MediaBox[0 0 595.28 841.89]/Resources<</XObject<</Im0 ' + im + ' 0 R>>>>/Contents ' + ct + ' 0 R>>');
+        off[im] = len; add(im + ' 0 obj\n<</Type/XObject/Subtype/Image/Width ' + j.w + '/Height ' + j.h + '/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/DCTDecode/Length ' + j.d.length + '>>\nstream\n'); add(j.d); add('\nendstream\nendobj\n');
+        obj(ct, '<</Length ' + cs.length + '>>\nstream\n' + cs + '\nendstream');
+      });
+      const nobj = 3 + N * 3, xr = len;
+      add('xref\n0 ' + nobj + '\n0000000000 65535 f \n'); for (let i = 1; i < nobj; i++) add(String(off[i]).padStart(10, '0') + ' 00000 n \n');
+      add('trailer\n<</Size ' + nobj + '/Root 1 0 R>>\nstartxref\n' + xr + '\n%%EOF');
+      const blob = new Blob(parts, { type: 'application/pdf' });
+      await U.download(blob, name);
+      return blob;
+    } finally { root.remove(); st.remove(); }
+  };
   window.U = U;
 })();

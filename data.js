@@ -69,11 +69,30 @@
       } catch (e) { }
       return { ok: true };
     }
+    const st = n => { try { DB.step && DB.step(n); } catch (x) { } };
+    st('تحميل مكتبة السيرفر');
     try { await window.Lib.load('supabase'); } catch (x) { return { ok: false, needLogin: true }; }
-    sb = window.supabase.createClient(C.SUPABASE_URL, C.SUPABASE_ANON_KEY);
+    // a stuck tab can hold the browser's auth lock forever and freeze every other tab: wait 6s at most, then go on without it
+    let lockBroken = false;
+    const lock = async (name, acquireTimeout, fn) => {
+      if (lockBroken || !navigator.locks || !navigator.locks.request) return fn();
+      const ac = new AbortController(), tm = setTimeout(() => ac.abort(), 2500);
+      try { return await navigator.locks.request(name, { signal: ac.signal }, async () => { clearTimeout(tm); return await fn(); }); }
+      catch (x) { clearTimeout(tm); if (x && x.name === 'AbortError') { lockBroken = true; st('القفل متعلق، كملت من غيره'); return await fn(); } throw x; }
+    };
+    // a dead connection must fail with an error instead of waiting forever (uploads are left alone)
+    const tfetch = (u, o) => {
+      if (/\/storage\/v1\//.test(String(u && u.url || u))) return fetch(u, o);
+      const ac = new AbortController(), tm = setTimeout(() => ac.abort(), 30000);
+      if (o && o.signal) o.signal.addEventListener('abort', () => ac.abort());
+      return fetch(u, Object.assign({}, o, { signal: ac.signal })).finally(() => clearTimeout(tm));
+    };
+    sb = window.supabase.createClient(C.SUPABASE_URL, C.SUPABASE_ANON_KEY, { auth: { lock }, global: { fetch: tfetch } });
+    st('قراءة الجلسة');
     const s = (await sb.auth.getSession()).data.session;
     if (!s) return { ok: false, needLogin: true };
     DB.user = s.user;
+    st('تجهيز مساحة العمل');
     const b = await sb.rpc('bootstrap_workspace', { p_name: 'Sigma' });
     if (b.error && /no access/i.test(b.error.message || '')) return { ok: false, noAccess: true };
     DB.ws = chk(b);
@@ -215,18 +234,6 @@
     return l.length ? l[0].created_at : null;
   };
 
-  // ---------- manager (delete) code: hashed on the server, never kept in settings ----------
-  DB.verifyDelCode = async function (code) {
-    if (!cloud) return false;
-    try { const r = await sb.rpc('verify_manager_code', { p_code: String(code || '') }); return r.error ? false : r.data === true; } catch (x) { return false; }
-  };
-  DB.setDelCode = async function (code) {
-    if (!cloud) return false;
-    const r = await sb.rpc('set_manager_code', { p_code: String(code || '') });
-    if (r.error) { console.error('delcode', r.error.message); throw new Error('مفيش صلاحية للعملية دي.'); }
-    return true;
-  };
-
   // ---------- photos ----------
   DB.uploadPhoto = async function (blob) {
     const name = DB.ws + '/' + uid() + '.jpg';
@@ -248,5 +255,12 @@
 
   DB.resetDemo = function () { localStorage.removeItem(KEY); location.reload(); };
   DB._demoData = () => D;
+  // fast boot: the app opens from the saved copy while sign-in and sync run in the background; any data call waits for that (DB._gate)
+  DB.raw = { list: DB.list, getSettings: DB.getSettings };
+  const NOGATE = new Set(['init', 'login', 'logout', 'nameToEmail', 'kvPut', 'kvGet', 'step', 'raw', 'resetDemo', 'uid', 'now']);
+  Object.keys(DB).forEach(k => {
+    const f = DB[k]; if (typeof f !== 'function' || NOGATE.has(k)) return;
+    DB[k] = function () { const a = arguments, g = DB._gate; return g ? g.then(() => f.apply(DB, a), () => f.apply(DB, a)) : f.apply(DB, a); };
+  });
   window.DB = DB;
 })();

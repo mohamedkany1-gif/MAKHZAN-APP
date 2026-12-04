@@ -38,20 +38,27 @@
     document.body.appendChild(t); setTimeout(() => t.remove(), ms || 2200);
   }
   async function guard(fn) { try { return await fn(); } catch (x) { console.error(x); alert('حصلت مشكلة: ' + (x.message || x) + '\nلو مفيش نت جرّب تاني لما يرجع.'); } }
-  async function reload() {
-    const r = await Promise.all([DB.list('items'), DB.list('item_ids'), DB.list('documents'), DB.list('document_lines'), DB.getSettings()]);
+  function applyData(r) {
     S.items = r[0] || []; S.ids = r[1] || []; S.docs = r[2] || []; S.lines = r[3] || []; S.settings = r[4] || {};
     __DV++; STASH.clear(); netDrop(); try { window.__DV = __DV; } catch (x) { }
     PERF.lineMap.clear(); PERF.idMap.clear();
     for (const l of S.lines) { let a = PERF.lineMap.get(l.document_id); if (!a) PERF.lineMap.set(l.document_id, a = []); a.push(l); }
     for (const a of PERF.lineMap.values()) a.sort((x, y) => (x.line_no || 0) - (y.line_no || 0));
     for (const x of S.ids) { let a = PERF.idMap.get(x.item_id); if (!a) PERF.idMap.set(x.item_id, a = []); a.push(x); }
-    // cloud: the manager code lives hashed on the server (secrets table), never in settings
-    if (DB.mode === 'cloud' && (S.settings.del_code_hash || S.settings.del_code_salt)) {
-      S.settings.del_code_set = true;
-      delete S.settings.del_code_hash; delete S.settings.del_code_salt;
-      DB.saveSettings(S.settings).catch(() => { });
-    }
+  }
+  // last good copy of the data on this phone, so the next open shows it at once
+  let BC_T = 0;
+  function saveBootCache() {
+    if (DB.mode !== 'cloud' || !DB.user) return;
+    clearTimeout(BC_T);
+    BC_T = setTimeout(() => { try { DB.kvPut('sg_boot_cache', JSON.stringify({ v: 1, ts: Date.now(), user: { id: DB.user.id, email: DB.user.email, user_metadata: DB.user.user_metadata }, ws: DB.ws, isAdmin: DB.isAdmin, items: S.items, ids: S.ids, docs: S.docs, lines: S.lines, settings: S.settings })); } catch (x) { } }, 400);
+  }
+  const dataSig = () => [S.items, S.ids, S.docs, S.lines].map(a => a.length + ':' + a.reduce((m, r) => { const t = r.updated_at || r.created_at || ''; return t > m ? t : m; }, '')).join('|') + '|' + JSON.stringify(S.settings).length;
+  async function reload(bg) {
+    const L = bg && DB.raw ? DB.raw : DB;
+    const r = await Promise.all([L.list('items'), L.list('item_ids'), L.list('documents'), L.list('document_lines'), L.getSettings()]);
+    applyData(r);
+    saveBootCache();
   }
   const linesOf = id => PERF.lineMap.get(id) || [];
   const idsOf = id => PERF.idMap.get(id) || [];
@@ -199,61 +206,6 @@
     q('dc1').onclick = () => { close(); onYes(); };
   }
   A.askOnce = askOnce;
-  // ---- manager code for permit deletion (stored hashed, never plain) ----
-  function sha256hex(txt) {
-    try {
-      if (window.crypto && crypto.subtle && crypto.subtle.digest) {
-        return crypto.subtle.digest('SHA-256', new TextEncoder().encode(txt)).then(b => Array.prototype.map.call(new Uint8Array(b), x => ('00' + x.toString(16)).slice(-2)).join(''));
-      }
-    } catch (x) { }
-    // fallback for browsers without crypto.subtle (still not plain text)
-    let h1 = 0x811c9dc5, h2 = 0xc2b2ae35;
-    for (let i = 0; i < txt.length; i++) { const c = txt.charCodeAt(i); h1 = (h1 ^ c) * 0x01000193 >>> 0; h2 = (h2 + c) * 0x85ebca6b >>> 0; }
-    return Promise.resolve(('00000000' + h1.toString(16)).slice(-8) + ('00000000' + h2.toString(16)).slice(-8) + 'f');
-  }
-  const delCodeHash = (code, salt) => sha256hex('makhzan|' + String(code || '').trim() + '|' + (salt || ''));
-  const hasDelCode = () => !!(S.settings && (S.settings.del_code_set || S.settings.del_code_hash));
-  function checkDelCode(c) {
-    if (DB.mode === 'cloud') return DB.verifyDelCode(c).then(ok => ({ ok }));
-    if (!hasDelCode()) return Promise.resolve({ ok: false, missing: true });
-    return delCodeHash(c, S.settings.del_code_salt).then(h => ({ ok: h === S.settings.del_code_hash }));
-  }
-  // confirm dialog with a code field: تأكيد on top, إلغاء under it
-  function askCode(t1, m1, onYes) {
-    if (!hasDelCode()) {
-      askOnce('لازم كود المدير', '«حذف كل الأذون» محتاج كود مدير المخزن. حدده مرة واحدة من «حسابي ← كود حذف الأذون»، وبعد كده العملية دي هتطلبه.',
-        () => { S.secOpen = S.secOpen || {}; S.secOpen.acct = true; A.go('#/settings'); });
-      return;
-    }
-    const wrap = document.createElement('div');
-    wrap.style.cssText = 'position:fixed;inset:0;z-index:2147483600;background:rgba(15,27,45,.55);display:flex;align-items:center;justify-content:center;padding:22px';
-    wrap.innerHTML = '<div style="background:#fff;border-radius:18px;max-width:340px;width:100%;padding:18px 16px 12px;text-align:center;box-shadow:0 18px 50px rgba(15,27,45,.35)">'
-      + '<div id=dct style="font-size:17px;font-weight:800;color:#0F1B2D;margin-bottom:6px"></div>'
-      + '<div id=dcm style="font-size:13px;color:#475569;line-height:1.7;margin-bottom:10px"></div>'
-      + '<input id=dcc type=password inputmode=numeric autocomplete=off placeholder="كود مدير المخزن" style="width:100%;border:1.5px solid #cbd5e1;border-radius:12px;padding:12px;font-size:16px;text-align:center;letter-spacing:3px;margin-bottom:6px;font-family:inherit">'
-      + '<div id=dce style="font-size:12px;color:#d92d3a;font-weight:700;min-height:16px;margin-bottom:8px"></div>'
-      + '<button id=dc1 style="width:100%;border:0;border-radius:12px;background:#d92d3a;color:#fff;font-weight:800;font-size:16px;padding:13px;margin-bottom:8px">تأكيد</button>'
-      + '<button id=dc2 style="width:100%;border:1px solid #cbd5e1;border-radius:12px;background:#fff;color:#0F1B2D;font-weight:700;font-size:16px;padding:12px">إلغاء</button></div>';
-    document.body.appendChild(wrap);
-    const q = id => wrap.querySelector('#' + id);
-    q('dct').textContent = t1; q('dcm').innerHTML = m1;
-    const close = () => { if (wrap.parentNode) wrap.parentNode.removeChild(wrap); };
-    q('dc2').onclick = close;
-    q('dcc').focus();
-    const go = () => {
-      const c = (q('dcc').value || '').trim();
-      if (!c) { q('dce').textContent = 'اكتب الكود الأول.'; return; }
-      q('dc1').disabled = true;
-      checkDelCode(c).then(r => {
-        q('dc1').disabled = false;
-        if (!r.ok) { q('dce').textContent = 'الكود غلط. الحذف متوقف.'; q('dcc').value = ''; q('dcc').focus(); return; }
-        close(); onYes();
-      });
-    };
-    q('dc1').onclick = go;
-    q('dcc').onkeydown = ev => { if (ev.key === 'Enter') go(); };
-  }
-  A.askCode = askCode;
 
   A.dropDraft = k => {
     const x = Draft.take(k); if (!x) return;
@@ -269,8 +221,8 @@
   A.trashView = id => { S.trashOpen = id; A.go('#/doc/' + id + '/edit'); };
   A.delAllDocs = () => {
     const n = S.docs.length; if (!n) return toast('مفيش أذون');
-    askCode('حذف كل الأذون', 'عدد الأذون: ' + n + '<br>سيتم نقلها كلها إلى السلة، ويمكن استعادتها.',
-      () => guard(async () => { for (const d of S.docs.slice()) { await DB.remove('documents', d.id); } await reload(); toast('تم نقل كل الأذون إلى السلة'); A.go('#/docs'); })());
+    askOnce('حذف كل الأذون', 'عدد الأذون: ' + n + '<br>سيتم نقلها كلها إلى السلة، ويمكن استعادتها.',
+      () => guard(async () => { for (const d of S.docs.slice()) { await DB.remove('documents', d.id); } await reload(); toast('تم نقل كل الأذون إلى السلة'); A.go('#/docs'); }));
   };
   function trashList(dd, di, de, q, limit) {
     S.trashDocs = dd; S.trashItems = di; S.trashEquip = de || [];
@@ -311,19 +263,30 @@ ${dr.map(x => { const tt = (U.DOC_TYPES[x.F.doc.doc_type] || {}).title || x.type
 <div class=sm style="margin-top:5px">بيتحفظ لوحده على الموبايل وانت بتكتب، ويفضل موجود لو النت قطع أو البرنامج اتقفل.</div></div>` : '';
     const ym = U.today().slice(0, 7), month = S.docs.filter(d => (d.doc_date || '').slice(0, 7) === ym).length;
     const open = S.docs.filter(d => d.doc_type === 'custody').length;
-    const lb = await netCached('lastBackup', 60000, () => DB.lastBackupAt()); const age = lb ? (Date.now() - new Date(lb)) / 36e5 : null;
+    // never wait for the server to draw the home screen: show the last known backup time now, refresh it behind
+    let lb = null; try { lb = localStorage.getItem('sg_lb') || null; } catch (x) { }
+    netCached('lastBackup', 60000, () => DB.lastBackupAt()).then(v => {
+      try { if (v) localStorage.setItem('sg_lb', v); else localStorage.removeItem('sg_lb'); } catch (x) { }
+      if ((v || null) !== lb && (location.hash || '#/home').replace(/^#\/?/, '').split('/')[0] === 'home') { lb = v || null; STASH_KEY = ''; route(); }
+    }).catch(() => { });
+    const age = lb ? (Date.now() - new Date(lb)) / 36e5 : null;
     const bk = lb ? `آخر نسخة احتياطية: ${new Date(lb).toLocaleString('ar-EG')}` : 'لسه مفيش نسخة احتياطية';
     const recent = sortDocs(S.docs).slice(0, 5);
     const dirk = t => ['entry', 'return'].includes(t) ? 'in' : 'out';
     const ops = recent.map(d => { const ls = linesOf(d.id).filter(l => !l.struck), l0 = ls[0] || {}, k = dirk(d.doc_type); return `<div class=op onclick="A.go('#/doc/${d.id}')"><span class="tpb ${k === 'in' ? 'i' : 'o'}">${e((U.DOC_TYPES[d.doc_type] || {}).ar || '')}</span><div><b>${e(l0.description || d.eq_description || d.customer || ('إذن ' + (d.doc_no || '')))}</b><span class=g>${e(d.doc_no || '')} · ${ls.length} بند${l0.sn ? ' · SN ' + e(l0.sn) : ''} · ${e(U.fmtDate(d.doc_date))}</span></div></div>`; }).join('');
-    setPage(`<div class=mkh><div class=mkh1><div class=mkh2><div class=msig>${LOGO}</div><div><small>MAKHZAN ERP</small><b>أهلاً ${e(ownerName())}</b></div></div></div><div class=hs>المخزن الرئيسي</div></div>${draftCard}
-<div class=hbtns><div class="hb am" onclick="A.psFor('entry')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 11l5 5 5-5M5 21h14"/></svg><b>استلام</b><span>صوّر وسجّل</span></div><div class="hb nv" onclick="A.psFor('delivery')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21V9M7 13l5-5 5 5M5 3h14"/></svg><b>تسليم</b><span>صوّر وسلّم</span></div></div>
-<div class=idb onclick="A.go('#/scan')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>صوّر جهاز وتعرّف عليه</div>
-<div class=shr><span onclick="A.go('#/items')">المخزن</span><span onclick="A.go('#/types')">+ إذن جديد</span><span onclick="A.go('#/docs')">كل الأذون <em>${S.docs.length}</em></span><span onclick="A.go('#/report')">سجل الحركات</span><span onclick="A.go('#/overdue')">العهدة</span><span onclick="A.go('#/qr')">مسح QR</span><span onclick="A.go('#/pscan')">مسح ورقة</span></div>
-${Extras.homeCards()}
+    const nm = ownerName(), initial = e(String(nm || '').trim().charAt(0) || 'م');
+    const tl = recent.map(d => { const ls = linesOf(d.id).filter(l => !l.struck), l0 = ls[0] || {}, k = dirk(d.doc_type); return `<div class=hv-it onclick="A.go('#/doc/${d.id}')"><div class="hv-dot ${k === 'in' ? 'i' : 'o'}">${k === 'in' ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 11l5 5 5-5"/></svg>' : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21V9M7 13l5-5 5 5"/></svg>'}</div><div class=hv-c><span class=hv-k>${e(U.fmtDate(d.doc_date))}</span><b>${e(l0.description || d.eq_description || d.customer || ('إذن ' + (d.doc_no || '')))}</b><div class=hv-g>${e((U.DOC_TYPES[d.doc_type] || {}).ar || '')}${d.doc_no ? ' · ' + e(d.doc_no) : ''} · ${ls.length} بند${l0.sn ? ' · SN ' + e(l0.sn) : ''}</div></div></div>`; }).join('');
+    setPage(`<div class=hv><div class=hv-top><div><small>المخزن الرئيسي</small><h1>أهلاً يا ${e(nm)}</h1></div><div class=hv-av onclick="A.go('#/settings')">${initial}</div></div>${draftCard}
+<div class=hv-sr onclick="A.go('#/search')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><span>دوّر على صنف أو إذن أو SN</span></div>
+<div class=hv-big><div class="hv-row in" onclick="A.psFor('entry')"><div class=hv-ic><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 11l5 5 5-5M5 21h14"/></svg></div><div class=hv-t><b>استلام</b><span>صوّر المعدة وسجّلها في المخزن</span></div><svg class=hv-ch viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg></div><div class="hv-row out" onclick="A.psFor('delivery')"><div class=hv-ic><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21V9M7 13l5-5 5 5M5 3h14"/></svg></div><div class=hv-t><b>تسليم</b><span>صوّر المعدة وسلّمها للعميل</span></div><svg class=hv-ch viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg></div></div>
 <input type=file id=impf accept=".xlsx" hidden onchange="A.importDoc(this)">
-<div class=sect>آخر العمليات</div><div class=ops>${ops || '<div class=card><div class=sm>لسه مفيش عمليات.</div></div>'}</div>
-<div class=card style="${age == null || age > 48 ? 'border-color:#ff6b76' : ''}"><div class=sm>${e(bk)}</div>${age == null || age > 48 ? '<div class=sm style="color:#ff6b76">النسخة الاحتياطية متأخرة. دوس إعدادات واعمل نسخة.</div>' : ''}</div>`, 'home');
+<div class=hv-mini><div onclick="A.go('#/scan')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg> تعرّف بالكاميرا</div><div onclick="A.go('#/qr')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h3v3h-3zM20 14v6h-3"/></svg> مسح QR</div><div onclick="A.go('#/types')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg> إذن جديد</div></div>
+<div class=hv-st><div><b>${S.docs.length}</b><span>إذن</span></div><div><b>${month}</b><span>الشهر ده</span></div><div class=${open ? '' : 'hz'}><b>${open}</b><span>${open ? 'عهدة مفتوحة' : 'مفيش عهدة ✓'}</span></div></div>
+<div class=hv-h>آخر العمليات<a onclick="A.go('#/docs')">كل الأذون ›</a></div>
+<div class=hv-tl>${tl || '<div class=sm style="padding:8px 0">لسه مفيش عمليات.</div>'}</div>
+<div class=hv-more><span onclick="A.go('#/items')">المخزن</span><span onclick="A.go('#/report')">سجل الحركات</span><span onclick="A.go('#/overdue')">العهدة</span><span onclick="A.go('#/pscan')">مسح ورقة</span></div>
+${Extras.homeCards()}
+<div class=card style="${age == null || age > 48 ? 'border-color:#ff6b76' : ''}"><div class=sm>${e(bk)}</div>${age == null || age > 48 ? '<div class=sm style="color:#ff6b76">النسخة الاحتياطية متأخرة. دوس إعدادات واعمل نسخة.</div>' : ''}</div></div>`, 'home');
   }
   A.pickImport = () => $('#impf').click();
 
@@ -344,18 +307,24 @@ ${Extras.homeCards()}
     if (S.q) list = list.map(d => [d, U.fuzzy(S.q, docText(d))]).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]).map(x => x[0]);
     const revs = d => S.docs.filter(x => x.doc_type === d.doc_type && (x.wo_type || '') === (d.wo_type || '') && x.doc_no === d.doc_no && x.doc_year === d.doc_year).length;
     const ym = U.today().slice(0, 7), mo = S.docs.filter(d => (d.doc_date || '').slice(0, 7) === ym).length, cnt = k => S.docs.filter(d => d.doc_type === k).length;
-    setPage(top('الأذون', 'سجل كل الأذون') + `<div class=dstats><div><b>${S.docs.length}</b><span>إجمالي الأذون</span></div><div><b>${mo}</b><span>الشهر ده</span></div><div><b>${Object.keys(U.DOC_TYPES).filter(k => cnt(k)).length}</b><span>أنواع مستخدمة</span></div></div>
-<div class=sbox><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input id=dq placeholder="رقم الإذن، العميل، SN، صنف ..." value="${e(S.q)}" oninput="A.dq(this.value)"></div>
-<div class=fscroll><span class="fc ${S.filter === 'all' ? 'on' : ''}" onclick="A.df('all')">الكل<em>${S.docs.length}</em></span>${Object.entries(U.DOC_TYPES).map(([k, v]) => `<span class="fc ${S.filter === k ? 'on' : ''}" onclick="A.df('${k}')">${v.ar}<em>${cnt(k)}</em></span>`).join('')}</div>
-<div class=shr style="margin-top:6px"><span onclick="A.go('#/report')">سجل الحركات</span><span onclick="A.go('#/overdue')">العهدة المفتوحة</span><span onclick="A.go('#/types')">+ إذن بإيدي</span><span onclick="A.delAllDocs()" style="color:#d92d3a">مسح كل الأذون</span></div><div id=dl>${docCards(list, revs)}</div><button class="btn red" onclick="A.go('#/pscan')">مسح ورقة جديدة</button>`, 'docs');
+    const types = Object.entries(U.DOC_TYPES), used = types.filter(([k]) => cnt(k) || S.filter === k), shown = S.dtAll ? types : used;
+    setPage(`<div class=dv><div class=dv-top><div><h1>الأذون</h1><small>${S.docs.length} إذن · ${mo} الشهر ده</small></div><div class=dv-plus onclick="A.go('#/types')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></div></div>
+<div class=dv-sr><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input id=dq placeholder="رقم الإذن، العميل، SN، صنف ..." value="${e(S.q)}" oninput="A.dq(this.value)"></div>
+<div class=dv-chips><span class="${S.filter === 'all' ? 'on' : ''}" onclick="A.df('all')">الكل <em>${S.docs.length}</em></span>${shown.map(([k, v]) => `<span class="${S.filter === k ? 'on' : ''}" onclick="A.df('${k}')">${v.ar} <em>${cnt(k)}</em></span>`).join('')}<span class=more onclick="A.dtAll()">${S.dtAll ? 'أقل ▴' : 'كل الأنواع (' + types.length + ') ▾'}</span></div>
+<div class=dv-sum><span>${list.length} إذن</span><span>الأحدث أولاً</span></div>
+<div id=dl>${docCards(list, revs)}</div>
+<div class=dv-acts><div class=dv-btn onclick="A.go('#/pscan')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>مسح ورقة جديدة</div><div class=dv-links><span onclick="A.go('#/report')">سجل الحركات</span><span onclick="A.go('#/overdue')">العهدة المفتوحة</span><span onclick="A.go('#/types')">+ إذن بإيدي</span></div></div>
+<div class=dv-del onclick="A.delAllDocs()">مسح كل الأذون</div></div>`, 'docs');
   }
   const TCOL = ['#7b8cc4', '#ff5d6a', '#6ee7a8', '#ffc857', '#b48cff', '#5bc8ff', '#ff8fd0', '#8a93b0'];
   function docCards(list, revs) {
-    const keys = Object.keys(U.DOC_TYPES);
-    return list.map(d => { const c = TCOL[Math.max(0, keys.indexOf(d.doc_type)) % TCOL.length], n = linesOf(d.id).length; return `<div class=pc style="--c:${c};--t:${c}1f" onclick="A.go('#/doc/${d.id}')"><div class=pi><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h8l5 5v13H6z"/><path d="M14 3v5h5"/><path d="M9 13h6M9 17h6"/></svg></div><div class=pb><div class=pt><b class=pn>${e(d.doc_no || '—')}</b><span class=tg>${e((U.DOC_TYPES[d.doc_type] || {}).ar || '')}</span></div><div class=pcu>${e(d.customer || '')}</div>${d.eq_description ? `<div class=pe>${e(d.eq_description)}</div>` : ''}<div class=pm><span>${e(U.fmtDate(d.doc_date))}</span><span>${n} بند</span>${d.photo_path ? '<span>صورة</span>' : ''}${d.revision > 1 ? `<span class=warn>مراجعة ${d.revision}</span>` : revs(d) > 1 ? '<span class=warn>له مراجعات</span>' : ''}</div></div></div>`; }).join('') || '<div class=card><div class=sm>مفيش أذون بالشكل ده.</div></div>';
+    const bar = t => (['entry', 'return'].includes(t) ? '#2bb673' : ['wo', 'pr', 'maintenance'].includes(t) ? '#3b6fd6' : '#F59E0B'), tgc = t => (['entry', 'return'].includes(t) ? 'i' : ['wo', 'pr', 'maintenance'].includes(t) ? 'w' : 'o');
+    const ic1 = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/></svg>', ic2 = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h8l5 5v13H6z"/></svg>';
+    return list.map(d => { const n = linesOf(d.id).length; return `<div class=dv-pc onclick="A.go('#/doc/${d.id}')"><div class=dv-bar style="background:${bar(d.doc_type)}"></div><div class=dv-in><div class=dv-r1><span class=dv-no>${e(d.doc_no || '—')}</span><span class="dv-tag ${tgc(d.doc_type)}">${e((U.DOC_TYPES[d.doc_type] || {}).ar || '')}</span></div><div class="dv-cu${d.customer ? '' : ' e'}">${d.customer ? e(d.customer) : '— بدون عميل'}</div>${d.eq_description ? `<div class=dv-eq>${e(d.eq_description)}</div>` : ''}<div class=dv-meta><span>${ic1}${e(U.fmtDate(d.doc_date))}</span><span>${ic2}${n} بند</span>${d.photo_path ? '<span>صورة</span>' : ''}${d.revision > 1 ? `<span class=dv-w>مراجعة ${d.revision}</span>` : revs(d) > 1 ? '<span class=dv-w>له مراجعات</span>' : ''}</div></div></div>`; }).join('') || '<div class=card><div class=sm>مفيش أذون بالشكل ده.</div></div>';
   }
   A.dq = v => { S.q = v; clearTimeout(PERF.timers.dq); PERF.timers.dq = setTimeout(() => { const box = $('#dl'); if (!box) return; const counts = new Map(); for (const x of S.docs) { const k = [x.doc_type, x.wo_type || '', x.doc_no, x.doc_year].join('|'); counts.set(k, (counts.get(k) || 0) + 1); } const revs = d => counts.get([d.doc_type, d.wo_type || '', d.doc_no, d.doc_year].join('|')) || 0; let list = sortDocs(S.docs); if (S.filter !== 'all') list = list.filter(d => d.doc_type === S.filter); if (v.trim()) list = list.map(d => [d, U.fuzzy(v, docText(d))]).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]).map(x => x[0]); box.innerHTML = docCards(list, revs); }, 180); };
   A.df = k => { S.filter = k; docs(); };
+  A.dtAll = () => { S.dtAll = !S.dtAll; docs(); };
 
   function suggestNo(type, year, sub) { if (type === 'pr') return ''; const n = S.docs.filter(d => d.doc_type === type && d.doc_year == year && (type !== 'wo' || d.wo_type === sub)).map(d => parseInt(d.doc_no)).filter(x => !isNaN(x)); return n.length ? String(Math.max.apply(null, n) + 1) : ''; }
   function suggestSys() { return ''; }
@@ -377,7 +346,7 @@ ${Extras.homeCards()}
   const kh = d => `<label style="display:flex;gap:6px;align-items:center"><input type=checkbox style="width:auto" ${d.khaled_on ? 'checked' : ''} onchange="A.f('khaled_on',this.checked)">${e(Forms.KHALED)} بيوقّع بدل ${e(Forms.HOSSAM)} (يتطبع تحت اسمه)</label>`;
   function nameCard(d, T) {
     const F = d.doc_type;
-    if (F === 'wo') return `<div class=card><label>القسم (Department)</label><input value="${e(d.department || '')}" oninput="A.f('department',this.value)"><div class=row><div><label>Coordinated by</label><input value="${e(d.coordinated_by || '')}" oninput="A.f('coordinated_by',this.value)"></div><div><label>Requested By</label><input value="${e(d.requested_by || '')}" oninput="A.f('requested_by',this.value)"></div></div><div class=row><div><label>CONFIRM (ثابت)</label><input value="${e(T.confirm_name)}" disabled></div><div><label>PAGE</label><input placeholder="1/1" value="${e(d.page_no || '')}" oninput="A.f('page_no',this.value)"></div></div><label>Responsible Sigma Base (${hint(T)})</label><input placeholder="${e(T.confirm_name)}" value="${e(d.responsible || '')}" oninput="A.f('responsible',this.value)">${kh(d)}</div>`;
+    if (F === 'wo') return `<div class=card><label>القسم (Department)</label><input value="${e(d.department || '')}" oninput="A.f('department',this.value)"><div class="row snrow"><div><label>نسّق بواسطة (Coordinated by)</label><input value="${e(d.coordinated_by || '')}" oninput="A.f('coordinated_by',this.value)"></div><div><label>طلب بواسطة (Requested By)</label><input value="${e(d.requested_by || '')}" oninput="A.f('requested_by',this.value)"></div></div><div class=row><div><label>CONFIRM (ثابت)</label><input value="${e(T.confirm_name)}" disabled></div><div><label>PAGE</label><input placeholder="1/1" value="${e(d.page_no || '')}" oninput="A.f('page_no',this.value)"></div></div><label>Responsible Sigma Base (${hint(T)})</label><input placeholder="${e(T.confirm_name)}" value="${e(d.responsible || '')}" oninput="A.f('responsible',this.value)">${kh(d)}</div>`;
     if (F === 'pr') return `<div class=card><label>R.S.B (${hint(T)})</label><input placeholder="${e(T.confirm_name)}" value="${e(d.rsb_name || '')}" oninput="A.f('rsb_name',this.value)">${kh(d)}<div class=row><div><label>CONFIRM (ثابت)</label><input value="${e(T.confirm_name)}" disabled></div><div><label>عنوان الخانة</label>${maintCtl(d)}<input style="margin-top:6px" value="${e(d.pr_maint || '')}" oninput="A.f('pr_maint',this.value)"></div></div></div>`;
     let h = `<div class=card><div class=row><div><label>عنوان الخانة</label>${maintCtl(d)}<input style="margin-top:6px" value="${e(d.maintenance_name || '')}" oninput="A.f('maintenance_name',this.value)"></div><div><label>WARE HOUSE</label><input value="${e(d.warehouse_name || '')}" oninput="A.f('warehouse_name',this.value)"></div></div><div class=row><div><label>${Sheet.mlabel(d)} (السطر التاني - اختياري)</label><input value="${e(d.maintenance_name2 || '')}" oninput="A.f('maintenance_name2',this.value)"></div><div><label>WARE HOUSE (السطر التاني - اختياري)</label><input value="${e(d.warehouse_name2 || '')}" oninput="A.f('warehouse_name2',this.value)"></div></div>
 <label>CONFIRM (ثابت من القالب: ${e(T.confirm_name)})</label><input placeholder="سيبه فاضي لو نفس القالب" value="${e(d.confirm_name || '')}" oninput="A.f('confirm_name',this.value)">
@@ -420,15 +389,15 @@ ${nameCard(d, T)}<div class=card><b>صورة الورقة الأصلية</b><div
 `;
   function qtyRow(l, i) {
     const t = S.F.doc.doc_type, Q = (lab, k, ex) => `<div><label>${lab}</label><input ${ex || 'inputmode=decimal'} class="${k === 'qty' ? Extras.fl('qty', i).trim() : ''}" value="${e(l[k] == null ? '' : l[k])}" oninput="A.l(${i},'${k}',this.value)"></div>`;
-    if (t === 'wo') return `<div class=row>${Q('QTY', 'qty')}${Q('UNIT', 'unit', '')}<div><label>ORIGIN</label><select onchange="A.l(${i},'origin',this.value)"><option value="">—</option><option${l.origin === 'CH' ? ' selected' : ''}>CH</option><option${l.origin === 'W' ? ' selected' : ''}>W</option></select></div></div><label>NOTES</label><input value="${e(l.notes || '')}" oninput="A.l(${i},'notes',this.value)">`;
+    if (t === 'wo') return `<div class=row>${Q('الكمية', 'qty')}${Q('الوحدة', 'unit', '')}<div><label>المنشأ</label><select onchange="A.l(${i},'origin',this.value)"><option value="">—</option><option${l.origin === 'CH' ? ' selected' : ''}>CH</option><option${l.origin === 'W' ? ' selected' : ''}>W</option></select></div></div><label>ملاحظات</label><input value="${e(l.notes || '')}" oninput="A.l(${i},'notes',this.value)">`;
     if (t === 'pr') return `<div class=row>${Q('عدد', 'qty')}${Q('متر', 'meters')}${Q('الخانة التالتة', 'tons')}</div>`;
     return QTY_ORIG(l, i);
   }
   function lineHTML(l, i) {
     return `<div class=line><span class=x onclick="A.delLine(${i})">✕</span><span class=sm>بند ${i + 1}</span>
-<textarea rows=2 class="${Extras.fl('description', i).trim()}" list=inames placeholder="بيان الصنف (مثال: flange 4&quot; #600)" oninput="A.l(${i},'description',this.value)">${e(l.description)}</textarea>
+<textarea rows=2 class="ldesc ${Extras.fl('description', i).trim()}" list=inames oninput="A.l(${i},'description',this.value)">${e(l.description)}</textarea>
 ${qtyRow(l, i)}
-<div class=row><div><label>SN</label><input value="${e(l.sn || '')}" oninput="A.l(${i},'sn',this.value)"></div><div><label>PN / MN</label><input value="${e(l.pn || '')}" oninput="A.l(${i},'pn',this.value)"></div></div>
+<div class="row snrow"><div><label>Serial Number</label><input value="${e(l.sn || '')}" oninput="A.l(${i},'sn',this.value)"></div><div><label>Part Number / Model Number</label><input value="${e(l.pn || '')}" oninput="A.l(${i},'pn',this.value)"></div></div>
 <label style="display:flex;gap:6px;align-items:center"><input type=checkbox style="width:auto" ${l.struck ? 'checked' : ''} onchange="A.l(${i},'struck',this.checked)">بند مشطوب (يفضل ظاهر ومش بيتحسب)</label></div>`;
   }
   A.f = (k, v) => { S.F.doc[k] = v; try { event.target.classList.remove('yl'); } catch (x) { } Extras.clr(k); Draft.touch(); };
@@ -529,7 +498,13 @@ ${qtyRow(l, i)}
 ${d.photo_path ? `<div class=card><b>صورة الورقة الأصلية</b><img class=ph data-p="${e(d.photo_path)}" style="height:auto;margin-top:6px"></div>` : ''}
 ${others.length ? `<div class=card><b>نسخ تانية بنفس الرقم</b>${others.map(o => `<div class=ln onclick="A.go('#/doc/${o.id}')" style="cursor:pointer">مراجعة ${o.revision} · ${e(U.fmtDate(o.doc_date))} · ${linesOf(o.id).length} بند <span class=sm>(اتفتح للمقارنة)</span></div>`).join('')}</div>` : ''}`, 'docs');
   }
-  A.print = () => { const sh = document.querySelector('#printRoot .sheet'); if (sh) A.fitSheet(sh, true); window.print(); };
+  A.print = () => guard(async () => {
+    const sh = document.querySelector('#printRoot .sheet'); if (sh) A.fitSheet(sh, true);
+    const id = (location.hash || '').split('/')[2], d = S.docs.find(x => x.id === id) || {};
+    toast('بجهز ملف PDF...', 4000);
+    try { await U.pdf(`${d.doc_type || 'doc'}_${d.doc_no || 'draft'}_${d.doc_year || ''}${d.revision > 1 ? '_r' + d.revision : ''}.pdf`, document.getElementById('printRoot').innerHTML); }
+    catch (x) { console.warn('pdf', x); window.print(); }
+  });
   A.xlsx = id => guard(async () => { const d = S.docs.find(x => x.id === id); const b = await Sheet.exportDocXlsx(d, linesOf(id), S.settings); U.download(b, `${d.doc_type}_${d.doc_no || 'draft'}_${d.doc_year}${d.revision > 1 ? '_r' + d.revision : ''}.xlsx`); });
   A.delDoc = id => {
     const d = S.docs.find(x => x.id === id) || {};
@@ -658,11 +633,7 @@ ${window.Vision ? Vision.settingsCard() : ''}
 <div id=trlist style="max-height:52vh;overflow:auto;-webkit-overflow-scrolling:touch;border:1px solid #eef1f6;border-radius:12px;padding:2px 6px">${trashList(dd, di, de, S.trq || '', S.trN || 300)}</div></div>
 <div class=card style="text-align:center"><b>عن البرنامج</b><div class=sm style="margin:6px 0">MAKHZAN ERP · الإصدار 75</div><img src="sig.png" alt="توقيع" style="width:200px;max-width:72%;height:auto;display:block;margin:10px auto 2px"><div class=sm>توقيع المسؤول</div><div class=sm style="margin-top:8px;color:#8a94a6">برنامج المخزن · نسخة الموبايل · 2026</div></div>
 <div class=card><b>الحفظ التلقائي للمسودات</b><div class=sm style="margin:4px 0">أي إذن جديد بيتحفظ لوحده على الموبايل وانت بتكتب، من غير نت. لو البرنامج اتقفل أو النت قطع، تفتحه تاني وتلاقي زرار يرجّعك لنفس النقطة.</div><div class=ln>الحالة: <b>${Draft.on() ? 'شغال' : 'متوقف'}</b><button class="btn sm ${Draft.on() ? 'sec' : ''}" style="float:left;margin:0" onclick="A.draftToggle()">${Draft.on() ? 'إيقاف' : 'تشغيل'}</button></div>${Draft.list().length ? `<div class=sm style="margin-top:6px">مسودات محفوظة دلوقتي: ${Draft.list().length}</div>` : '<div class=sm style="margin-top:6px">مفيش مسودات محفوظة دلوقتي.</div>'}</div>
-<div class=card><b>كود حذف الأذون</b>
-${DB.mode === 'cloud' && !DB.isAdmin ? '<div class=sm style="margin:4px 0">الكود ده بيتحدد من حساب المدير بس. أي حذف إذن بيطلبه من الكل.</div>' : `<div class=sm style="margin:4px 0 8px">${hasDelCode() ? 'الكود متسجل ✓ — بيتحفظ مشفّر (SHA-256) ومحدش يقدر يشوفه، حتى انت. تغييره بيطلب الكود الحالي.' : 'بيطلبه البرنامج قبل «حذف كل الأذون» بس. حذف إذن واحد أو صنف أو مسودة بيفضل تأكيد عادي. حدده من 4 أرقام على الأقل، وبيتحفظ مشفّر (SHA-256) — مش نص عادي.'}</div>
-${hasDelCode() ? '<input id=dcold type=password inputmode=numeric autocomplete=off placeholder="الكود الحالي" style="margin-bottom:6px">' : ''}
-<input id=dcnew type=password inputmode=numeric autocomplete=off placeholder="${hasDelCode() ? 'الكود الجديد' : 'كود من 4 أرقام على الأقل'}" style="margin-bottom:8px">
-<button class="btn sm" onclick="A.setDelCode()">تأكيد</button>`}${DB.mode === 'cloud' ? '<button class="btn sm sec" onclick="A.chgPw()">تغيير كلمة السر</button><button class="btn sm sec" onclick="A.logout()">تسجيل خروج</button>' : ''}</div>`; setPage(A.acctPage(cards), 'settings');
+${DB.mode === 'cloud' ? '<div class=card><button class="btn sm sec" onclick="A.chgPw()">تغيير كلمة السر</button><button class="btn sm sec" onclick="A.logout()">تسجيل خروج</button></div>' : ''}`; setPage(A.acctPage(cards), 'settings');
   }
   // ---------------- "حسابي": profile card + list rows (each row opens the same cards as before) ----------------
   const AI = {
@@ -677,7 +648,7 @@ ${hasDelCode() ? '<input id=dcold type=password inputmode=numeric autocomplete=o
     out: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg>',
     chev: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg>'
   };
-  const SECS = [['cloud', 'ربط السحابة (Supabase)', 'save'], ['late', 'تنبيه العهدة المتأخرة', 'bell'], ['backup', 'النسخ الاحتياطي والاستعادة', 'save'], ['draft', 'الحفظ التلقائي للمسودات', 'disk'], ['about', 'عن البرنامج', 'user'], ['tpl', 'قالب الطباعة', 'doc'], ['xl', 'إكسيل (استيراد وتصدير)', 'xl'], ['vision', 'التعرف على الصور', 'cam'], ['trash', 'السلة', 'bin'], ['acct', 'الحساب والأمان', 'user']];
+  const SECS = [['cloud', 'إدارة المستخدمين', 'user'], ['late', 'تنبيه العهدة المتأخرة', 'bell'], ['backup', 'النسخ الاحتياطي والاستعادة', 'save'], ['draft', 'الحفظ التلقائي للمسودات', 'disk'], ['tpl', 'قالب الطباعة', 'doc'], ['xl', 'إكسيل (استيراد وتصدير)', 'xl'], ['vision', 'التعرف على الصور', 'cam'], ['trash', 'السلة', 'bin'], ['acct', 'الحساب والأمان', 'user'], ['about', 'عن البرنامج', 'user']];
   const SECK = { late: 'تنبيه العهدة', backup: 'النسخ الاحتياطي', tpl: 'قالب الطباعة', xl: 'إكسيل', vision: 'الصور', trash: 'السلة', acct: 'الحساب' };
   A.secT = k => { S.secOpen = S.secOpen || {}; S.secOpen[k] = !S.secOpen[k]; const b = document.getElementById('acs_' + k), r = document.getElementById('acr_' + k); if (b) b.hidden = !S.secOpen[k]; if (r) r.classList.toggle('on', !!S.secOpen[k]); };
   A.acctPage = function (cards) {
@@ -702,6 +673,7 @@ ${hasDelCode() ? '<input id=dcold type=password inputmode=numeric autocomplete=o
   A.logout = async () => {
     // always end up on the login screen: clear every "already in" flag first, then try the server sign-out (never let a failure block it)
     sessionStorage.removeItem('sg_ok'); localStorage.setItem('sg_out', '1');
+    try { DB.kvPut('sg_boot_cache', ''); } catch (x) { }
     try { await Promise.race([DB.logout(), new Promise(r => setTimeout(r, 2500))]); } catch (x) { }
     try { Object.keys(localStorage).filter(k => /^sb-.*-auth-token/.test(k)).forEach(k => localStorage.removeItem(k)); } catch (x) { }
     const u = new URL(location.href); u.search = ''; u.hash = ''; location.replace(u.toString());
@@ -737,19 +709,9 @@ ${hasDelCode() ? '<input id=dcold type=password inputmode=numeric autocomplete=o
 
 
   // ---------------- cloud status (URL + anon key come from config.js only) ----------------
-  A.cloudCard = () => {
-    if (DB.mode !== 'cloud') return `<div class=card><b>وضع محلي</b><div class=sm>التطبيق شغال محلي على الموبايل ده بس. لتفعيل قاعدة البيانات المشتركة: حط رابط Supabase والمفتاح في ملف config.js.</div></div>`;
-    setTimeout(A.cloudCheck, 50);
-    return `<div class=card><b>متصل بالسحابة ✓</b><div class=sm>البيانات على السيرفر ومحمية بالحساب.</div><div class=sm id=cl_msg>بفحص...</div>${DB.isAdmin ? `<hr><b>إدارة المستخدمين (مدير بس)</b><input id=ad_nm placeholder="اسم المستخدم" autocapitalize=off autocomplete=off><input id=ad_pw type=password placeholder="كلمة سر جديدة (8 حروف على الأقل)" autocomplete=new-password><button class="btn sm" onclick="A.adReset()">غيّر كلمة سره</button><button class="btn sm sec" onclick="A.adAdd()">ضيفه للمخزن</button><div class=sm>الحساب نفسه بيتعمل من لوحة Supabase، وبعدين تضيفه هنا.</div>` : ''}</div>`;
-  };
+  A.cloudCard = () => DB.mode === 'cloud' && DB.isAdmin ? `<div class=card><b>إدارة المستخدمين (مدير بس)</b><input id=ad_nm placeholder="اسم المستخدم" autocapitalize=off autocomplete=off><input id=ad_pw type=password placeholder="كلمة سر جديدة (8 حروف على الأقل)" autocomplete=new-password><button class="btn sm" onclick="A.adReset()">غيّر كلمة سره</button><button class="btn sm sec" onclick="A.adAdd()">ضيفه للمخزن</button><div class=sm>الحساب نفسه بيتعمل من لوحة Supabase، وبعدين تضيفه هنا.</div></div>` : '';
   A.adReset = () => guard(async () => { const n = $('#ad_nm').value.trim(), p = $('#ad_pw').value; if (!n || !p) return alert('اكتب الاسم وكلمة السر الجديدة.'); if (p.length < 8) return alert('كلمة السر 8 حروف على الأقل.'); if (!confirm('تغيّر كلمة سر "' + n + '"؟ هيتسجل خروجه من كل الأجهزة.')) return; await DB.adminReset(n, p); $('#ad_pw').value = ''; toast('كلمة السر اتغيّرت ✓'); });
   A.adAdd = () => guard(async () => { const n = $('#ad_nm').value.trim(); if (!n) return alert('اكتب اسم المستخدم.'); await DB.adminAdd(n); toast('اتضاف للمخزن ✓'); });
-  A.cloudCheck = async () => {
-    const C = window.ERP_CONFIG || {}, u = String(C.SUPABASE_URL || '').replace(/\/+$/, ''), H = { apikey: C.SUPABASE_ANON_KEY || '' }; const w = [];
-    try { const r = await fetch(u + '/auth/v1/settings', { headers: H }); if (r.ok) { const j = await r.json(); if (j.disable_signup === false) w.push('تنبيه: التسجيل العام مفتوح في Supabase. اقفله من Authentication عشان محدش غريب يعمل حساب.'); } } catch (x) { w.push('مفيش اتصال بالسيرفر.'); }
-    try { const t = await fetch(u + '/rest/v1/items?select=id&limit=1', { headers: H }); if (t.status === 404) w.push('الجداول مش متعملة. شغّل SQL خطوة 1.'); } catch (x) { }
-    const m = document.getElementById('cl_msg'); if (m) { m.textContent = w.length ? w.join(' · ') : 'كل حاجة تمام ✓ (التسجيل العام مقفول والجداول موجودة)'; m.style.color = w.length ? '#d92d3a' : '#0a8f4e'; m.style.fontWeight = 700; }
-  };
 
   // ---------------- login & boot ----------------
   const LOCK = {
@@ -817,40 +779,30 @@ ${dev ? '' : '<div class=lgl><span onclick="A.forgot()">كلم مدير المخ
     localStorage.setItem('sg_pin', await LOCK.hash(p)); sessionStorage.setItem('sg_ok', '1');
     if (window.PublicKeyCredential && confirm('تفعّل فتح التطبيق بالبصمة كمان؟')) {
       try {
-        const cred = await navigator.credentials.create({ publicKey: { challenge: crypto.getRandomValues(new Uint8Array(32)), rp: { name: 'مخزني' }, user: { id: crypto.getRandomValues(new Uint8Array(16)), name: 'admin', displayName: 'كني' }, pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }], authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required' }, timeout: 60000 } });
+        const cred = await navigator.credentials.create({ publicKey: { challenge: crypto.getRandomValues(new Uint8Array(32)), rp: { name: 'MAKHZAN' }, user: { id: crypto.getRandomValues(new Uint8Array(16)), name: 'admin', displayName: 'كني' }, pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }], authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required' }, timeout: 60000 } });
         localStorage.setItem('sg_cred', btoa(String.fromCharCode(...new Uint8Array(cred.rawId)))); toast('اتفعّلت البصمة');
       } catch (x) { toast('البصمة مش متاحة على الجهاز ده. الـ PIN شغال'); }
     } else toast('اتحفظ الـ PIN');
     route();
   });
-  A.setDelCode = () => guard(async () => {
-    const oldI = document.getElementById('dcold'), newI = document.getElementById('dcnew');
-    const nw = ((newI && newI.value) || '').trim();
-    if (!/^[0-9]{4,12}$/.test(nw)) return toast('الكود 4 أرقام على الأقل (أرقام بس).', 3200);
-    if (hasDelCode()) {
-      const oc = ((oldI && oldI.value) || '').trim();
-      const r = await checkDelCode(oc);
-      if (!r.ok) { if (oldI) oldI.value = ''; return toast('الكود الحالي غلط.', 3000); }
-    }
-    if (DB.mode === 'cloud') {
-      await DB.setDelCode(nw);
-      delete S.settings.del_code_hash; delete S.settings.del_code_salt;
-      S.settings.del_code_set = true;
-      await DB.saveSettings(S.settings);
-      toast('تم حفظ كود الحذف ✓'); settings(); return;
-    }
-    const salt = DB.uid();
-    S.settings.del_code_salt = salt;
-    S.settings.del_code_hash = await delCodeHash(nw, salt);
-    await DB.saveSettings(S.settings);
-    toast('تم حفظ كود الحذف ✓'); settings();
-  });
   A.clearPin = () => { localStorage.removeItem('sg_pin'); localStorage.removeItem('sg_cred'); toast('اتشال الـ PIN'); route(); };
   A.chgPw = () => guard(async () => { const p = prompt('كلمة السر الجديدة (8 حروف على الأقل)'); if (!p) return; if (p.length < 8) return alert('قصيرة'); await DB.changePassword(p); toast('اتغيرت كلمة السر'); });
 
   async function boot() {
-    app.innerHTML = '<div class=card>بحمّل...</div>';
+    app.innerHTML = '<div class=card>بحمّل...<div id=bst class=sm style="margin-top:6px"></div></div>';
+    let bootStep = 'بداية التشغيل';
+    const bstep = n => { bootStep = n; const el = document.getElementById('bst'); if (el) el.textContent = n; };
+    DB.step = bstep;
+    // watchdog: if boot hangs, say where instead of staying on the loading card
+    setTimeout(() => { if (document.getElementById('bst')) { app.innerHTML = '<div class=card>التحميل اتأخر. آخر خطوة: ' + e(bootStep) + '<br><br><span class=chip onclick="location.reload()">إعادة المحاولة</span></div>'; } }, 25000);
     const noAcc = () => { document.body.classList.add('lg'); app.innerHTML = '<div class=lgp><div class=lgt><b>MAKHZAN ERP</b><span>الحساب ده مش مضاف للمخزن. كلم مدير المخزن.</span></div><div class=lgf><div class=lgb onclick="A.logout()">خروج</div></div></div>'; };
+    let snap = null;
+    if (DB.mode === 'cloud' && !/login=1/.test(location.search) && !(localStorage.getItem('sg_out') && !DEVICE())) {
+      try { const raw = await Promise.race([DB.kvGet('sg_boot_cache'), new Promise(r => setTimeout(() => r(null), 800))]); snap = raw ? JSON.parse(raw) : null; } catch (x) { snap = null; }
+      if (!(snap && snap.v === 1 && snap.user && snap.ws && Array.isArray(snap.items))) snap = null;
+    }
+    if (snap) return fastBoot(snap, noAcc);
+    bstep('اتصال بالسيرفر');
     let r = await DB.init().catch(x => { app.innerHTML = '<div class=card>مش قادر يتصل بالسيرفر: ' + e(x.message) + '<br>اتأكد من النت والإعدادات.</div>'; return null; });
     if (!r) return;
     // مفيش شاشة دخول: لو مفيش جلسة، البرنامج بيدخل لوحده ببيانات الجهاز من config.js
@@ -874,6 +826,7 @@ ${dev ? '' : '<div class=lgl><span onclick="A.forgot()">كلم مدير المخ
     // الـ PIN والبصمة اتشالوا خلاص: أي بيانات قديمة بتتشال والبرنامج بيفتح على طول
     try { localStorage.removeItem('sg_pin'); localStorage.removeItem('sg_cred'); } catch (x) { }
     sessionStorage.setItem('sg_ok', '1');
+    bstep('تحميل البيانات');
     return start();
   }
   // demo only: remove duplicate copies of the two sample items (older builds re-seeded them); copies go to the trash, never hard-deleted
@@ -889,9 +842,41 @@ ${dev ? '' : '<div class=lgl><span onclick="A.forgot()">كلم مدير المخ
     document.body.classList.remove('lg');
     await reload();
     if (DB.mode === 'demo') { await dedupeDemo(); if (/seed=1/.test(location.search) && !S.docs.length && !S.items.length && !localStorage.getItem('sg_seeded')) { localStorage.setItem('sg_seeded', '1'); await A.seed(true); } }
+    return startUi();
+  }
+  // open at once from the saved copy; sign-in and sync happen behind it and never block the screen
+  async function fastBoot(snap, noAcc) {
+    DB.user = snap.user; DB.ws = snap.ws; DB.isAdmin = !!snap.isAdmin;
+    applyData([snap.items, snap.ids, snap.docs, snap.lines, snap.settings]);
+    let done; DB._gate = new Promise(r => { done = r; });
+    document.body.classList.remove('lg');
+    const ui = startUi();
+    (async () => {
+      let bad = '';
+      try {
+        let r = await DB.init().catch(() => null);
+        if (!r || r.needLogin || r.noAccess) {
+          const dev = DEVICE();
+          if (dev) { try { await DB.login(dev.u, dev.p); r = await DB.init().catch(() => null); } catch (x) { r = null; if (/غلط/.test(String(x && x.message))) bad = 'pw'; } }
+        }
+        if (r && r.ok) {
+          try { localStorage.removeItem('sg_out'); } catch (x) { }
+          sessionStorage.setItem('sg_ok', '1');
+          const sig = dataSig();
+          await reload(true);
+          if (dataSig() !== sig && STASHABLE.test(location.hash || '#/home') && !/^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || '')) { STASH_KEY = ''; await route(); }
+        } else if (r && r.noAccess) { done(); return noAcc(); }
+        else if (bad === 'pw') { done(); LG_FIELDS = true; return loginScreen('الدخول التلقائي مش شغال دلوقتي. اكتب الاسم وكلمة السر.'); }
+      } catch (x) { console.warn('background sync', x); }
+      done(); DB._gate = null;
+    })();
+    return ui;
+  }
+  async function startUi() {
     window.addEventListener('hashchange', route);
     window.addEventListener('resize', () => { if (PERF.resizeFrame) cancelAnimationFrame(PERF.resizeFrame); PERF.resizeFrame = requestAnimationFrame(() => { PERF.resizeFrame = 0; hydrate(); }); }, { passive: true });
     // automatic backup if the last one is older than a day (server cron does it too when enabled)
+    DB.step && DB.step('فتح الشاشة');
     await route();
     try { window.__splashDone && window.__splashDone(); } catch (x) { }
     setTimeout(() => { DB.lastBackupAt().then(lb => { if (!lb || Date.now() - new Date(lb) > 864e5) return DB.makeBackup('auto'); }).catch(x => console.warn('auto backup', x)); }, 2500);
