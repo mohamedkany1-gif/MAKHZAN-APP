@@ -1,3 +1,49 @@
+Skip to content
+
+Gofile
+
+
+Add account
+Home
+File Manager
+Premium
+API
+FAQ
+Contact
+@gofile_io
+
+zJbyLkrI
+zJbyLkrI
+Dec 4, 2026, 06:33 PM
+2 items
+
+public
+
+
+
+
+
+
+
+
+
+
+
+
+Report abuse
+Home
+Terms of Service
+Privacy Policy
+Abuse Policy
+Contact
+WOJTEK SAS © 2026
+·
+Made withby Gofile Team
+
+
+build-apk.yml
+
+
 name: Build MAKHZAN APK
 on:
   workflow_dispatch:
@@ -47,6 +93,18 @@ jobs:
           sed -i "s/versionCode 1/versionCode $C/" $G
           sed -i "s/versionName \"1.0\"/versionName \"$N\"/" $G
           sed -i 's#<string name="app_name">.*</string>#<string name="app_name">MAKHZAN</string>#' android/app/src/main/res/values/strings.xml
+          python3 - <<'PY'
+          import re
+          p = 'android/app/src/main/res/values/styles.xml'
+          s = open(p).read()
+          x = '        <item name="android:windowBackground">#F3F5F8</item>\n        <item name="android:statusBarColor">#0F1B2D</item>\n        <item name="android:navigationBarColor">#FFFFFF</item>\n        <item name="android:windowLightNavigationBar">true</item>\n        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>\n'
+          s = re.sub(r'(<style name="AppTheme\.NoActionBar" parent="[^"]*">\n)', lambda m: m.group(1) + x, s, count=1)
+          assert 'statusBarColor' in s
+          open(p, 'w').write(s)
+          PY
+          M=android/app/src/main/AndroidManifest.xml
+          grep -q 'android.permission.CAMERA' "$M" || sed -i 's#<uses-permission android:name="android.permission.INTERNET" />#&\n    <uses-permission android:name="android.permission.CAMERA" />\n    <uses-feature android:name="android.hardware.camera" android:required="false" />\n    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />#' "$M"
+          grep -q 'android.permission.CAMERA' "$M" || { echo "::error::camera permission not added"; exit 1; }
           pip install -q pillow
           python3 - <<'PY'
           import glob
@@ -56,7 +114,7 @@ jobs:
               s = 'icon-maskable-512.png' if 'foreground' in f else 'icon-512.png'
               Image.open(s).convert('RGBA').resize((w, w), Image.LANCZOS).save(f)
           PY
-          printf '<?xml version="1.0" encoding="utf-8"?>\n<resources><color name="ic_launcher_background">#0F1B2D</color></resources>\n' > android/app/src/main/res/values/ic_launcher_background.xml
+          printf '<?xml version="1.0" encoding="utf-8"?>\n<resources><color name="ic_launcher_background">#FAF6EB</color></resources>\n' > android/app/src/main/res/values/ic_launcher_background.xml
           cat >> $G <<'GRADLE'
           android {
             signingConfigs { release {
