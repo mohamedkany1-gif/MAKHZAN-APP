@@ -854,7 +854,9 @@ ${dev ? '' : '<div class=lgl><span onclick="A.forgot()">كلم مدير المخ
     let r = await DB.init().catch(x => { app.innerHTML = '<div class=card>مش قادر يتصل بالسيرفر: ' + e(x.message) + '<br>اتأكد من النت والإعدادات.</div>'; return null; });
     if (!r) return;
     // مفيش شاشة دخول: لو مفيش جلسة، البرنامج بيدخل لوحده ببيانات الجهاز من config.js
-    const explicit = /login=1/.test(location.search) || !!localStorage.getItem('sg_out');
+    // في وضع الجهاز (DEVICE_USER في config.js) مفيش شاشة دخول خالص: علامة الخروج القديمة بتتجاهل
+    const devCfg = DEVICE();
+    const explicit = /login=1/.test(location.search) || (!devCfg && !!localStorage.getItem('sg_out'));
     let silentFail = false;
     if (!explicit && (r.needLogin || r.noAccess)) {
       const dev = DEVICE();
@@ -864,6 +866,7 @@ ${dev ? '' : '<div class=lgl><span onclick="A.forgot()">كلم مدير المخ
           r = await DB.init().catch(() => null) || { ok: false, needLogin: true };
         } catch (x) { r = { ok: false, needLogin: true }; }
         if (r.needLogin) { LG_FIELDS = true; silentFail = true; }
+        else { try { localStorage.removeItem('sg_out'); } catch (x) { } }
       }
     }
     if (r.noAccess) return noAcc();

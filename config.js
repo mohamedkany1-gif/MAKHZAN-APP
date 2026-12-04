@@ -1,4 +1,3 @@
-
 // MAKHZAN ERP Configuration
 window.ERP_CONFIG = {
   SUPABASE_URL: 'https://zgxidkqkaaevuawchooc.supabase.co',
@@ -6,6 +5,9 @@ window.ERP_CONFIG = {
 
   EQUIPMENT_TABLE: true,
 
-  // تشغيل النظام الطبيعي مع تسجيل الدخول
+  // دخول تلقائي: البرنامج بيفتح على الرئيسية على طول من غير شاشة دخول
+  DEVICE_USER: 'kanywork1@gmail.com',
+  DEVICE_PASS: '123456',
+
   TEST_MODE: false
 };
