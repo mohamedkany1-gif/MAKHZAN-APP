@@ -46,7 +46,7 @@ jobs:
           G=android/app/build.gradle
           sed -i "s/versionCode 1/versionCode $C/" $G
           sed -i "s/versionName \"1.0\"/versionName \"$N\"/" $G
-          sed -i 's#<string name="app_name">.*</string>#<string name="app_name">مخزني</string>#' android/app/src/main/res/values/strings.xml
+          sed -i 's#<string name="app_name">.*</string>#<string name="app_name">MAKHZAN</string>#' android/app/src/main/res/values/strings.xml
           pip install -q pillow
           python3 - <<'PY'
           import glob
