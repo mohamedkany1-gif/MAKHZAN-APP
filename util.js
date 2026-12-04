@@ -79,14 +79,63 @@
         const w = await C.Plugins.Filesystem.writeFile({ path: name, data: b64, directory: 'CACHE', recursive: true });
         if (C.Plugins.Share) { await C.Plugins.Share.share({ title: name, url: w.uri, dialogTitle: name }); return; }
       }
-    } catch (e) { console.warn('native save', e); }
+    } catch (e) {
+      console.warn('native save', e);
+      if (/cancel|dismiss/i.test(String(e && (e.message || e)))) return;
+      const C2 = window.Capacitor; if (C2 && C2.isNativePlatform && C2.isNativePlatform()) throw new Error('مقدرتش أفتح المشاركة: ' + String((e && e.message) || e));
+    }
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
   };
 
   // Real PDF from the print layout (the WebView has no window.print): the same print CSS is rendered in a hidden frame,
   // turned into an image per A4 page, packed into a PDF file and handed to U.download (share sheet in the APK).
+  // in-app preview first: the pages are shown full screen, and saving/sharing is a button on that screen
+  U.pdfPreview = function (blob, name, pages) {
+    const old = document.getElementById('pdfPv'); if (old) old.remove();
+    const urls = pages.map(b => URL.createObjectURL(b));
+    const ov = document.createElement('div'); ov.id = 'pdfPv';
+    ov.style.cssText = 'position:fixed;inset:0;z-index:2147483200;background:#0F1B2D;display:flex;flex-direction:column;direction:rtl;font-family:inherit';
+    const hd = document.createElement('div');
+    hd.style.cssText = 'flex:none;display:flex;align-items:center;gap:10px;padding:calc(8px + env(safe-area-inset-top,0px)) 12px 10px;background:#0F1B2D;color:#fff;box-shadow:0 1px 0 rgba(255,255,255,.08)';
+    const mk = (t, css) => { const e = document.createElement('button'); e.textContent = t; e.style.cssText = css; return e; };
+    const x = mk('✕', 'flex:none;width:42px;height:42px;border:0;border-radius:12px;background:rgba(255,255,255,.12);color:#fff;font-size:19px;font-family:inherit');
+    const tt = document.createElement('div'); tt.textContent = 'معاينة'; tt.style.cssText = 'flex:1;font-weight:800;font-size:15px';
+    const sv = mk('مشاركة', 'flex:none;height:42px;padding:0 16px;border:0;border-radius:12px;background:#F59E0B;color:#0F1B2D;font-weight:800;font-size:14px;font-family:inherit');
+    hd.appendChild(x); hd.appendChild(tt); hd.appendChild(sv);
+    const bd = document.createElement('div');
+    bd.style.cssText = 'flex:1;overflow:auto;-webkit-overflow-scrolling:touch;background:#0F1B2D;display:flex;padding:14px 10px calc(18px + env(safe-area-inset-bottom,0px))';
+    const st = document.createElement('div');
+    st.style.cssText = 'margin:auto;display:flex;flex-direction:column;align-items:center;gap:12px;width:100%';
+    bd.appendChild(st);
+    const ims = urls.map(src => { const im = document.createElement('img'); im.src = src; im.style.cssText = 'display:block;flex:none;max-width:100%;background:#fff;box-shadow:0 4px 18px rgba(0,0,0,.45)'; st.appendChild(im); return im; });
+    let z = 1, nat = [], ready = 0;
+    const layout = () => {
+      if (!ready) return;
+      const W = bd.clientWidth - 20;
+      ims.forEach((im, i) => { im.style.width = Math.round(Math.max(120, W) * z) + 'px'; });
+    };
+    ims.forEach((im, i) => { const done = () => { nat[i] = { w: im.naturalWidth || 794, h: im.naturalHeight || 1123 }; ready++; if (ready === ims.length) layout(); }; if (im.complete && im.naturalWidth) done(); else im.onload = done; });
+    let d0 = 0, z0 = 1;
+    const dist = e => Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+    bd.addEventListener('touchstart', e => { if (e.touches.length === 2) { d0 = dist(e); z0 = z; } }, { passive: true });
+    bd.addEventListener('touchmove', e => { if (e.touches.length === 2 && d0) { e.preventDefault(); z = Math.min(4, Math.max(1, z0 * dist(e) / d0)); layout(); } }, { passive: false });
+    bd.addEventListener('touchend', e => { if (e.touches.length < 2) d0 = 0; }, { passive: true });
+    let tapT = 0;
+    bd.addEventListener('click', () => { const t = Date.now(); if (t - tapT < 320) { z = z > 1.2 ? 1 : 2; layout(); } tapT = t; });
+    const rz = () => layout(); window.addEventListener('resize', rz); window.addEventListener('orientationchange', rz);
+    const close = () => { window.removeEventListener('resize', rz); window.removeEventListener('orientationchange', rz); ov.remove(); urls.forEach(s => URL.revokeObjectURL(s)); };
+    x.onclick = close;
+    sv.onclick = async () => { try { await U.download(blob, name); } catch (e) { alert('ما اتحفظش: ' + String((e && e.message) || e)); } };
+    ov.appendChild(hd); ov.appendChild(bd); document.body.appendChild(ov);
+  };
+  U.pdfFail = function (x) {
+    console.warn('pdf', x);
+    const C = window.Capacitor, native = !!(C && C.isNativePlatform && C.isNativePlatform());
+    if (native) { alert('الـ PDF ما اتجهزش: ' + String((x && x.message) || x) + '\nجرّب تاني.'); } else { try { window.print(); } catch (e) { } }
+  };
   U.pdf = async function (name, html) {
-    await window.Lib.load('html2canvas');
+    const tmo = (p, ms, msg) => { let t; return Promise.race([p, new Promise((_, rej) => { t = setTimeout(() => rej(new Error(msg)), ms); })]).finally(() => clearTimeout(t)); };
+  await tmo(window.Lib.load('html2canvas'), 12000, 'مكتبة الطباعة ما اتحملتش (النت)');
     const root = document.createElement('div'); root.id = 'pdfRoot';
     root.style.cssText = 'position:absolute;left:0;top:0;z-index:-1;width:794px;background:#fff;direction:ltr';
     const st = document.createElement('style');
@@ -99,12 +148,12 @@
       await Promise.all(Array.prototype.map.call(root.querySelectorAll('img'), im => im.complete ? 0 : new Promise(r => { im.onload = im.onerror = r; setTimeout(r, 3000); })));
       const W = 794, PH = 1123, K = 2.5;
       const H = Math.max(PH, Math.ceil(root.scrollHeight));
-      const cv = await window.html2canvas(root, { scale: K, backgroundColor: '#ffffff', width: W, height: H, windowWidth: W, windowHeight: H, scrollX: 0, scrollY: 0, x: 0, y: 0, useCORS: true, logging: false });
+      const cv = await tmo(window.html2canvas(root, { scale: K, backgroundColor: '#ffffff', width: W, height: H, windowWidth: W, windowHeight: H, scrollX: 0, scrollY: 0, x: 0, y: 0, useCORS: true, logging: false }), 40000, 'تجهيز الصفحة أخد وقت طويل');
       const pages = Math.max(1, Math.ceil(H / PH)), jp = [];
       for (let p = 0; p < pages; p++) {
         const c = document.createElement('canvas'); c.width = Math.round(W * K); c.height = Math.round(PH * K);
         const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(cv, 0, -p * PH * K);
-        const b = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.92)); jp.push({ w: c.width, h: c.height, d: new Uint8Array(await b.arrayBuffer()) });
+        const b = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.92)); jp.push({ w: c.width, h: c.height, b, d: new Uint8Array(await b.arrayBuffer()) });
       }
       const enc = new TextEncoder(), parts = [], off = []; let len = 0;
       const add = a => { const u = typeof a === 'string' ? enc.encode(a) : a; parts.push(u); len += u.length; };
@@ -122,7 +171,7 @@
       add('xref\n0 ' + nobj + '\n0000000000 65535 f \n'); for (let i = 1; i < nobj; i++) add(String(off[i]).padStart(10, '0') + ' 00000 n \n');
       add('trailer\n<</Size ' + nobj + '/Root 1 0 R>>\nstartxref\n' + xr + '\n%%EOF');
       const blob = new Blob(parts, { type: 'application/pdf' });
-      await U.download(blob, name);
+      U.pdfPreview(blob, name, jp.map(j => j.b));
       return blob;
     } finally { root.remove(); st.remove(); }
   };

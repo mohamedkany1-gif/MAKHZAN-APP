@@ -40,13 +40,14 @@
     });
     return out.sort((a, b) => b.days - a.days);
   };
-  X.homeCards = function () {
+  X.homeCards = function (part) {
     const od = X.overdue(), late = od.filter(x => x.late), N = days(), s = S();
     const alert = late.length ? `<div class="insa bad" onclick="A.go('#/overdue')"><i>${ic(ICON.warn)}</i><div><b>عهدة متأخرة: ${late.length} بند</b><span>أقدمها ${late[0].days} يوم · الحد ${N} يوم</span></div></div>`
       : `<div class="insa good" onclick="A.go('#/overdue')"><i>${ic(ICON.ok)}</i><div><b>مفيش عهدة متأخرة</b><span>عهدة مفتوحة: ${od.length} · الحد ${N} يوم</span></div></div>`;
     const m = months(6), mx = Math.max(1, ...m.map(x => Math.max(x.out, x.in)));
     const bars = m.map((x, k) => { const w = 36, g = 11, xx = k * (w + g) + 4, ho = Math.round(x.out / mx * 40), hi = Math.round(x.in / mx * 40); return `<rect x="${xx}" y="${46 - ho}" width="15" height="${Math.max(ho, 2)}" rx="4" fill="#ff5d6a"/><rect x="${xx + 18}" y="${46 - hi}" width="15" height="${Math.max(hi, 2)}" rx="4" fill="#6ee7a8"/>`; }).join('');
-    return `<div class=ins>${alert}<div class=insc onclick="A.go('#/report')"><div class=hd><b>سجل الحركات</b><span class=sm>صرف / استلام</span></div><svg viewBox="0 0 270 50" class=mini>${bars}</svg></div></div>`;
+    if (part === 'alert') return `<div class=ins>${alert}</div>`;
+    return `<div class=ins>${part === 'rest' ? '' : alert}<div class=insc onclick="A.go('#/report')"><div class=hd><b>سجل الحركات</b><span class=sm>صرف / استلام</span></div><svg viewBox="0 0 270 50" class=mini>${bars}</svg></div></div>`;
   };
 
   // ---------- monthly chart ----------
@@ -69,7 +70,7 @@
   const inMonth = (r, m) => m === 'all' || (r.date || '').slice(0, 7) === m;
   const inFilt = (r, f) => !FT[f][1] || FT[f][1].includes(r.t);
   X.tblXlsx = async (headers, rows, name, file) => { await window.Lib.load('exceljs'); const wb = new ExcelJS.Workbook(), ws = wb.addWorksheet(name); ws.views = [{ rightToLeft: true }]; ws.addRow(headers).font = { bold: true }; rows.forEach(r => ws.addRow(r)); ws.columns.forEach(c => c.width = 22); U.download(new Blob([await wb.xlsx.writeBuffer()]), file); };
-  X.tblPrint = (title, sub, headers, rows) => { document.getElementById('printRoot').innerHTML = `<div class=rptp><h2>${e(title)}</h2><div class=rs>${e(sub)}</div><table><thead><tr><th>#</th>${headers.map(h => `<th>${e(h)}</th>`).join('')}</tr></thead><tbody>${rows.map((r, k) => `<tr><td>${k + 1}</td>${r.map(c => `<td>${e(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`; H().guard(async () => { try { await U.pdf((title || 'report').replace(/[\\\/:*?"<>|]/g, ' ').trim().slice(0, 40) + '.pdf', document.getElementById('printRoot').innerHTML); } catch (z) { console.warn('pdf', z); window.print(); } }); };
+  X.tblPrint = (title, sub, headers, rows) => { document.getElementById('printRoot').innerHTML = `<div class=rptp><h2>${e(title)}</h2><div class=rs>${e(sub)}</div><table><thead><tr><th>#</th>${headers.map(h => `<th>${e(h)}</th>`).join('')}</tr></thead><tbody>${rows.map((r, k) => `<tr><td>${k + 1}</td>${r.map(c => `<td>${e(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`; H().guard(async () => { try { await U.pdf((title || 'report').replace(/[\\\/:*?"<>|]/g, ' ').trim().slice(0, 40) + '.pdf', document.getElementById('printRoot').innerHTML); } catch (z) { U.pdfFail(z); } }); };
   const HDR = ['التاريخ', 'النوع', 'رقم الإذن', 'الصنف', 'SN', 'الكمية', 'الطرف'];
   const rowVals = r => [U.fmtDate(r.date), r.type, r.no, r.desc, r.sn, r.qty, r.who];
   function repSel() { const all = rowsAll(), rows = all.filter(r => inMonth(r, R.m) && inFilt(r, R.f)); return rows; }
@@ -148,7 +149,7 @@ ${reportTable()}`, 'home');
     page('ملصق QR', e(i.name), `<div class=card><div class=lbls1>${labelHTML(i)}</div><label>عدد الملصقات في الصفحة</label><select onchange="A.lnSet(this.value,'${id}')">${[1, 6, 12, 24].map(n => `<option${n === LN ? ' selected' : ''}>${n}</option>`).join('')}</select><div class=sm style="margin-top:8px">لما تمسح الـQR بالكاميرا من التطبيق بيفتح كارت الصنف وسجل حركته.</div></div><button class="btn red" onclick="A.lnPrint('${id}')">طباعة</button><button class="btn sec" onclick="history.back()">رجوع</button>`, 'items');
   }
   A.lnSet = (v, id) => { LN = +v; };
-  A.lnPrint = id => { const i = S().items.find(x => x.id === id); document.getElementById('printRoot').innerHTML = `<div class=lbls>${Array(LN).fill(labelHTML(i)).join('')}</div>`; H().guard(async () => { try { await U.pdf('labels.pdf', document.getElementById('printRoot').innerHTML); } catch (z) { console.warn('pdf', z); window.print(); } }); };
+  A.lnPrint = id => { const i = S().items.find(x => x.id === id); document.getElementById('printRoot').innerHTML = `<div class=lbls>${Array(LN).fill(labelHTML(i)).join('')}</div>`; H().guard(async () => { try { await U.pdf('labels.pdf', document.getElementById('printRoot').innerHTML); } catch (z) { U.pdfFail(z); } }); };
 
   // ---------- QR scan (camera + file) ----------
   let stream = null, raf = 0;
@@ -161,7 +162,7 @@ ${reportTable()}`, 'home');
   }
   async function qr() {
     try { await window.Lib.load('jsqr'); } catch (x) { }
-    page('مسح QR', 'وجّه الكاميرا على الملصق', `<div class=card><div class=qrv><video id=qv playsinline muted></video><div class=qrf></div></div><div class=sm id=qmsg style="margin-top:8px">بيفتح الكاميرا...</div><label style="margin-top:10px">أو صورة فيها QR</label><input type=file accept="image/*" capture=environment onchange="A.qrFile(this)"></div><button class="btn sec" onclick="history.back()">رجوع</button>`, 'search');
+    page('مسح QR', 'وجّه الكاميرا على الملصق', `<div class=card><div class=qrv><video id=qv playsinline muted></video><div class=qrf></div></div><div class=sm id=qmsg style="margin-top:8px">بيفتح الكاميرا...</div><label style="margin-top:10px">أو صورة فيها QR</label><input type=file accept="image/*" onchange="A.qrFile(this)"></div><button class="btn sec" onclick="history.back()">رجوع</button>`, 'search');
     try {
       stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
       const v = document.getElementById('qv'); v.srcObject = stream; await v.play();

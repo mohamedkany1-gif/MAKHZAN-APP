@@ -24,25 +24,50 @@ catch(e){document.documentElement.innerHTML=""}
 position:fixed;
 inset:0;
 z-index:2147483000;
-background:#F3F5F8;
+background:#FAF6EB;
 display:flex;
 align-items:center;
 justify-content:center;
 overflow:hidden;
 transition:opacity .22s ease
 }
-#spl .splg{
+#spl .splw{
+position:relative;
+width:112px;
+height:112px;
+display:flex;
+align-items:center;
+justify-content:center
+}
+#spl .splb{
 position:absolute;
-left:50%;
-top:50%;
-width:30px;
-height:30px;
-margin:-15px 0 0 -15px;
+left:-52px;
+top:-52px;
+width:216px;
+height:216px;
 border-radius:50%;
-background:#0F1B2D;
-transform:scale(0);
-transition:transform .5s cubic-bezier(.6,.05,.3,1);
-will-change:transform
+background:radial-gradient(circle,rgba(255,214,102,.85),rgba(255,214,102,0) 70%);
+opacity:0;
+animation:splbloom .9s ease-out both
+}
+#spl .splr{
+position:absolute;
+left:-15px;
+top:-15px;
+width:142px;
+height:142px;
+transform:rotate(-90deg);
+opacity:0;
+animation:splring .9s ease-out both
+}
+#spl .splr circle{
+fill:none;
+stroke:#E9A81B;
+stroke-width:2.6;
+stroke-linecap:round;
+stroke-dasharray:327;
+stroke-dashoffset:327;
+animation:splarc .9s ease-out both
 }
 #spl img{
 position:relative;
@@ -50,15 +75,30 @@ width:112px;
 height:112px;
 border-radius:26px;
 box-shadow:0 10px 30px rgba(15,27,45,.28);
-animation:splin .45s ease-out both;
-transition:opacity .25s ease,transform .5s ease
+animation:splpop .9s ease-out both
 }
-#spl.splgo .splg{transform:scale(160)}
-#spl.splgo img{opacity:0;transform:scale(.9)}
 #spl.spld{opacity:0;pointer-events:none}
-@keyframes splin{
-from{opacity:0;transform:scale(.82)}
-to{opacity:1;transform:scale(1)}
+@keyframes splpop{
+0%{opacity:0;transform:translateY(16px) scale(.86)}
+33%{opacity:1;transform:translateY(0) scale(1)}
+100%{opacity:1;transform:none}
+}
+@keyframes splbloom{
+0%{opacity:0;transform:scale(.85)}
+35%{opacity:.55;transform:scale(1)}
+75%{opacity:.25;transform:scale(1.08)}
+100%{opacity:.15;transform:scale(1.12)}
+}
+@keyframes splring{
+0%,18%{opacity:0}
+25%{opacity:1}
+78%{opacity:1}
+100%{opacity:0}
+}
+@keyframes splarc{
+0%,18%{stroke-dashoffset:327}
+78%{stroke-dashoffset:0}
+100%{stroke-dashoffset:0}
 }
 @media(prefers-reduced-motion:reduce){
 #spl{display:none}
@@ -72,8 +112,7 @@ to{opacity:1;transform:scale(1)}
 <body>
 
 <div id="spl">
-<span class="splg"></span>
-<img src="icon-192.png" alt="">
+<div class="splw"><span class="splb"></span><svg class="splr" viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="52"/></svg><img src="icon-192.png" alt=""></div>
 </div>
 
 <script>
@@ -91,18 +130,18 @@ s.className="splgo spld";
 
 setTimeout(function(){
 if(s.parentNode)s.parentNode.removeChild(s);
-},450);
+},300);
 }
 
 function done(){
 if(gone)return;
 
-var w=350-(Date.now()-t0);
+var w=900-(Date.now()-t0);
 
 setTimeout(function(){
 if(gone)return;
 s.className="splgo";
-setTimeout(out,420);
+setTimeout(out,240);
 },Math.max(0,w));
 }
 

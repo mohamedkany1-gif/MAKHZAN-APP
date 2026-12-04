@@ -282,10 +282,11 @@ ${dr.map(x => { const tt = (U.DOC_TYPES[x.F.doc.doc_type] || {}).title || x.type
 <input type=file id=impf accept=".xlsx" hidden onchange="A.importDoc(this)">
 <div class=hv-mini><div onclick="A.go('#/scan')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg> تعرّف بالكاميرا</div><div onclick="A.go('#/qr')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h3v3h-3zM20 14v6h-3"/></svg> مسح QR</div><div onclick="A.go('#/types')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg> إذن جديد</div></div>
 <div class=hv-st><div><b>${S.docs.length}</b><span>إذن</span></div><div><b>${month}</b><span>الشهر ده</span></div><div class=${open ? '' : 'hz'}><b>${open}</b><span>${open ? 'عهدة مفتوحة' : 'مفيش عهدة ✓'}</span></div></div>
+${Extras.homeCards('alert')}
 <div class=hv-h>آخر العمليات<a onclick="A.go('#/docs')">كل الأذون ›</a></div>
 <div class=hv-tl>${tl || '<div class=sm style="padding:8px 0">لسه مفيش عمليات.</div>'}</div>
 <div class=hv-more><span onclick="A.go('#/items')">المخزن</span><span onclick="A.go('#/report')">سجل الحركات</span><span onclick="A.go('#/overdue')">العهدة</span><span onclick="A.go('#/pscan')">مسح ورقة</span></div>
-${Extras.homeCards()}
+${Extras.homeCards('rest')}
 <div class=card style="${age == null || age > 48 ? 'border-color:#ff6b76' : ''}"><div class=sm>${e(bk)}</div>${age == null || age > 48 ? '<div class=sm style="color:#ff6b76">النسخة الاحتياطية متأخرة. دوس إعدادات واعمل نسخة.</div>' : ''}</div></div>`, 'home');
   }
   A.pickImport = () => $('#impf').click();
@@ -501,9 +502,10 @@ ${others.length ? `<div class=card><b>نسخ تانية بنفس الرقم</b>$
   A.print = () => guard(async () => {
     const sh = document.querySelector('#printRoot .sheet'); if (sh) A.fitSheet(sh, true);
     const id = (location.hash || '').split('/')[2], d = S.docs.find(x => x.id === id) || {};
-    toast('بجهز ملف PDF...', 4000);
+    toast('بجهز ملف PDF...', 60000); const tEl = Array.prototype.slice.call(document.querySelectorAll('.toast')).pop();
     try { await U.pdf(`${d.doc_type || 'doc'}_${d.doc_no || 'draft'}_${d.doc_year || ''}${d.revision > 1 ? '_r' + d.revision : ''}.pdf`, document.getElementById('printRoot').innerHTML); }
-    catch (x) { console.warn('pdf', x); window.print(); }
+    catch (x) { U.pdfFail(x); }
+    finally { if (tEl) tEl.remove(); }
   });
   A.xlsx = id => guard(async () => { const d = S.docs.find(x => x.id === id); const b = await Sheet.exportDocXlsx(d, linesOf(id), S.settings); U.download(b, `${d.doc_type}_${d.doc_no || 'draft'}_${d.doc_year}${d.revision > 1 ? '_r' + d.revision : ''}.xlsx`); });
   A.delDoc = id => {
@@ -602,14 +604,21 @@ ${!i.isNew ? Extras.timeline(i) : ''}
   };
 
   // ---------------- settings, backup, export ----------------
-  async function settings() {
-    // الأربعة مع بعض بدل واحد ورا التاني
-    const [bl0, dd0, di0, de0] = await Promise.all([
-      netCached('backups', 30000, () => DB.listBackups()),
-      netCached('delDocs', 30000, () => DB.listDeleted('documents')),
-      netCached('delItems', 30000, () => DB.listDeleted('items')),
-      netCached('delEq', 30000, () => DB.listDeleted('equipment'))
-    ]);
+  const setLoad = () => Promise.all([
+    netCached('backups', 30000, () => DB.listBackups()),
+    netCached('delDocs', 30000, () => DB.listDeleted('documents')),
+    netCached('delItems', 30000, () => DB.listDeleted('items')),
+    netCached('delEq', 30000, () => DB.listDeleted('equipment'))
+  ]);
+  async function settings(second) {
+    // الصفحة بتظهر فورًا؛ لو القوايم (النسخ والسلة) مش محملة بتتحمل في الخلفية وتتحدث لوحدها
+    const NK = ['backups', 'delDocs', 'delItems', 'delEq'];
+    let rr;
+    if (!second && !NK.every(k => NETC[k] && Date.now() - NETC[k].t < 30000)) {
+      setLoad().then(() => { if (/^#\/settings/.test(location.hash || '')) settings(true); });
+      rr = NK.map(k => NETC[k] ? NETC[k].v : null);
+    } else rr = await setLoad();
+    const [bl0, dd0, di0, de0] = rr;
     const bl = bl0 || [], dd = dd0 || [], di = di0 || [], de = de0 || [];
     const T = Sheet.tpl(S.settings.template);
     const lock = !S.tplOpen ? 'disabled' : '';
@@ -658,7 +667,7 @@ ${DB.mode === 'cloud' ? '<div class=card><button class="btn sm sec" onclick="A.c
     const cloud = DB.mode === 'cloud'; S.secOpen = S.secOpen || {}; by.cloud = A.cloudCard();
     const rows = SECS.filter(s => by[s[0]]).map(s => `<div class="acr${S.secOpen[s[0]] ? ' on' : ''}" id=acr_${s[0]} onclick="A.secT('${s[0]}')"><span class=aci>${AI[s[2]]}</span><span class=acl>${s[1]}</span><span class=acc>${AI.chev}</span></div><div class=acb id=acs_${s[0]} ${S.secOpen[s[0]] ? '' : 'hidden'}>${by[s[0]]}</div>`).join('');
     return `<div class=top><h1>حسابي</h1></div>
-<div class=acp><div class=acn>${e(ownerName())}</div><div class=acm>${cloud ? e(DB.user.email) : 'مدير المخزن · نسخة تجريبية على الموبايل'}</div><div class=acpill>المخزن الرئيسي</div></div>
+<div class=acp><div class=acn>${e(ownerName())}</div><div class=acm>${cloud ? e((DB.user || {}).email || "") : 'مدير المخزن · نسخة تجريبية على الموبايل'}</div><div class=acpill>المخزن الرئيسي</div></div>
 <div class=acg>${rows}</div>${by.other || ''}
 <div class=aclo><button onclick="A.logout()">${AI.out}<span>تسجيل خروج</span></button></div>`;
   };
@@ -801,6 +810,7 @@ ${dev ? '' : '<div class=lgl><span onclick="A.forgot()">كلم مدير المخ
       try { const raw = await Promise.race([DB.kvGet('sg_boot_cache'), new Promise(r => setTimeout(() => r(null), 800))]); snap = raw ? JSON.parse(raw) : null; } catch (x) { snap = null; }
       if (!(snap && snap.v === 1 && snap.user && snap.ws && Array.isArray(snap.items))) snap = null;
     }
+    if (!snap && DB.mode === 'cloud' && !/login=1/.test(location.search) && DEVICE()) snap = { v: 1, user: null, ws: null, isAdmin: false, items: [], ids: [], docs: [], lines: [], settings: {}, cold: true };
     if (snap) return fastBoot(snap, noAcc);
     bstep('اتصال بالسيرفر');
     let r = await DB.init().catch(x => { app.innerHTML = '<div class=card>مش قادر يتصل بالسيرفر: ' + e(x.message) + '<br>اتأكد من النت والإعدادات.</div>'; return null; });
@@ -851,7 +861,9 @@ ${dev ? '' : '<div class=lgl><span onclick="A.forgot()">كلم مدير المخ
     let done; DB._gate = new Promise(r => { done = r; });
     document.body.classList.remove('lg');
     const ui = startUi();
-    (async () => {
+    let SYNC_TRY = 0;
+    const sync = async () => {
+      if (SYNC_TRY) DB._gate = new Promise(r => { done = r; });
       let bad = '';
       try {
         let r = await DB.init().catch(() => null);
@@ -864,12 +876,15 @@ ${dev ? '' : '<div class=lgl><span onclick="A.forgot()">كلم مدير المخ
           sessionStorage.setItem('sg_ok', '1');
           const sig = dataSig();
           await reload(true);
+          setTimeout(() => { try { setLoad(); } catch (x) { } }, 1500);
           if (dataSig() !== sig && STASHABLE.test(location.hash || '#/home') && !/^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || '')) { STASH_KEY = ''; await route(); }
         } else if (r && r.noAccess) { done(); return noAcc(); }
         else if (bad === 'pw') { done(); LG_FIELDS = true; return loginScreen('الدخول التلقائي مش شغال دلوقتي. اكتب الاسم وكلمة السر.'); }
+        else if (!(r && r.ok)) { SYNC_TRY++; if (SYNC_TRY <= 6) { toast('مش قادر أتصل بالسيرفر دلوقتي. هحاول تاني لوحدي.', 4000); setTimeout(sync, 15000); } }
       } catch (x) { console.warn('background sync', x); }
       done(); DB._gate = null;
-    })();
+    };
+    sync();
     return ui;
   }
   async function startUi() {
