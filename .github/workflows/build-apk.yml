@@ -71,6 +71,7 @@ jobs:
           import com.getcapacitor.BridgeActivity;
 
           public class MainActivity extends BridgeActivity {
+              private static final String APP_URL = "https://mohamedkany1-gif.github.io/MAKHZAN-APP/";
               private int sbh = 0;
               private int nbh = 0;
 
@@ -78,6 +79,16 @@ jobs:
               public void onCreate(Bundle savedInstanceState) {
                   super.onCreate(savedInstanceState);
                   try {
+            final android.webkit.WebView wv = getBridge() == null ? null : getBridge().getWebView();
+            if (wv != null) {
+                wv.setOverScrollMode(View.OVER_SCROLL_NEVER);
+                wv.addJavascriptInterface(new Object() {
+                    @android.webkit.JavascriptInterface
+                    public void retry() {
+                        wv.post(new Runnable() { public void run() { wv.loadUrl(APP_URL); } });
+                    }
+                }, "MakhzanNative");
+            }
             getWindow().addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
             getWindow().setStatusBarColor(Color.TRANSPARENT);
             getWindow().setNavigationBarColor(Color.TRANSPARENT);
@@ -86,8 +97,10 @@ jobs:
                 @Override
                 public WindowInsets onApplyWindowInsets(View v, WindowInsets ins) {
                     try {
-                        sbh = ins.getSystemWindowInsetTop();
-                        nbh = ins.getSystemWindowInsetBottom();
+                        float dens = getResources().getDisplayMetrics().density;
+                        if (dens <= 0f) dens = 1f;
+                        sbh = Math.round(ins.getSystemWindowInsetTop() / dens);
+                        nbh = Math.round(ins.getSystemWindowInsetBottom() / dens);
                         pushInsets();
                     } catch (Throwable t) { }
                     return ins;
