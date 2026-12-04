@@ -3,6 +3,7 @@
   const S = { items: [], ids: [], docs: [], lines: [], settings: {}, F: null, filter: 'all', q: '', iq: '', itype: '', sq: '', tplOpen: false };
   const A = window.A = window.A || {};
   const $ = s => document.querySelector(s);
+  const PERF = { lineMap: new Map(), idMap: new Map(), photoUrls: new Map(), photoJobs: new Map(), timers: Object.create(null), resizeFrame: 0 };
 
   function toast(m, ms, actLbl, actFn) {
     const t = document.createElement('div'); t.className = 'toast';
@@ -18,7 +19,11 @@
   async function guard(fn) { try { return await fn(); } catch (x) { console.error(x); alert('حصلت مشكلة: ' + (x.message || x) + '\nلو مفيش نت جرّب تاني لما يرجع.'); } }
   async function reload() {
     const r = await Promise.all([DB.list('items'), DB.list('item_ids'), DB.list('documents'), DB.list('document_lines'), DB.getSettings()]);
-    S.items = r[0]; S.ids = r[1]; S.docs = r[2]; S.lines = r[3]; S.settings = r[4] || {};
+    S.items = r[0] || []; S.ids = r[1] || []; S.docs = r[2] || []; S.lines = r[3] || []; S.settings = r[4] || {};
+    PERF.lineMap.clear(); PERF.idMap.clear();
+    for (const l of S.lines) { let a = PERF.lineMap.get(l.document_id); if (!a) PERF.lineMap.set(l.document_id, a = []); a.push(l); }
+    for (const a of PERF.lineMap.values()) a.sort((x, y) => (x.line_no || 0) - (y.line_no || 0));
+    for (const x of S.ids) { let a = PERF.idMap.get(x.item_id); if (!a) PERF.idMap.set(x.item_id, a = []); a.push(x); }
     // cloud: the manager code lives hashed on the server (secrets table), never in settings
     if (DB.mode === 'cloud' && (S.settings.del_code_hash || S.settings.del_code_salt)) {
       S.settings.del_code_set = true;
@@ -26,8 +31,8 @@
       DB.saveSettings(S.settings).catch(() => { });
     }
   }
-  const linesOf = id => S.lines.filter(l => l.document_id === id).sort((a, b) => (a.line_no || 0) - (b.line_no || 0));
-  const idsOf = id => S.ids.filter(x => x.item_id === id);
+  const linesOf = id => PERF.lineMap.get(id) || [];
+  const idsOf = id => PERF.idMap.get(id) || [];
   const sortDocs = a => a.slice().sort((x, y) => String(y.doc_date || '').localeCompare(String(x.doc_date || '')) || (parseInt(y.doc_no) || 0) - (parseInt(x.doc_no) || 0));
 
   function nav(on) {
@@ -41,14 +46,23 @@
   const top = (h, p) => `<div class=top><h1>${e(h)}</h1>${p ? '<p>' + p + '</p>' : ''}</div>` ;
   const TESTMODE = () => !!(window.ERP_CONFIG && window.ERP_CONFIG.TEST_MODE);
   function setPage(html, on) { app.innerHTML = (TESTMODE() ? '<div class=tmode>وضع الاختبار · البيانات على الموبايل بس (مفيش سيرفر)</div>' : '') + html + (on ? nav(on) : ''); hydrate(); window.scrollTo(0, 0); }
-  async function hydrate() {
-    document.querySelectorAll('img[data-p]').forEach(async im => { const u = await DB.photoUrl(im.dataset.p); if (u) im.src = u; });
-    document.querySelectorAll('.scale[data-fit]').forEach(sc => { const sh = sc.firstElementChild; if (!sh) return; A.fitSheet(sh, false); sh.style.zoom = '0.8'; });
+  async function hydrate(onlyLayout) {
+    if (!onlyLayout) {
+      document.querySelectorAll('img[data-p]:not([data-loaded])').forEach(im => {
+        const path = im.dataset.p; if (!path) return;
+        im.dataset.loaded = '1';
+        const cached = PERF.photoUrls.get(path);
+        if (cached) { im.src = cached; return; }
+        if (!PERF.photoJobs.has(path)) PERF.photoJobs.set(path, Promise.resolve(DB.photoUrl(path)).then(u => { if (u) PERF.photoUrls.set(path, u); return u; }).catch(() => '').finally(() => PERF.photoJobs.delete(path)));
+        PERF.photoJobs.get(path).then(u => { if (u && im.isConnected) im.src = u; });
+      });
+    }
+    document.querySelectorAll('.scale[data-fit]').forEach(sc => { const sh = sc.firstElementChild; if (!sh || sh.dataset.fitted === '1') return; A.fitSheet(sh, false); sh.style.zoom = '0.8'; sh.dataset.fitted = '1'; });
   }
 
   // ---------------- routing ----------------
   async function route() {
-    try { await Draft.sync(); } catch (x) { }
+    try { if (!Draft._synced) { await Draft.sync(); Draft._synced = true; } } catch (x) { }
     const h = (location.hash || '#/home').replace(/^#\/?/, '').split('/');
     try {
       if (h[0] === 'home') return home();
@@ -126,7 +140,6 @@
       this.write(all); t.splice(i, 1); this.saveTrash(t);
     }
   };
-  setInterval(() => { try { Draft.save(); } catch (x) { } }, 2500);
   window.addEventListener('pagehide', () => { try { Draft.save(); } catch (x) { } });
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') { try { Draft.save(); } catch (x) { } } });
   A.restoreDraft = k => {
@@ -308,7 +321,7 @@ ${Extras.homeCards()}
     const keys = Object.keys(U.DOC_TYPES);
     return list.map(d => { const c = TCOL[Math.max(0, keys.indexOf(d.doc_type)) % TCOL.length], n = linesOf(d.id).length; return `<div class=pc style="--c:${c};--t:${c}1f" onclick="A.go('#/doc/${d.id}')"><div class=pi><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h8l5 5v13H6z"/><path d="M14 3v5h5"/><path d="M9 13h6M9 17h6"/></svg></div><div class=pb><div class=pt><b class=pn>${e(d.doc_no || '—')}</b><span class=tg>${e((U.DOC_TYPES[d.doc_type] || {}).ar || '')}</span></div><div class=pcu>${e(d.customer || '')}</div>${d.eq_description ? `<div class=pe>${e(d.eq_description)}</div>` : ''}<div class=pm><span>${e(U.fmtDate(d.doc_date))}</span><span>${n} بند</span>${d.photo_path ? '<span>صورة</span>' : ''}${d.revision > 1 ? `<span class=warn>مراجعة ${d.revision}</span>` : revs(d) > 1 ? '<span class=warn>له مراجعات</span>' : ''}</div></div></div>`; }).join('') || '<div class=card><div class=sm>مفيش أذون بالشكل ده.</div></div>';
   }
-  A.dq = v => { S.q = v; const revs = d => S.docs.filter(x => x.doc_type === d.doc_type && (x.wo_type || '') === (d.wo_type || '') && x.doc_no === d.doc_no && x.doc_year === d.doc_year).length; let list = sortDocs(S.docs); if (S.filter !== 'all') list = list.filter(d => d.doc_type === S.filter); if (v) list = list.map(d => [d, U.fuzzy(v, docText(d))]).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]).map(x => x[0]); $('#dl').innerHTML = docCards(list, revs); };
+  A.dq = v => { S.q = v; clearTimeout(PERF.timers.dq); PERF.timers.dq = setTimeout(() => { const box = $('#dl'); if (!box) return; const counts = new Map(); for (const x of S.docs) { const k = [x.doc_type, x.wo_type || '', x.doc_no, x.doc_year].join('|'); counts.set(k, (counts.get(k) || 0) + 1); } const revs = d => counts.get([d.doc_type, d.wo_type || '', d.doc_no, d.doc_year].join('|')) || 0; let list = sortDocs(S.docs); if (S.filter !== 'all') list = list.filter(d => d.doc_type === S.filter); if (v.trim()) list = list.map(d => [d, U.fuzzy(v, docText(d))]).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]).map(x => x[0]); box.innerHTML = docCards(list, revs); }, 110); };
   A.df = k => { S.filter = k; docs(); };
 
   function suggestNo(type, year, sub) { if (type === 'pr') return ''; const n = S.docs.filter(d => d.doc_type === type && d.doc_year == year && (type !== 'wo' || d.wo_type === sub)).map(d => parseInt(d.doc_no)).filter(x => !isNaN(x)); return n.length ? String(Math.max.apply(null, n) + 1) : ''; }
@@ -498,7 +511,7 @@ ${others.length ? `<div class=card><b>نسخ تانية بنفس الرقم</b>$
   }
   const itemText = i => [i.name, i.item_type, i.model, i.size, i.dims, i.part_no, i.description, i.used_for].concat(idsOf(i.id).map(x => x.value)).join(' ');
   function itemCards(list) { return list.map(i => `<div class=big style="padding:0;overflow:hidden;text-align:right" onclick="A.go('#/item/${i.id}')">${i.photo_path ? `<img class=ph data-p="${e(i.photo_path)}" style="height:100px;border-radius:0">` : '<div class=ph style="height:100px;display:flex;align-items:center;justify-content:center;color:#5d6a8a"><svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="5" width="14" height="14" rx="2" width="30"/><path d="M5 10h14M10 5v14"/></svg></div>'}<div style="padding:8px;font-size:12px;line-height:1.5"><b style="font-size:15px;border:0;color:inherit;padding:0">${e(i.name)}</b><br><span class=sm>${e([i.item_type, i.model, i.size].filter(Boolean).join(' · '))}</span>${Extras.stat(i)}</div></div>`).join('') || '<div class=card style="grid-column:1/3"><div class=sm>مفيش أصناف. ضيف أول صنف.</div></div>'; }
-  A.iq = v => { S.iq = v; let list = S.items.slice(); if (S.itype) list = list.filter(i => i.item_type === S.itype); if (v) list = list.map(i => [i, U.fuzzy(v, itemText(i))]).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]).map(x => x[0]); $('#il').innerHTML = itemCards(list); hydrate(); };
+  A.iq = v => { S.iq = v; clearTimeout(PERF.timers.iq); PERF.timers.iq = setTimeout(() => { let list = S.items.slice(); if (S.itype) list = list.filter(i => i.item_type === S.itype); if (v.trim()) list = list.map(i => [i, U.fuzzy(v, itemText(i))]).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]).map(x => x[0]); const box = $('#il'); if (box) { box.innerHTML = itemCards(list); hydrate(); } }, 110); };
   A.it = t => { S.itype = t; items(); };
 
   let IF = null;
@@ -556,14 +569,17 @@ ${!i.isNew ? Extras.timeline(i) : ''}
     setPage(top('بحث', 'اسم، مقاس، SN، PN، باركود، رقم إذن، عميل (بيسامح في الغلط)') + `<div style="padding:12px 14px 0">${Extras.qrBtn()}<input id=sq autofocus placeholder="اكتب أي حاجة..." value="${e(S.sq)}" oninput="A.sq(this.value)"></div><div id=sr></div>`, 'search'); A.sq(S.sq);
   }
   A.sq = v => {
-    S.sq = v; if (!v.trim()) { $('#sr').innerHTML = '<div class=card><div class=sm>اكتب جزء من الاسم أو الرقم. مثال: redusr 4 أو 2338257.</div></div>'; return; }
+    S.sq = v; clearTimeout(PERF.timers.sq); PERF.timers.sq = setTimeout(() => {
+    const out = $('#sr'); if (!out) return;
+    if (!v.trim()) { out.innerHTML = '<div class=card><div class=sm>اكتب جزء من الاسم أو الرقم. مثال: redusr 4 أو 2338257.</div></div>'; return; }
     const it = S.items.map(i => [i, U.fuzzy(v, itemText(i))]).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]).slice(0, 15);
     const dc = S.docs.map(d => [d, U.fuzzy(v, docText(d))]).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]).slice(0, 15);
     const ln = S.lines.map(l => [l, U.fuzzy(v, [l.description, l.sn, l.pn].join(' '))]).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]).slice(0, 15);
-    $('#sr').innerHTML = (it.length ? `<div class=card><b>أصناف (${it.length})</b>${it.map(x => `<div class=ln onclick="A.go('#/item/${x[0].id}')" style="cursor:pointer"><b>${e(x[0].name)}</b> <span class=sm>${e([x[0].model, x[0].size].filter(Boolean).join(' · '))}</span> ${idsOf(x[0].id).filter(y => y.kind !== 'SECTION').slice(0, 2).map(y => `<span class="mono sm">${e(y.kind)}:${e(y.value)}</span>`).join(' ')}</div>`).join('')}</div>` : '') +
+    out.innerHTML = (it.length ? `<div class=card><b>أصناف (${it.length})</b>${it.map(x => `<div class=ln onclick="A.go('#/item/${x[0].id}')" style="cursor:pointer"><b>${e(x[0].name)}</b> <span class=sm>${e([x[0].model, x[0].size].filter(Boolean).join(' · '))}</span> ${idsOf(x[0].id).filter(y => y.kind !== 'SECTION').slice(0, 2).map(y => `<span class="mono sm">${e(y.kind)}:${e(y.value)}</span>`).join(' ')}</div>`).join('')}</div>` : '') +
       (ln.length ? `<div class=card><b>بنود في الأذون (${ln.length})</b>${ln.map(x => { const d = S.docs.find(y => y.id === x[0].document_id); return d ? `<div class=ln onclick="A.go('#/doc/${d.id}')" style="cursor:pointer">${e(x[0].description)} ${x[0].sn ? `<span class="mono sm">SN:${e(x[0].sn)}</span>` : ''}<br><span class=sm>إذن ${e(d.doc_no || '')} · ${e((U.DOC_TYPES[d.doc_type] || {}).ar)} · ${e(U.fmtDate(d.doc_date))} · ${e(d.customer || '')}</span></div>` : ''; }).join('')}</div>` : '') +
       (dc.length ? `<div class=card><b>أذون (${dc.length})</b>${dc.map(x => `<div class=ln onclick="A.go('#/doc/${x[0].id}')" style="cursor:pointer"><b>${e(x[0].doc_no || '—')}</b> · ${e((U.DOC_TYPES[x[0].doc_type] || {}).ar)} · <span class=sm>${e(x[0].customer || '')}</span></div>`).join('')}</div>` : '') ||
       '<div class=card><div class=sm>مفيش نتيجة. جرّب كلمة أقصر.</div></div>';
+    }, 120);
   };
 
   // ---------------- settings, backup, export ----------------
@@ -819,7 +835,7 @@ ${dev ? '' : '<div class=lgl><span onclick="A.forgot()">كلم مدير المخ
     await reload();
     if (DB.mode === 'demo') { await dedupeDemo(); if (/seed=1/.test(location.search) && !S.docs.length && !S.items.length && !localStorage.getItem('sg_seeded')) { localStorage.setItem('sg_seeded', '1'); await A.seed(true); } }
     window.addEventListener('hashchange', route);
-    window.addEventListener('resize', () => hydrate());
+    window.addEventListener('resize', () => { if (PERF.resizeFrame) cancelAnimationFrame(PERF.resizeFrame); PERF.resizeFrame = requestAnimationFrame(() => { PERF.resizeFrame = 0; hydrate(true); }); }, { passive: true });
     // automatic backup if the last one is older than a day (server cron does it too when enabled)
     await route();
     try { window.__splashDone && window.__splashDone(); } catch (x) { }
