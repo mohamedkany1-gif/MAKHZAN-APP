@@ -588,7 +588,7 @@ ${window.Vision ? Vision.settingsCard() : ''}
 <div class=card><b>السلة</b><div class=sm style="margin:4px 0 6px">${dd.length + di.length + de.length + Draft.trashAll().length} عنصر محذوف — يمكن استعادته</div>
 <input id=trq placeholder="ابحث برقم الإذن أو النوع أو العميل" oninput="A.trq(this.value)" style="margin-bottom:8px">
 <div id=trlist style="max-height:52vh;overflow:auto;-webkit-overflow-scrolling:touch;border:1px solid #eef1f6;border-radius:12px;padding:2px 6px">${trashList(dd, di, de, S.trq || '', S.trN || 300)}</div></div>
-<div class=card style="text-align:center"><b>عن البرنامج</b><div class=sm style="margin:6px 0">MAKHZAN ERP · الإصدار 72</div><img src="sig.png" alt="توقيع" style="width:200px;max-width:72%;height:auto;display:block;margin:10px auto 2px"><div class=sm>توقيع المسؤول</div><div class=sm style="margin-top:8px;color:#8a94a6">برنامج المخزن · نسخة الموبايل · 2026</div></div>
+<div class=card style="text-align:center"><b>عن البرنامج</b><div class=sm style="margin:6px 0">MAKHZAN ERP · الإصدار 73</div><img src="sig.png" alt="توقيع" style="width:200px;max-width:72%;height:auto;display:block;margin:10px auto 2px"><div class=sm>توقيع المسؤول</div><div class=sm style="margin-top:8px;color:#8a94a6">برنامج المخزن · نسخة الموبايل · 2026</div></div>
 <div class=card><b>الحفظ التلقائي للمسودات</b><div class=sm style="margin:4px 0">أي إذن جديد بيتحفظ لوحده على الموبايل وانت بتكتب، من غير نت. لو البرنامج اتقفل أو النت قطع، تفتحه تاني وتلاقي زرار يرجّعك لنفس النقطة.</div><div class=ln>الحالة: <b>${Draft.on() ? 'شغال' : 'متوقف'}</b><button class="btn sm ${Draft.on() ? 'sec' : ''}" style="float:left;margin:0" onclick="A.draftToggle()">${Draft.on() ? 'إيقاف' : 'تشغيل'}</button></div>${Draft.list().length ? `<div class=sm style="margin-top:6px">مسودات محفوظة دلوقتي: ${Draft.list().length}</div>` : '<div class=sm style="margin-top:6px">مفيش مسودات محفوظة دلوقتي.</div>'}</div>
 <div class=card><b>كود حذف الأذون</b>
 ${DB.mode === 'cloud' && !DB.isAdmin ? '<div class=sm style="margin:4px 0">الكود ده بيتحدد من حساب المدير بس. أي حذف إذن بيطلبه من الكل.</div>' : `<div class=sm style="margin:4px 0 8px">${hasDelCode() ? 'الكود متسجل ✓ — بيتحفظ مشفّر (SHA-256) ومحدش يقدر يشوفه، حتى انت. تغييره بيطلب الكود الحالي.' : 'بيطلبه البرنامج قبل «حذف كل الأذون» بس. حذف إذن واحد أو صنف أو مسودة بيفضل تأكيد عادي. حدده من 4 أرقام على الأقل، وبيتحفظ مشفّر (SHA-256) — مش نص عادي.'}</div>
@@ -711,7 +711,7 @@ ${dev ? '' : '<div class=lgl><span onclick="A.forgot()">كلم مدير المخ
     try { await DB.login(oneTap ? dev.u : nmEl.value, oneTap ? dev.p : pwEl.value); }
     catch (x) {
       // لو الدخول التلقائي وقف (كلمة السر اتغيرت مثلاً) بنرجّع الخانات بدل ما يقفل عليه
-      if (oneTap) { LG_FIELDS = true; loginScreen('الدخول التلقائي مش شغال. اكتب الاسم وكلمة السر.'); return; }
+      if (oneTap) { LG_FIELDS = true; loginScreen('الدخول التلقائي مش شغال دلوقتي. اكتب الاسم وكلمة السر.'); return; }
       const n = (lk.n || 0) + 1, o = { n }; if (n >= 5) o.until = Date.now() + Math.min(900, 30 * Math.pow(2, n - 5)) * 1000; localStorage.setItem('sg_lk', JSON.stringify(o)); throw new Error('الاسم أو كلمة السر غلط');
     }
     localStorage.removeItem('sg_lk'); localStorage.removeItem('sg_out'); sessionStorage.setItem('sg_ok', '1'); const u = new URL(location.href); u.search = ''; location.replace(u.toString()); });
@@ -782,9 +782,25 @@ ${dev ? '' : '<div class=lgl><span onclick="A.forgot()">كلم مدير المخ
 
   async function boot() {
     app.innerHTML = '<div class=card>بحمّل...</div>';
-    const r = await DB.init().catch(x => { app.innerHTML = '<div class=card>مش قادر يتصل بالسيرفر: ' + e(x.message) + '<br>اتأكد من النت والإعدادات.</div>'; return null; });
-    if (!r) return; if (r.noAccess) { document.body.classList.add('lg'); app.innerHTML = '<div class=lgp><div class=lgt><b>MAKHZAN ERP</b><span>الحساب ده مش مضاف للمخزن. كلم مدير المخزن.</span></div><div class=lgf><div class=lgb onclick="A.logout()">خروج</div></div></div>'; return; } if (r.needLogin || /login=1/.test(location.search) || localStorage.getItem('sg_out')) return loginScreen();
-    // الـ PIN والبصمة اتشالوا خلاص: أي بيانات قديمة بتتشال والبرنامج بيفتح على طول لو الجلسة موجودة
+    const noAcc = () => { document.body.classList.add('lg'); app.innerHTML = '<div class=lgp><div class=lgt><b>MAKHZAN ERP</b><span>الحساب ده مش مضاف للمخزن. كلم مدير المخزن.</span></div><div class=lgf><div class=lgb onclick="A.logout()">خروج</div></div></div>'; };
+    let r = await DB.init().catch(x => { app.innerHTML = '<div class=card>مش قادر يتصل بالسيرفر: ' + e(x.message) + '<br>اتأكد من النت والإعدادات.</div>'; return null; });
+    if (!r) return;
+    // مفيش شاشة دخول: لو مفيش جلسة، البرنامج بيدخل لوحده ببيانات الجهاز من config.js
+    const explicit = /login=1/.test(location.search) || !!localStorage.getItem('sg_out');
+    let silentFail = false;
+    if (!explicit && (r.needLogin || r.noAccess)) {
+      const dev = DEVICE();
+      if (dev) {
+        try {
+          await DB.login(dev.u, dev.p);
+          r = await DB.init().catch(() => null) || { ok: false, needLogin: true };
+        } catch (x) { r = { ok: false, needLogin: true }; }
+        if (r.needLogin) { LG_FIELDS = true; silentFail = true; }
+      }
+    }
+    if (r.noAccess) return noAcc();
+    if (r.needLogin || explicit) { if (explicit) LG_FIELDS = true; return loginScreen(silentFail ? 'الدخول التلقائي مش شغال دلوقتي. اكتب الاسم وكلمة السر.' : ''); }
+    // الـ PIN والبصمة اتشالوا خلاص: أي بيانات قديمة بتتشال والبرنامج بيفتح على طول
     try { localStorage.removeItem('sg_pin'); localStorage.removeItem('sg_cred'); } catch (x) { }
     sessionStorage.setItem('sg_ok', '1');
     return start();
