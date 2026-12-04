@@ -51,11 +51,85 @@ jobs:
           import re
           p = 'android/app/src/main/res/values/styles.xml'
           s = open(p).read()
-          x = '        <item name="android:windowBackground">#F3F5F8</item>\n        <item name="android:statusBarColor">#0F1B2D</item>\n        <item name="android:navigationBarColor">#FFFFFF</item>\n        <item name="android:windowLightNavigationBar">true</item>\n        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>\n'
+          x = '        <item name="android:windowBackground">#FAF6EB</item>\n        <item name="android:statusBarColor">@android:color/transparent</item>\n        <item name="android:navigationBarColor">@android:color/transparent</item>\n        <item name="android:windowLightStatusBar">false</item>\n        <item name="android:windowLightNavigationBar">false</item>\n        <item name="android:windowDrawsSystemBarBackgrounds">true</item>\n        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>\n'
           s = re.sub(r'(<style name="AppTheme\.NoActionBar" parent="[^"]*">\n)', lambda m: m.group(1) + x, s, count=1)
           assert 'statusBarColor' in s
           open(p, 'w').write(s)
           PY
+          J=$(ls android/app/src/main/java/*/*/*/MainActivity.java | head -n1)
+          [ -f "$J" ] || { echo "::error::MainActivity not found"; exit 1; }
+          PKG=$(sed -n 's/^package \(.*\);/\1/p' "$J" | head -n1)
+          cat > "$J" <<'JAVA'
+          package PKGPLACEHOLDER;
+
+          import android.graphics.Color;
+          import android.os.Bundle;
+          import android.view.View;
+          import android.view.WindowInsets;
+          import android.view.WindowManager;
+          import com.getcapacitor.Bridge;
+          import com.getcapacitor.BridgeActivity;
+
+          public class MainActivity extends BridgeActivity {
+              private int sbh = 0;
+              private int nbh = 0;
+
+              @Override
+              public void onCreate(Bundle savedInstanceState) {
+                  super.onCreate(savedInstanceState);
+                  try {
+            getWindow().addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+            getWindow().setStatusBarColor(Color.TRANSPARENT);
+            getWindow().setNavigationBarColor(Color.TRANSPARENT);
+            final View dv = getWindow().getDecorView();
+            dv.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
+                @Override
+                public WindowInsets onApplyWindowInsets(View v, WindowInsets ins) {
+                    try {
+                        sbh = ins.getSystemWindowInsetTop();
+                        nbh = ins.getSystemWindowInsetBottom();
+                        pushInsets();
+                    } catch (Throwable t) { }
+                    return ins;
+                }
+            });
+            dv.setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                    | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                    | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                    | View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+                    | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+            dv.requestApplyInsets();
+            final int[] ticks = {250, 700, 1300, 2200, 3500};
+            for (int i = 0; i < ticks.length; i++) {
+                final long d = ticks[i];
+                dv.postDelayed(new Runnable() {
+                    public void run() { pushInsets(); }
+                }, d);
+            }
+            dv.postDelayed(new Runnable() {
+                public void run() {
+                    try {
+                        dv.setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                                | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                                | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+                    } catch (Throwable t) { }
+                }
+            }, 1600);
+                  } catch (Throwable t) { }
+              }
+
+              private void pushInsets() {
+                  try {
+            Bridge b = getBridge();
+            if (b == null || b.getWebView() == null) return;
+            b.getWebView().evaluateJavascript("(function(){var r=document.documentElement;if(!r)return;r.style.setProperty('--sbh','" + sbh + "px');r.style.setProperty('--nbh','" + nbh + "px');})();", null);
+                  } catch (Throwable t) { }
+              }
+          }
+          JAVA
+          [ -n "$PKG" ] || { echo "::error::package name not found"; exit 1; }
+          sed -i "s/^package PKGPLACEHOLDER;/package $PKG;/" "$J"
+          grep -q 'pushInsets' "$J" || { echo "::error::MainActivity patch failed"; exit 1; }
           M=android/app/src/main/AndroidManifest.xml
           grep -q 'android.permission.CAMERA' "$M" || sed -i 's#<uses-permission android:name="android.permission.INTERNET" />#&\n    <uses-permission android:name="android.permission.CAMERA" />\n    <uses-feature android:name="android.hardware.camera" android:required="false" />\n    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />#' "$M"
           grep -q 'android.permission.CAMERA' "$M" || { echo "::error::camera permission not added"; exit 1; }
