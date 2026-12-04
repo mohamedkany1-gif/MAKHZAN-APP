@@ -7,7 +7,7 @@
   const dmy = (d, sep, pad) => { const m = String(d || '').match(/^(\d{4})-(\d{2})-(\d{2})/); if (!m) return String(d || ''); const p = x => pad ? x : String(+x); return p(m[3]) + sep + p(m[2]) + sep + m[1]; };
   const fill = (n, cells) => Array(Math.max(0, n)).fill('<tr class=fm-fr>' + cells + '</tr>').join('');
   const hdr3 = (T, logo, withLogo) => `<table class="fm-t f"><tr class=fm-h><td class=l style="width:${withLogo ? 41 : 50}%"><b class=serif>SIGMA</b> ${e(T.company_en.replace(/^SIGMA\s*/i, ''))}<br>${e(T.dept_en)}</td><td class="fm-bs" style="width:${withLogo ? 19 : 21}%">${withLogo ? `<img src="${e(logo)}"><br>` : ''}<b>${e(T.branch)}</b></td><td class="ar r">${e(T.company_ar)}<br>${e(T.dept_ar)}</td></tr></table>`;
-  const sigRows = (labels, names, w, signH) => `<table class="fm-t fm-sg"><tr class=fm-l>${labels.map((x, i) => `<td style="width:${w[i]}%">${x}</td>`).join('')}</tr><tr>${names.map(x => `<td class=ar>${x}</td>`).join('')}</tr><tr class=fm-s>${names.map(() => '<td></td>').join('')}</tr></table>`;
+  const sigRows = (labels, names, w, signH, sub) => `<table class="fm-t fm-sg"><tr class=fm-l>${labels.map((x, i) => `<td style="width:${w[i]}%">${x}</td>`).join('')}</tr><tr>${names.map(x => `<td class=ar>${x}</td>`).join('')}</tr><tr class=fm-s>${names.map((_, i) => sub && sub[i] ? '<td class=ar>' + sub[i] + '</td>' : '<td></td>').join('')}</tr></table>`;
   const nameCell = (main, khaled) => e(main) + (khaled ? `<br><span class=fm-k>${e(KHALED)}</span>` : '');
 
   function woHTML(doc, lines, settings, T) {
@@ -22,7 +22,7 @@
 <thead><tr class=fm-hd><th rowspan=2>Item</th><th rowspan=2>Description<br>بيان الصنف</th><th rowspan=2>QTY</th><th rowspan=2>UNIT</th><th colspan=2>ORIGIN</th><th rowspan=2>NOTES</th></tr><tr class=fm-hd><th>CH</th><th>W</th></tr></thead>
 <tbody>${rows}${fill(N - lines.length, '<td></td><td></td><td></td><td></td><td></td><td></td><td></td>')}</tbody></table>
 <table class="fm-t"><tr><td class="ar fm-cert">${e(doc.cert_note == null || doc.cert_note === '' ? 'مطلوب الشهادات مع التسليم' : doc.cert_note)}</td></tr></table>
-${sigRows(['Responsible Sigma Base', 'Coordinated by', 'Requested By', 'CONFIRM'], [nameCell(doc.responsible || T.confirm_name || HOSSAM, doc.khaled_on), e(doc.coordinated_by || ''), e(doc.requested_by || ''), e(T.confirm_name || HOSSAM)], [31.5, 31, 17, 20.5])}</div>`;
+${sigRows(['Responsible Sigma Base', 'Coordinated by', 'Requested By', 'CONFIRM'], [e(doc.responsible || T.confirm_name || HOSSAM), e(doc.coordinated_by || ''), e(doc.requested_by || ''), e(T.confirm_name || HOSSAM)], [31.5, 31, 17, 20.5], 0, [doc.khaled_on ? `<span class=fm-k>${e(KHALED)}</span>` : ''])}</div>`;
   }
 
   function prHTML(doc, lines, settings, T, logo) {
@@ -36,7 +36,7 @@ ${sigRows(['Responsible Sigma Base', 'Coordinated by', 'Requested By', 'CONFIRM'
 <table class="fm-t fm-it"><colgroup><col style="width:5.3%"><col style="width:73.6%"><col style="width:8.4%"><col style="width:6.4%"><col style="width:6.4%"></colgroup>
 <thead><tr class=fm-hd><th rowspan=2 class=fm-it1>Item<br>البند</th><th rowspan=2>DESCRIPTION<br>بيــــــان الصنـــــف</th><th rowspan=2 class=fm-dg><span class=fm-dg1>الوحدة</span><span class=fm-dg2>عدد</span></th><th colspan=2>الكمية</th></tr><tr class=fm-hd><th>متر</th><th></th></tr></thead>
 <tbody>${rows}${fill(N - lines.length, '<td></td><td></td><td></td><td></td><td></td>')}</tbody></table>
-${sigRows(['R.S.B', 'CONFIRM', Sheet.mlabel(doc)], [nameCell(doc.rsb_name || T.confirm_name || HOSSAM, doc.khaled_on), e(T.confirm_name || HOSSAM), e(doc.pr_maint || '')], [26, 37, 37])}
+${sigRows(['R.S.B', 'CONFIRM', Sheet.mlabel(doc)], [e(doc.rsb_name || T.confirm_name || HOSSAM), e(T.confirm_name || HOSSAM), e(doc.pr_maint || '')], [26, 37, 37], 0, [doc.khaled_on ? `<span class=fm-k>${e(KHALED)}</span>` : ''])}
 <table class="fm-t fm-st"><tr class=fm-l><td style="width:20%">CONFIRM<br>لامانع</td><td style="width:17%">HOLD</td><td style="width:40%">POSTPONED</td><td style="width:23%">CANCEL</td></tr><tr class=fm-s2><td></td><td></td><td></td><td></td></tr></table></div>`;
   }
 

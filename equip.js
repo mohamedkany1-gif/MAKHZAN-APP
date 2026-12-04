@@ -104,7 +104,11 @@
 
   let SEC = '', MQ = '';
 
-  const page = (t, p, body) => H().setPage(H().top(t, p) + body, 'items');
+  const page = (t, p, body) => {
+    // a late render must never overwrite the tab the user already moved to
+    if (Q._cur && Q._cur !== location.hash) { try { window.__bumpData && window.__bumpData(); } catch (x) { } return; }
+    H().setPage(H().top(t, p) + body, 'items');
+  };
 
   const img = (r, th) => r.img_inline
     ? `<img class=eqi src="${e(th && r.img_thumb ? r.img_thumb : r.img_inline)}" data-full="1">`
@@ -224,7 +228,7 @@
             : r;
         });
 
-      if (!Q.offline) localStorage.setItem('sg_eq_seeded', '1');
+      try { if (!Q.offline) localStorage.setItem('sg_eq_seeded', '1'); } catch (x) { }
     })().catch(x => {
       Q._loadPromise = null;
       throw x;
@@ -285,7 +289,26 @@
     }
   };
 
+  // never leave a blank page: show a loading card with the tab bar at once, and a readable error with retry if loading fails or hangs
   Q.main = async function () {
+    const h0 = location.hash, mine = {};
+    Q._cur = h0; Q._tok = mine;
+    let tm;
+    try {
+      const ap = document.getElementById('app');
+      if (ap && !window.EQUIP_SEED) H().setPage('<div class=card>بحمّل المخزن...</div>', 'items');
+      await Promise.race([Q._main(), new Promise((_, rj) => { tm = setTimeout(() => rj(new Error('تحميل المخزن اتأخر')), 30000); })]);
+    } catch (x) {
+      console.error('equip main', x);
+      Q._loadPromise = null;
+      if (location.hash === h0) H().setPage('<div class=card>مش قادر يفتح المخزن: ' + String((x && x.message) || x).replace(/[<>&]/g, '') + '<br><br><span class=chip onclick="location.reload()">إعادة المحاولة</span></div>', 'items');
+    } finally {
+      clearTimeout(tm);
+      if (Q._tok === mine) Q._cur = null;
+    }
+  };
+
+  Q._main = async function () {
     if (window.EQUIP_SEED2 && SEC) {
       Q.loadImg(IMG_SECS.indexOf(SEC));
     }
@@ -329,15 +352,36 @@
 
     const chips = `<div class=fscroll style="padding:10px 0 0"><span class="fc ${!SEC ? 'on' : ''}" onclick="A.eqS('')">الكل<em>${cnt('')}</em></span>${SECS.map(x => `<span class="fc ${SEC === x[0] ? 'on' : ''}" onclick="A.eqS('${x[0]}')">${e(x[0])}<em>${cnt(x[0])}</em></span>`).join('')}</div>`;
 
+    const PG = 20, card1 = x => x.k === 'e' ? eqCard(x.r) : itCard(x.i);
+    Q._more = shown.length > PG ? { list: shown, n: PG, card: card1 } : null;
     const body = shown.length
-      ? shown.map(x => x.k === 'e' ? eqCard(x.r) : itCard(x.i)).join('')
+      ? shown.slice(0, PG).map(card1).join('')
       : `<div class=card style="grid-column:1/-1"><div class=sm style="margin-bottom:8px">${MQ ? 'مفيش نتيجة. جرّب كلمة أقصر.' : (secName ? e(secName) + ' فاضي لسه.' : 'لسه مفيش معدات.')} ضيف أول معدة هنا.</div></div>`;
 
     page(
       'المخزن',
       `${eq.length + its.length} معدة في المخزن`,
-      `<div style="padding:10px 14px 0"><div class=sm style="line-height:1.7;margin-bottom:8px">كل اللي في المخزن في مكان واحد، مقسوم أقسام: الصورة والشرح، والرصيد والـ SN/PN والرف. أي معدة هنا بتتعامل كأنها في المخزن، وبتقارن بيها الصورة لما تصوّر.</div>${Extras.qrBtn()}<input placeholder="ابحث: اسم، SN، PN، مقاس..." value="${e(MQ)}" oninput="A.eqM(this.value)">${chips}</div><div class=eqg id=eql style="margin-top:8px">${body}</div><button class=btn onclick="A.eqNew()">+ إضافة معدة${secName ? ' (' + e(SEC) + ')' : ''}</button><button class="btn sec" onclick="A.itNew()">+ صنف مخزون (بـ SN/PN)</button>`
+      `<div style="padding:10px 14px 0"><div class=sm style="line-height:1.7;margin-bottom:8px">كل اللي في المخزن في مكان واحد، مقسوم أقسام: الصورة والشرح، والرصيد والـ SN/PN والرف. أي معدة هنا بتتعامل كأنها في المخزن، وبتقارن بيها الصورة لما تصوّر.</div>${Extras.qrBtn()}<input placeholder="ابحث: اسم، SN، PN، مقاس..." value="${e(MQ)}" oninput="A.eqM(this.value)">${chips}</div><div class=eqg id=eql style="margin-top:8px">${body}</div>${Q._more ? '<div id=eqsent style="height:1px"></div>' : ''}<button class=btn onclick="A.eqNew()">+ إضافة معدة${secName ? ' (' + e(SEC) + ')' : ''}</button><button class="btn sec" onclick="A.itNew()">+ صنف مخزون (بـ SN/PN)</button>`
     );
+    Q.progressive();
+  };
+
+  // progressive render: the first 20 cards at once, the rest as the user scrolls
+  Q.progressive = () => {
+    if (Q._io) { try { Q._io.disconnect(); } catch (x) { } Q._io = null; }
+    const st = Q._more, sent = document.getElementById('eqsent'), g = document.getElementById('eql');
+    if (!st || !sent || !g) return;
+    const fill = () => {
+      if (Q._more !== st || !g.isConnected) return;
+      const end = Math.min(st.n + 20, st.list.length);
+      g.insertAdjacentHTML('beforeend', st.list.slice(st.n, end).map(st.card).join(''));
+      st.n = end;
+      try { window.dispatchEvent(new Event('resize')); } catch (x) { }
+      if (st.n >= st.list.length) { sent.remove(); if (Q._io) { Q._io.disconnect(); Q._io = null; } }
+    };
+    if (!('IntersectionObserver' in window)) { while (st.n < st.list.length) fill(); return; }
+    Q._io = new IntersectionObserver(en => { if (en.some(x => x.isIntersecting)) fill(); }, { rootMargin: '600px 0px' });
+    Q._io.observe(sent);
   };
 
   A.eqS = v => {
