@@ -1,167 +1,801 @@
-// Equipment library: picture + name + function + short explanation. Separate from the stock catalog and permits.
+
+// Equipment library: picture + name + function + short explanation.
 (function () {
   const H = () => window.APP, S = () => H().S, e = s => U.e(s), A = (window.A = window.A || {});
-  const Q = window.Equip = {}; let EF = null, q = '', GI = 0;
+  const Q = window.Equip = {};
+  let EF = null, q = '', GI = 0;
   const TB = 'equipment';
 
-  // ---- sections (one place for everything in the warehouse) ----
   const SECS = [['كهرباء', 'قسم الكهرباء'], ['فلانشات ووصلات', 'قسم الفلانشات والوصلات'], ['قياس', 'قسم القياس'], ['صمامات', 'قسم الصمامات'], ['مضخات', 'قسم المضخات'], ['معدات بئر', 'قسم معدات البئر'], ['حفر وطين وإنتاج', 'قسم الحفر والطين والإنتاج'], ['أخرى', 'أخرى']];
   Q.SECS = SECS;
-  const KEYSEC = { pump_jack: 'حفر وطين وإنتاج', double_diaphragm_pump: 'مضخات', centrifugal_pump: 'مضخات', shale_shaker: 'حفر وطين وإنتاج', well_test_separator: 'حفر وطين وإنتاج', xmas_tree: 'معدات بئر', wellhead: 'معدات بئر', annular_bop: 'معدات بئر', ram_bop: 'معدات بئر' };
-  const RX = [['كهرباء', /كهرب|مولد|generator|ترانس|transformer|لوحة|ريلاي|relay|overload|اوفر لود|أوفر لود|contactor|كونتاكتور|breaker|قاطع|فيوز|fuse|كابل|cable|موتور|motor|phase|فاز|مفتاح تحكم|plc|inverter|انفرتر/i], ['فلانشات ووصلات', /فلانش|flange|وصل|union|يونيون|tee|تيه|كوع|elbow|nipple|نيبل|reducer|ريديوسر|plug|بلج|cap|غطا|coupling|كوبلن|وصلة|ماسورة|ماسوره|pipe|gasket|جوان/i], ['قياس', /قياس|مؤشر|ضغط|gauge|transmitter|flow|تدفق|عداد|meter|ميزان|حرار|thermo|level|منسوب|indicator/i], ['صمامات', /صمام|valve|بوابه|بوابة|كروي/i], ['مضخات', /مضخ|طلمب|pump/i], ['معدات بئر', /bop|wellhead|tree|شجرة|بئر|casing|tubing/i], ['حفر وطين وإنتاج', /طين|حفر|شيكر|shaker|separator|فاصل|drill|mud/i]];
-  const secKnown = v => SECS.find(x => x[0] === String(v || '').trim());
-  Q.secOfEq = r => { if (r.seed_key && KEYSEC[r.seed_key]) return KEYSEC[r.seed_key]; if (secKnown(r.category)) return r.category.trim(); const t = [r.name_ar, r.name_en, r.category].join(' '); if (r.category === 'صمامات') return 'صمامات'; if (r.category === 'معدات بئر') return 'معدات بئر'; const m = RX.find(x => x[1].test(t)); return m ? m[0] : 'أخرى'; };
-  Q.secOfItem = i => { const x = S().ids.find(y => y.item_id === i.id && y.kind === 'SECTION'); if (x && secKnown(x.value)) return x.value; const m = RX.find(y => y[1].test([i.item_type, i.name].join(' '))); return m ? m[0] : 'أخرى'; };
-  const nm = v => U.norm(v);
-  // stock items that belong to a library entry (same name, or the item's type is that name)
-  const SSR = /ستانلس|stainless/i;
-  Q.isSS = r => SSR.test([r.name_ar, r.name_en].join(' '));
-  Q.stockOf = r => { const a = nm(r.name_ar); if (a.length < 3) return []; const ss = Q.isSS(r); return S().items.filter(i => { const n = nm(i.name), t = nm(i.item_type); if (!ss && (SSR.test(n) || SSR.test(t))) return false; return n === a || n.includes(a) || t === a; }); };
-  const typeLn = r => Q.isSS(r) ? '<div class=eqty>نوع: ستانلس</div>' : '';
-  const stBadge = i => { const k = Extras.stock(i); if (!k.n) return '<span class="stb none">مفيش حركة</span>'; return k.last && k.last.k === 'out' ? '<span class="stb out">خرج</span>' : '<span class="stb in">في المخزن</span>'; };
-  const stLine = i => { const k = Extras.stock(i); return k.n ? `الرصيد ${k.net}${k.shelf ? ' · رف ' + e(k.shelf) : ''}` : (k.shelf ? 'رف ' + e(k.shelf) : 'صنف مخزون'); };
-  const itCard = i => `<div class=eqc onclick="A.go('#/item/${i.id}')">${i.photo_path ? `<img class="eqi ph" data-p="${e(i.photo_path)}">` : '<div class="eqi eqn">لا توجد صورة</div>'}<b>${e(i.name)}</b><small style="direction:rtl">${e([i.item_type, i.model, i.size].filter(Boolean).join(' · '))}</small><p>${stLine(i)}</p><div style="margin-top:6px"><span class="stb none">مخزون</span></div></div>`;
-  // every catalog entry is stock held in the warehouse. A real quantity is shown only when receipts/issues exist; otherwise it says the quantity is not recorded (never an invented number).
-  const qtyOf = r => { const st = Q.stockOf(r), k = Extras.eqStock(st, [r.name_ar]); return { st, moved: k.moved, net: k.net, sns: k.sns }; };
-  const eqCard = r => { const q = qtyOf(r); const b = q.moved ? (q.net > 0 ? `<span class="stb in">رصيد في المخزن</span> <span class=sm>${q.net}</span>` : `<span class="stb out">خرج</span> <span class=sm>الرصيد ${q.net}</span>`) : '<span class="stb in">رصيد في المخزن</span>'; return `<div class=eqc onclick="A.go('#/equip/${r.id}')">${r.gallery && r.gallery.length > 1 ? `<span class=eqgc>${r.gallery.length} صور</span>` : ''}${img(r, 1)}<b>${e(r.name_ar)}${r.name_en ? ` - <bdi dir=ltr style="color:#6b7790;font-weight:600;font-size:13px;display:inline-block;max-width:100%">${e(r.name_en)}</bdi>` : ''}</b>${typeLn(r)}<p>${e(r.function_text || '')}</p><div style="margin-top:6px">${b}</div><button class="btn sm" style="margin:8px 0 0;width:100%" onclick="event.stopPropagation();A.eqMoveId('${r.id}')">${q.moved ? '+ استلام كمية' : '+ سجّل الكمية'}</button></div>`; };
-  let SEC = '', MQ = '';
-  const page = (t, p, body) => H().setPage(H().top(t, p) + body, 'items');
-  const img = (r, th) => r.img_inline ? `<img class=eqi src="${e(th && r.img_thumb ? r.img_thumb : r.img_inline)}" data-full="1">` : r.image_path ? `<img class="eqi ph" data-p="${e(r.image_path)}">` : '<div class="eqi eqn">لا توجد صورة</div>';
-  const seedRow = (s, i) => ({ seed_key: s.key, name_ar: s.name_ar, name_en: s.name_en, function_text: s.function_text, explanation: s.explanation, parts: s.parts, is_photo: !!(s.photo || s.isnew), credit: s.credit || '', license: s.license || '', category: s.category || '', source_url: s.source_url || '', is_builtin: true, sort: i });
-  const SEEDS = () => (window.EQUIP_SEED || []).concat((window.EQUIP_SEED2 || []).map(s => Object.assign({ isnew: true }, s)));
-  const memRows = () => SEEDS().map((s, i) => Object.assign({ id: 'seed-' + s.key }, seedRow(s, i)));
-  Q.load = async () => {
-    Q.offline = false;
-    try { await window.Lib.load('equip_data'); } catch (x) { }
-    let ok = true;
-    try { S().equip = await DB.list(TB); } catch (x) { ok = false; S().equip = []; }
-    if (!window.EQUIP_SEED) return;
-    if (!ok) { Q.offline = true; S().equip = memRows(); }   // equipment table not created yet: read-only built-in list
-    else {
-      let gone = new Set();
-      try { gone = new Set((await DB.listDeleted(TB)).map(r => r.seed_key).filter(Boolean)); } catch (x) { }
-      const have = new Map(S().equip.filter(r => r.seed_key).map(r => [r.seed_key, r])), add = [];
-      SEEDS().forEach((s, i) => {
-        const r = have.get(s.key);
-        if (!r) { if (!gone.has(s.key) && (!localStorage.getItem('sg_eq_seeded') || s.photo || s.isnew)) add.push(Object.assign({ id: DB.uid() }, seedRow(s, i))); }
-        else if (r.is_builtin && (s.photo || s.isnew) && (!r.is_photo || r.credit !== (s.credit || '') || r.name_ar !== s.name_ar || r.name_en !== s.name_en)) add.push(Object.assign({}, r, seedRow(s, i)));
-      });
-      if (add.length) { try { await DB.saveMany(TB, add); S().equip = await DB.list(TB); } catch (x) { Q.offline = true; S().equip = memRows(); } }
-    }
-    // built-in pictures live in the app files, not in saved data (keeps storage and backups small)
-    const bySeed = new Map(SEEDS().map(s => [s.key, s]));
-    S().equip = S().equip.filter(r => !(r.is_builtin && r.seed_key && !bySeed.has(r.seed_key))).map(r => { const s = r.seed_key && bySeed.get(r.seed_key); return (s && r.is_builtin) ? Object.assign({}, r, { img_inline: s.photo || s.img || (window.EQIMG || {})[s.key] || '', img_thumb: s.thumb || '', gallery: s.gallery || null }) : r; });
-    if (!Q.offline) localStorage.setItem('sg_eq_seeded', '1');
+
+  const KEYSEC = {
+    pump_jack: 'حفر وطين وإنتاج',
+    double_diaphragm_pump: 'مضخات',
+    centrifugal_pump: 'مضخات',
+    shale_shaker: 'حفر وطين وإنتاج',
+    well_test_separator: 'حفر وطين وإنتاج',
+    xmas_tree: 'معدات بئر',
+    wellhead: 'معدات بئر',
+    annular_bop: 'معدات بئر',
+    ram_bop: 'معدات بئر'
   };
 
-  // catalog pictures live in section files (cat_img_N.js), loaded in the background so the first screen opens fast
-  const IMG_SECS = ['صمامات', 'قياس', 'مضخات', 'حفر وطين وإنتاج', 'كهرباء', 'فلانشات ووصلات', 'معدات بئر', 'أخرى', 'داخلي'], IMG_P = {};
-  Q.loadImg = n => IMG_P[n] || (IMG_P[n] = new Promise(res => { const s = document.createElement('script'); s.src = 'cat_img_' + n + '.js'; s.onload = () => res(true); s.onerror = () => { delete IMG_P[n]; res(false); }; document.head.appendChild(s); }));
-  Q.loadAllImgs = async () => { if (!window.EQUIP_SEED2) return; for (let n = 0; n < IMG_SECS.length; n++) await Q.loadImg(n); };
-  let BG = false;
-  const bgImgs = async () => {
-    if (BG || !window.EQUIP_SEED2) return; BG = true;
-    const order = IMG_SECS.map((_, n) => n).sort((a, b) => (IMG_SECS[a] === SEC ? -1 : 0) - (IMG_SECS[b] === SEC ? -1 : 0));
-    for (const n of order) { const ok = await Q.loadImg(n); if (ok && /#\/items/.test(location.hash) && (!SEC || SEC === IMG_SECS[n]) && !q && !MQ) Q.main(); }
+  const RX = [
+    ['كهرباء', /كهرب|مولد|generator|ترانس|transformer|لوحة|ريلاي|relay|overload|اوفر لود|أوفر لود|contactor|كونتاكتور|breaker|قاطع|فيوز|fuse|كابل|cable|موتور|motor|phase|فاز|مفتاح تحكم|plc|inverter|انفرتر/i],
+    ['فلانشات ووصلات', /فلانش|flange|وصل|union|يونيون|tee|تيه|كوع|elbow|nipple|نيبل|reducer|ريديوسر|plug|بلج|cap|غطا|coupling|كوبلن|وصلة|ماسورة|ماسوره|pipe|gasket|جوان/i],
+    ['قياس', /قياس|مؤشر|ضغط|gauge|transmitter|flow|تدفق|عداد|meter|ميزان|حرار|thermo|level|منسوب|indicator/i],
+    ['صمامات', /صمام|valve|بوابه|بوابة|كروي/i],
+    ['مضخات', /مضخ|طلمب|pump/i],
+    ['معدات بئر', /bop|wellhead|tree|شجرة|بئر|casing|tubing/i],
+    ['حفر وطين وإنتاج', /طين|حفر|شيكر|shaker|separator|فاصل|drill|mud/i]
+  ];
+
+  const secKnown = v => SECS.find(x => x[0] === String(v || '').trim());
+
+  Q.secOfEq = r => {
+    if (r.seed_key && KEYSEC[r.seed_key]) return KEYSEC[r.seed_key];
+    if (secKnown(r.category)) return r.category.trim();
+    const t = [r.name_ar, r.name_en, r.category].join(' ');
+    if (r.category === 'صمامات') return 'صمامات';
+    if (r.category === 'معدات بئر') return 'معدات بئر';
+    const m = RX.find(x => x[1].test(t));
+    return m ? m[0] : 'أخرى';
   };
-  // ---- the one "المعدات" page ----
+
+  Q.secOfItem = i => {
+    const x = S().ids.find(y => y.item_id === i.id && y.kind === 'SECTION');
+    if (x && secKnown(x.value)) return x.value;
+    const m = RX.find(y => y[1].test([i.item_type, i.name].join(' ')));
+    return m ? m[0] : 'أخرى';
+  };
+
+  const nm = v => U.norm(v);
+  const SSR = /ستانلس|stainless/i;
+
+  Q.isSS = r => SSR.test([r.name_ar, r.name_en].join(' '));
+
+  Q.stockOf = r => {
+    const a = nm(r.name_ar);
+    if (a.length < 3) return [];
+    const ss = Q.isSS(r);
+    return S().items.filter(i => {
+      const n = nm(i.name), t = nm(i.item_type);
+      if (!ss && (SSR.test(n) || SSR.test(t))) return false;
+      return n === a || n.includes(a) || t === a;
+    });
+  };
+
+  const typeLn = r => Q.isSS(r) ? '<div class=eqty>نوع: ستانلس</div>' : '';
+
+  const stBadge = i => {
+    const k = Extras.stock(i);
+    if (!k.n) return '<span class="stb none">مفيش حركة</span>';
+    return k.last && k.last.k === 'out'
+      ? '<span class="stb out">خرج</span>'
+      : '<span class="stb in">في المخزن</span>';
+  };
+
+  const stLine = i => {
+    const k = Extras.stock(i);
+    return k.n
+      ? `الرصيد ${k.net}${k.shelf ? ' · رف ' + e(k.shelf) : ''}`
+      : (k.shelf ? 'رف ' + e(k.shelf) : 'صنف مخزون');
+  };
+
+  const itCard = i => `<div class=eqc onclick="A.go('#/item/${i.id}')">${i.photo_path ? `<img class="eqi ph" data-p="${e(i.photo_path)}">` : '<div class="eqi eqn">لا توجد صورة</div>'}<b>${e(i.name)}</b><small style="direction:rtl">${e([i.item_type, i.model, i.size].filter(Boolean).join(' · '))}</small><p>${stLine(i)}</p><div style="margin-top:6px"><span class="stb none">مخزون</span></div></div>`;
+
+  const qtyOf = r => {
+    const st = Q.stockOf(r);
+    const k = Extras.eqStock(st, [r.name_ar]);
+    return { st, moved: k.moved, net: k.net, sns: k.sns };
+  };
+
+  const eqCard = r => {
+    const q = qtyOf(r);
+    const b = q.moved
+      ? (q.net > 0
+        ? `<span class="stb in">رصيد في المخزن</span> <span class=sm>${q.net}</span>`
+        : `<span class="stb out">خرج</span> <span class=sm>الرصيد ${q.net}</span>`)
+      : '<span class="stb in">رصيد في المخزن</span>';
+
+    return `<div class=eqc onclick="A.go('#/equip/${r.id}')">${r.gallery && r.gallery.length > 1 ? `<span class=eqgc>${r.gallery.length} صور</span>` : ''}${img(r, 1)}<b>${e(r.name_ar)}${r.name_en ? ` - <bdi dir=ltr style="color:#6b7790;font-weight:600;font-size:13px;display:inline-block;max-width:100%">${e(r.name_en)}</bdi>` : ''}</b>${typeLn(r)}<p>${e(r.function_text || '')}</p><div style="margin-top:6px">${b}</div><button class="btn sm" style="margin:8px 0 0;width:100%" onclick="event.stopPropagation();A.eqMoveId('${r.id}')">${q.moved ? '+ استلام كمية' : '+ سجّل الكمية'}</button></div>`;
+  };
+
+  let SEC = '', MQ = '';
+
+  const page = (t, p, body) => H().setPage(H().top(t, p) + body, 'items');
+
+  const img = (r, th) => r.img_inline
+    ? `<img class=eqi src="${e(th && r.img_thumb ? r.img_thumb : r.img_inline)}" data-full="1">`
+    : r.image_path
+      ? `<img class="eqi ph" data-p="${e(r.image_path)}">`
+      : '<div class="eqi eqn">لا توجد صورة</div>';
+
+  const seedRow = (s, i) => ({
+    seed_key: s.key,
+    name_ar: s.name_ar,
+    name_en: s.name_en,
+    function_text: s.function_text,
+    explanation: s.explanation,
+    parts: s.parts,
+    is_photo: !!(s.photo || s.isnew),
+    credit: s.credit || '',
+    license: s.license || '',
+    category: s.category || '',
+    source_url: s.source_url || '',
+    is_builtin: true,
+    sort: i
+  });
+
+  const SEEDS = () => (window.EQUIP_SEED || []).concat(
+    (window.EQUIP_SEED2 || []).map(s => Object.assign({ isnew: true }, s))
+  );
+
+  const memRows = () => SEEDS().map((s, i) =>
+    Object.assign({ id: 'seed-' + s.key }, seedRow(s, i))
+  );
+
+  // Cache the equipment loading request.
+  Q.load = () => {
+    if (Q._loadPromise) return Q._loadPromise;
+
+    Q._loadPromise = (async () => {
+      Q.offline = false;
+
+      try {
+        await window.Lib.load('equip_data');
+      } catch (x) {}
+
+      let ok = true;
+
+      try {
+        S().equip = await DB.list(TB);
+      } catch (x) {
+        ok = false;
+        S().equip = [];
+      }
+
+      if (!window.EQUIP_SEED) return;
+
+      if (!ok) {
+        Q.offline = true;
+        S().equip = memRows();
+      } else {
+        let gone = new Set();
+
+        try {
+          gone = new Set(
+            (await DB.listDeleted(TB))
+              .map(r => r.seed_key)
+              .filter(Boolean)
+          );
+        } catch (x) {}
+
+        const have = new Map(
+          S().equip.filter(r => r.seed_key).map(r => [r.seed_key, r])
+        );
+
+        const add = [];
+
+        SEEDS().forEach((s, i) => {
+          const r = have.get(s.key);
+
+          if (!r) {
+            if (!gone.has(s.key) &&
+              (!localStorage.getItem('sg_eq_seeded') || s.photo || s.isnew)) {
+              add.push(Object.assign({ id: DB.uid() }, seedRow(s, i)));
+            }
+          } else if (
+            r.is_builtin &&
+            (s.photo || s.isnew) &&
+            (!r.is_photo ||
+              r.credit !== (s.credit || '') ||
+              r.name_ar !== s.name_ar ||
+              r.name_en !== s.name_en)
+          ) {
+            add.push(Object.assign({}, r, seedRow(s, i)));
+          }
+        });
+
+        if (add.length) {
+          try {
+            await DB.saveMany(TB, add);
+            S().equip = await DB.list(TB);
+          } catch (x) {
+            Q.offline = true;
+            S().equip = memRows();
+          }
+        }
+      }
+
+      const bySeed = new Map(SEEDS().map(s => [s.key, s]));
+
+      S().equip = S().equip
+        .filter(r => !(r.is_builtin && r.seed_key && !bySeed.has(r.seed_key)))
+        .map(r => {
+          const s = r.seed_key && bySeed.get(r.seed_key);
+          return (s && r.is_builtin)
+            ? Object.assign({}, r, {
+                img_inline: s.photo || s.img || (window.EQIMG || {})[s.key] || '',
+                img_thumb: s.thumb || '',
+                gallery: s.gallery || null
+              })
+            : r;
+        });
+
+      if (!Q.offline) localStorage.setItem('sg_eq_seeded', '1');
+    })().catch(x => {
+      Q._loadPromise = null;
+      throw x;
+    });
+
+    return Q._loadPromise;
+  };
+
+  // Call this after any equipment create, edit or delete.
+  Q.invalidate = () => {
+    Q._loadPromise = null;
+  };
+
+  const IMG_SECS = [
+    'صمامات', 'قياس', 'مضخات', 'حفر وطين وإنتاج',
+    'كهرباء', 'فلانشات ووصلات', 'معدات بئر', 'أخرى', 'داخلي'
+  ];
+
+  const IMG_P = {};
+
+  Q.loadImg = n => IMG_P[n] || (IMG_P[n] = new Promise(res => {
+    const s = document.createElement('script');
+    s.src = 'cat_img_' + n + '.js';
+    s.onload = () => res(true);
+    s.onerror = () => {
+      delete IMG_P[n];
+      res(false);
+    };
+    document.head.appendChild(s);
+  }));
+
+  Q.loadAllImgs = async () => {
+    if (!window.EQUIP_SEED2) return;
+    for (let n = 0; n < IMG_SECS.length; n++) await Q.loadImg(n);
+  };
+
+  let BG = false;
+
+  const bgImgs = async () => {
+    if (BG || !window.EQUIP_SEED2) return;
+    BG = true;
+
+    const order = IMG_SECS.map((_, n) => n).sort(
+      (a, b) => (IMG_SECS[a] === SEC ? -1 : 0) -
+        (IMG_SECS[b] === SEC ? -1 : 0)
+    );
+
+    for (const n of order) {
+      const ok = await Q.loadImg(n);
+      if (ok && /#\/items/.test(location.hash) &&
+        (!SEC || SEC === IMG_SECS[n]) && !MQ) {
+        Q.main();
+      }
+    }
+  };
+
   Q.main = async function () {
-    if (window.EQUIP_SEED2 && SEC) Q.loadImg(IMG_SECS.indexOf(SEC)); setTimeout(bgImgs, 300);
-    await Q.load(); const H0 = H(), eq = S().equip.slice().sort((a, b) => (a.sort ?? 999) - (b.sort ?? 999) || String(a.name_ar).localeCompare(String(b.name_ar), 'ar')), its = S().items.slice().sort((a, b) => String(a.name).localeCompare(String(b.name), 'ar'));
-    const linked = new Set(); eq.forEach(r => Q.stockOf(r).forEach(i => linked.add(i.id)));
-    const ent = eq.map(r => ({ k: 'e', r, sec: Q.secOfEq(r), t: text(r) + ' ' + qtyOf(r).sns.join(' ') })).concat(its.filter(i => !(MQ && linked.has(i.id))).map(i => ({ k: 'i', i, sec: Q.secOfItem(i), t: [i.name, i.item_type, i.model, i.size, i.part_no, i.description].concat(S().ids.filter(x => x.item_id === i.id).map(x => x.value)).join(' ') })));
-    const inQ = ent.filter(x => !MQ || U.fuzzy(MQ, x.t) > 0), cnt = k => inQ.filter(x => !k || x.sec === k).length;
+    if (window.EQUIP_SEED2 && SEC) {
+      Q.loadImg(IMG_SECS.indexOf(SEC));
+    }
+
+    setTimeout(bgImgs, 300);
+
+    await Q.load();
+
+    const eq = S().equip.slice().sort(
+      (a, b) => (a.sort ?? 999) - (b.sort ?? 999) ||
+        String(a.name_ar).localeCompare(String(b.name_ar), 'ar')
+    );
+
+    const its = S().items.slice().sort(
+      (a, b) => String(a.name).localeCompare(String(b.name), 'ar')
+    );
+
+    const linked = new Set();
+    eq.forEach(r => Q.stockOf(r).forEach(i => linked.add(i.id)));
+
+    const ent = eq.map(r => ({
+      k: 'e',
+      r,
+      sec: Q.secOfEq(r),
+      t: text(r) + ' ' + qtyOf(r).sns.join(' ')
+    })).concat(
+      its.filter(i => !(MQ && linked.has(i.id))).map(i => ({
+        k: 'i',
+        i,
+        sec: Q.secOfItem(i),
+        t: [i.name, i.item_type, i.model, i.size, i.part_no, i.description]
+          .concat(S().ids.filter(x => x.item_id === i.id).map(x => x.value))
+          .join(' ')
+      }))
+    );
+
+    const inQ = ent.filter(x => !MQ || U.fuzzy(MQ, x.t) > 0);
+    const cnt = k => inQ.filter(x => !k || x.sec === k).length;
     const shown = inQ.filter(x => !SEC || x.sec === SEC);
     const secName = (SECS.find(x => x[0] === SEC) || [])[1];
+
     const chips = `<div class=fscroll style="padding:10px 0 0"><span class="fc ${!SEC ? 'on' : ''}" onclick="A.eqS('')">الكل<em>${cnt('')}</em></span>${SECS.map(x => `<span class="fc ${SEC === x[0] ? 'on' : ''}" onclick="A.eqS('${x[0]}')">${e(x[0])}<em>${cnt(x[0])}</em></span>`).join('')}</div>`;
-    const body = shown.length ? shown.map(x => x.k === 'e' ? eqCard(x.r) : itCard(x.i)).join('') : `<div class=card style="grid-column:1/-1"><div class=sm style="margin-bottom:8px">${MQ ? 'مفيش نتيجة. جرّب كلمة أقصر.' : (secName ? e(secName) + ' فاضي لسه.' : 'لسه مفيش معدات.')} ضيف أول معدة هنا.</div></div>`;
-    page('المخزن', `${eq.length + its.length} معدة في المخزن`, `<div style="padding:10px 14px 0"><div class=sm style="line-height:1.7;margin-bottom:8px">كل اللي في المخزن في مكان واحد، مقسوم أقسام: الصورة والشرح، والرصيد والـ SN/PN والرف. أي معدة هنا بتتعامل كأنها في المخزن، وبتقارن بيها الصورة لما تصوّر.</div>${Extras.qrBtn()}<input placeholder="ابحث: اسم، SN، PN، مقاس..." value="${e(MQ)}" oninput="A.eqM(this.value)">${chips}</div><div class=eqg id=eql style="margin-top:8px">${body}</div><button class=btn onclick="A.eqNew()">+ إضافة معدة${secName ? ' (' + e(SEC) + ')' : ''}</button><button class="btn sec" onclick="A.itNew()">+ صنف مخزون (بـ SN/PN)</button>`);
+
+    const body = shown.length
+      ? shown.map(x => x.k === 'e' ? eqCard(x.r) : itCard(x.i)).join('')
+      : `<div class=card style="grid-column:1/-1"><div class=sm style="margin-bottom:8px">${MQ ? 'مفيش نتيجة. جرّب كلمة أقصر.' : (secName ? e(secName) + ' فاضي لسه.' : 'لسه مفيش معدات.')} ضيف أول معدة هنا.</div></div>`;
+
+    page(
+      'المخزن',
+      `${eq.length + its.length} معدة في المخزن`,
+      `<div style="padding:10px 14px 0"><div class=sm style="line-height:1.7;margin-bottom:8px">كل اللي في المخزن في مكان واحد، مقسوم أقسام: الصورة والشرح، والرصيد والـ SN/PN والرف. أي معدة هنا بتتعامل كأنها في المخزن، وبتقارن بيها الصورة لما تصوّر.</div>${Extras.qrBtn()}<input placeholder="ابحث: اسم، SN، PN، مقاس..." value="${e(MQ)}" oninput="A.eqM(this.value)">${chips}</div><div class=eqg id=eql style="margin-top:8px">${body}</div><button class=btn onclick="A.eqNew()">+ إضافة معدة${secName ? ' (' + e(SEC) + ')' : ''}</button><button class="btn sec" onclick="A.itNew()">+ صنف مخزون (بـ SN/PN)</button>`
+    );
   };
-  A.eqS = v => { SEC = v; Q.main().then(() => { const c = document.querySelector('.fscroll .fc.on'); if (c) c.scrollIntoView({ inline: 'center', block: 'nearest' }); }); };
-  A.eqM = v => { MQ = v; const f = document.activeElement; Q.main().then(() => { const i = document.querySelector('input[placeholder^="ابحث"]'); if (i) { i.focus(); i.setSelectionRange(v.length, v.length); } }); };
-  A.eqNew = () => { Q.prefill = SEC && SEC !== 'أخرى' ? { category: SEC } : {}; A.go('#/equip/new'); };
-  A.itNew = () => { Q.itSec = SEC && SEC !== 'أخرى' ? SEC : ''; A.go('#/item/new'); };
-  // receive / issue a library item straight from its page
+
+  A.eqS = v => {
+    SEC = v;
+    Q.main().then(() => {
+      const c = document.querySelector('.fscroll .fc.on');
+      if (c) c.scrollIntoView({ inline: 'center', block: 'nearest' });
+    });
+  };
+
+  // Debounce search to avoid rebuilding the entire page for each keystroke.
+  let SEARCH_TIMER = 0;
+
+  A.eqM = v => {
+    MQ = v;
+    clearTimeout(SEARCH_TIMER);
+
+    SEARCH_TIMER = setTimeout(() => {
+      Q.main().then(() => {
+        const i = document.querySelector('input[placeholder^="ابحث"]');
+        if (i) {
+          i.focus();
+          i.setSelectionRange(v.length, v.length);
+        }
+      });
+    }, 140);
+  };
+
+  A.eqNew = () => {
+    Q.prefill = SEC && SEC !== 'أخرى' ? { category: SEC } : {};
+    A.go('#/equip/new');
+  };
+
+  A.itNew = () => {
+    Q.itSec = SEC && SEC !== 'أخرى' ? SEC : '';
+    A.go('#/item/new');
+  };
+
   A.eqSnAdd = id => {
-    const r = S().equip.find(x => x.id === id); if (!r) return; const old = document.getElementById('eqq'); if (old) old.remove();
-    const d = document.createElement('div'); d.id = 'eqq'; d.style.cssText = 'position:fixed;inset:0;background:rgba(15,23,42,.55);z-index:99;display:flex;align-items:flex-end;justify-content:center';
+    const r = S().equip.find(x => x.id === id);
+    if (!r) return;
+
+    const old = document.getElementById('eqq');
+    if (old) old.remove();
+
+    const d = document.createElement('div');
+    d.id = 'eqq';
+    d.style.cssText = 'position:fixed;inset:0;background:rgba(15,23,42,.55);z-index:99;display:flex;align-items:flex-end;justify-content:center';
+
     d.innerHTML = `<div style="background:#fff;width:100%;max-width:520px;border-radius:18px 18px 0 0;padding:16px 16px 22px;box-sizing:border-box"><b style="font-size:16px">${e(r.name_ar)}</b><div class=sm style="margin:4px 0 8px">أضف أرقام تسلسلية للكمية المسجلة. الكمية مش بتتغير.</div><label>رقم تسلسلي (SN)</label><textarea id=eqqs dir=ltr rows=4 placeholder="واحد في كل سطر، أو افصل بفاصلة"></textarea><button class=btn onclick="A.eqSnSave('${r.id}')">حفظ</button><button class="btn sec" onclick="document.getElementById('eqq').remove()">إلغاء</button></div>`;
-    d.addEventListener('click', ev => { if (ev.target === d) d.remove(); }); document.body.appendChild(d);
+
+    d.addEventListener('click', ev => {
+      if (ev.target === d) d.remove();
+    });
+
+    document.body.appendChild(d);
   };
+
   A.eqSnSave = id => H().guard(async () => {
-    const r = S().equip.find(x => x.id === id); if (!r) return; const sns = String((document.getElementById('eqqs') || {}).value || '').split(/[\n,،;]+/).map(x => x.trim()).filter(Boolean); if (!sns.length) return H().toast('اكتب رقم واحد على الأقل');
-    let it = Q.stockOf(r)[0]; if (!it) { it = { id: DB.uid(), name: r.name_ar, item_type: r.name_ar }; await DB.save('items', it); }
-    const have = new Set(S().ids.filter(x => x.item_id === it.id).map(x => U.norm(x.value))), rows = sns.filter(s => !have.has(U.norm(s))).map(s => ({ id: DB.uid(), item_id: it.id, kind: 'SN', value: s }));
-    if (rows.length) await DB.saveMany('item_ids', rows); const q = document.getElementById('eqq'); if (q) q.remove(); await H().reload(); H().toast('اتضافت ' + rows.length + ' SN'); Q.main && Q.main();
+    const r = S().equip.find(x => x.id === id);
+    if (!r) return;
+
+    const sns = String((document.getElementById('eqqs') || {}).value || '')
+      .split(/[\n,،;]+/)
+      .map(x => x.trim())
+      .filter(Boolean);
+
+    if (!sns.length) return H().toast('اكتب رقم واحد على الأقل');
+
+    let it = Q.stockOf(r)[0];
+
+    if (!it) {
+      it = { id: DB.uid(), name: r.name_ar, item_type: r.name_ar };
+      await DB.save('items', it);
+    }
+
+    const have = new Set(
+      S().ids.filter(x => x.item_id === it.id).map(x => U.norm(x.value))
+    );
+
+    const rows = sns
+      .filter(s => !have.has(U.norm(s)))
+      .map(s => ({ id: DB.uid(), item_id: it.id, kind: 'SN', value: s }));
+
+    if (rows.length) await DB.saveMany('item_ids', rows);
+
+    const q = document.getElementById('eqq');
+    if (q) q.remove();
+
+    await H().reload();
+    H().toast('اتضافت ' + rows.length + ' SN');
+    Q.main();
   });
+
   A.eqMoveId = id => {
-    const r = S().equip.find(x => x.id === id); if (!r) return; const old = document.getElementById('eqq'); if (old) old.remove();
-    const d = document.createElement('div'); d.id = 'eqq'; d.style.cssText = 'position:fixed;inset:0;background:rgba(15,23,42,.55);z-index:99;display:flex;align-items:flex-end;justify-content:center';
+    const r = S().equip.find(x => x.id === id);
+    if (!r) return;
+
+    const old = document.getElementById('eqq');
+    if (old) old.remove();
+
+    const d = document.createElement('div');
+    d.id = 'eqq';
+    d.style.cssText = 'position:fixed;inset:0;background:rgba(15,23,42,.55);z-index:99;display:flex;align-items:flex-end;justify-content:center';
+
     d.innerHTML = `<div style="background:#fff;width:100%;max-width:520px;border-radius:18px 18px 0 0;padding:16px 16px 22px;box-sizing:border-box"><b style="font-size:16px">${e(r.name_ar)}</b><div class=sm style="margin:4px 0 8px">سجّل اللي عندك بس. الرقم التسلسلي اختياري.</div><label>الكمية (إجباري)</label><input id=eqqn type=number inputmode=numeric min=0 placeholder="مثلاً 3"><label>رقم تسلسلي (SN) - اختياري، تقدر تضيفه بعدين</label><textarea id=eqqs dir=ltr rows=3 placeholder="واحد في كل سطر، أو افصل بفاصلة"></textarea><div class=sm style="margin:4px 0">الكمية بتتسجل دايماً. لو لسه ملقيتش الأرقام التسلسلية سيبها فاضية وتضيفها بعدين من كارت المعدة.</div><button class=btn onclick="A.eqQtyGo('${r.id}')">متابعة لإذن الاستلام</button><button class="btn sec" onclick="document.getElementById('eqq').remove()">إلغاء</button></div>`;
-    d.addEventListener('click', ev => { if (ev.target === d) d.remove(); }); document.body.appendChild(d); setTimeout(() => { const i = document.getElementById('eqqn'); if (i) i.focus(); }, 50);
+
+    d.addEventListener('click', ev => {
+      if (ev.target === d) d.remove();
+    });
+
+    document.body.appendChild(d);
+    setTimeout(() => {
+      const i = document.getElementById('eqqn');
+      if (i) i.focus();
+    }, 50);
   };
+
   A.eqQtyGo = id => {
-    const r = S().equip.find(x => x.id === id); if (!r) return; const n = parseInt((document.getElementById('eqqn') || {}).value, 10), sns = String((document.getElementById('eqqs') || {}).value || '').split(/[\n,،;]+/).map(x => x.trim()).filter(Boolean);
-    if (!Number.isFinite(n) || n <= 0) return H().toast('اكتب الكمية الأول (إجباري)');
+    const r = S().equip.find(x => x.id === id);
+    if (!r) return;
+
+    const n = parseInt((document.getElementById('eqqn') || {}).value, 10);
+    const sns = String((document.getElementById('eqqs') || {}).value || '')
+      .split(/[\n,،;]+/)
+      .map(x => x.trim())
+      .filter(Boolean);
+
+    if (!Number.isFinite(n) || n <= 0) {
+      return H().toast('اكتب الكمية الأول (إجباري)');
+    }
+
     const qty = n;
-    const q = document.getElementById('eqq'); if (q) q.remove();
-    const B = () => H().blankLine(), L = [];
-    if (sns.length > 1 && sns.length === qty) sns.forEach(s => L.push(Object.assign(B(), { description: r.name_ar, qty: 1, sn: s })));
-    else L.push(Object.assign(B(), { description: r.name_ar, qty, sn: sns.join(', ') }));
+    const q = document.getElementById('eqq');
+    if (q) q.remove();
+
+    const B = () => H().blankLine();
+    const L = [];
+
+    if (sns.length > 1 && sns.length === qty) {
+      sns.forEach(s => L.push(Object.assign(B(), {
+        description: r.name_ar,
+        qty: 1,
+        sn: s
+      })));
+    } else {
+      L.push(Object.assign(B(), {
+        description: r.name_ar,
+        qty,
+        sn: sns.join(', ')
+      }));
+    }
+
     A.eqMove('entry', r.name_ar, '', L);
   };
-  A.eqMove = (t, name, sn, linesOverride) => { const h = H(); Extras.flags = null; h.S.F = { doc: { id: DB.uid(), isNew: true, doc_type: t, doc_year: new Date().getFullYear(), doc_no: '', sys_no: '', doc_date: U.today(), revision: 1, customer: '', eq_description: '', maintenance_name: '', warehouse_name: '', confirm_name: '', receiver: '', vehicle_no: '', driver: '', vehicle_note: '' }, lines: linesOverride || [Object.assign(h.blankLine(), { description: name, sn: sn || '' })], orig: [], keep: true }; location.hash = '#/doc/new/' + t; };
-  const text = r => [r.name_ar, r.name_en, r.function_text, r.explanation, r.parts].join(' ');
-  const cards = list => list.length ? list.map(r => `<div class=eqc onclick="A.go('#/equip/${r.id}')">${img(r, 1)}<b>${e(r.name_ar)}</b><small>${e(r.name_en || '')}</small><p>${e(r.function_text || '')}</p></div>`).join('') : '<div class=card>مفيش معدات بالاسم ده</div>';
-  async function list() { A.go('#/items'); }
-  A.eqq = v => { q = v; const l = S().equip.filter(r => !v || U.fuzzy(v, text(r)) > 0); document.getElementById('eql').innerHTML = cards(l); try { document.querySelectorAll('#eql img[data-p]').forEach(async i => { i.src = await DB.photoUrl(i.dataset.p); }); } catch (x) { } };
+
+  A.eqMove = (t, name, sn, linesOverride) => {
+    const h = H();
+    Extras.flags = null;
+
+    h.S.F = {
+      doc: {
+        id: DB.uid(),
+        isNew: true,
+        doc_type: t,
+        doc_year: new Date().getFullYear(),
+        doc_no: '',
+        sys_no: '',
+        doc_date: U.today(),
+        revision: 1,
+        customer: '',
+        eq_description: '',
+        maintenance_name: '',
+        warehouse_name: '',
+        confirm_name: '',
+        receiver: '',
+        vehicle_no: '',
+        driver: '',
+        vehicle_note: ''
+      },
+      lines: linesOverride || [
+        Object.assign(h.blankLine(), {
+          description: name,
+          sn: sn || ''
+        })
+      ],
+      orig: [],
+      keep: true
+    };
+
+    location.hash = '#/doc/new/' + t;
+  };
+
+  const text = r => [
+    r.name_ar,
+    r.name_en,
+    r.function_text,
+    r.explanation,
+    r.parts
+  ].join(' ');
+
+  const cards = list => list.length
+    ? list.map(r => `<div class=eqc onclick="A.go('#/equip/${r.id}')">${img(r, 1)}<b>${e(r.name_ar)}</b><small>${e(r.name_en || '')}</small><p>${e(r.function_text || '')}</p></div>`).join('')
+    : '<div class=card>مفيش معدات بالاسم ده</div>';
+
+  async function list() {
+    A.go('#/items');
+  }
+
+  A.eqq = v => {
+    q = v;
+    const l = S().equip.filter(r => !v || U.fuzzy(v, text(r)) > 0);
+    document.getElementById('eql').innerHTML = cards(l);
+
+    try {
+      document.querySelectorAll('#eql img[data-p]').forEach(async i => {
+        i.src = await DB.photoUrl(i.dataset.p);
+      });
+    } catch (x) {}
+  };
+
   async function view(id) {
-    if (location.hash.split('/')[2] !== Q.lastId) { GI = 0; Q.lastId = location.hash.split('/')[2]; }
-    await Q.load(); const r = S().equip.find(x => x.id === id); if (!r) return A.go('#/items');
-    const parts = (Array.isArray(r.parts) ? r.parts : String(r.parts || '').split(/[،,]/)).map(x => x.trim()).filter(Boolean);
-    const g = r.gallery && r.gallery.length ? r.gallery.map(x => x.photo ? x : Object.assign({}, x, { photo: (window.EQIMG || {})[x.key] || '' })) : null, c = g ? (g[GI] || g[0]) : r; Q.gN = g ? g.length : 0;
+    if (location.hash.split('/')[2] !== Q.lastId) {
+      GI = 0;
+      Q.lastId = location.hash.split('/')[2];
+    }
+
+    await Q.load();
+
+    const r = S().equip.find(x => x.id === id);
+    if (!r) return A.go('#/items');
+
+    const parts = (Array.isArray(r.parts) ? r.parts : String(r.parts || '').split(/[،,]/))
+      .map(x => x.trim())
+      .filter(Boolean);
+
+    const g = r.gallery && r.gallery.length
+      ? r.gallery.map(x => x.photo ? x : Object.assign({}, x, {
+          photo: (window.EQIMG || {})[x.key] || ''
+        }))
+      : null;
+
+    const c = g ? (g[GI] || g[0]) : r;
+    Q.gN = g ? g.length : 0;
+
     const big = g ? Object.assign({}, r, { img_inline: c.photo }) : r;
-    page(r.name_ar, e(r.name_en || ''), `<div class="card eqd"><div class=eqz onclick="A.eqZoom(this)">${img(big)}${(big.img_inline || r.image_path) ? '<span class=eqh>اضغط للتكبير</span>' : ''}</div>${g && g.length > 1 ? `<div class=eqt>${g.map((x, i) => `<span class="chip ${i === GI ? 'on' : ''}" onclick="A.eqG(${i})">${e(x.label)}</span>`).join('')}</div>` : ''}${c.credit ? `<div class=eqcr>صورة: ${e(c.credit)}${c.license ? ' · ' + e(c.license) : ''}${c.source_url ? ` · <a href="${e(c.source_url)}" target=_blank rel=noopener>المصدر</a>` : ''}</div>` : ''}<h3>${e(r.name_ar)}${r.name_en ? ` - <bdi dir=ltr style="color:#6b7790;display:inline-block;max-width:100%">${e(r.name_en)}</bdi>` : ''}</h3>${typeLn(r)}<label>الوظيفة</label><p>${e(r.function_text || '—')}</p><label>شرح مختصر</label><p>${e(r.explanation || '—')}</p>${parts.length ? `<label>الأجزاء</label><div>${parts.map(p => `<span class=chip>${e(p)}</span>`).join('')}</div>` : ''}</div>${stockBlock(r)}<button class=btn onclick="A.go('#/equip/${r.id}/edit')">تعديل</button><button class="btn sec" onclick="A.go('#/items')">رجوع للمخزن</button>`);
+
+    page(
+      r.name_ar,
+      e(r.name_en || ''),
+      `<div class="card eqd"><div class=eqz onclick="A.eqZoom(this)">${img(big)}${(big.img_inline || r.image_path) ? '<span class=eqh>اضغط للتكبير</span>' : ''}</div>${g && g.length > 1 ? `<div class=eqt>${g.map((x, i) => `<span class="chip ${i === GI ? 'on' : ''}" onclick="A.eqG(${i})">${e(x.label)}</span>`).join('')}</div>` : ''}${c.credit ? `<div class=eqcr>صورة: ${e(c.credit)}${c.license ? ' · ' + e(c.license) : ''}${c.source_url ? ` · <a href="${e(c.source_url)}" target=_blank rel=noopener>المصدر</a>` : ''}</div>` : ''}<h3>${e(r.name_ar)}${r.name_en ? ` - <bdi dir=ltr style="color:#6b7790;display:inline-block;max-width:100%">${e(r.name_en)}</bdi>` : ''}</h3>${typeLn(r)}<label>الوظيفة</label><p>${e(r.function_text || '—')}</p><label>شرح مختصر</label><p>${e(r.explanation || '—')}</p>${parts.length ? `<label>الأجزاء</label><div>${parts.map(p => `<span class=chip>${e(p)}</span>`).join('')}</div>` : ''}</div>${stockBlock(r)}<button class=btn onclick="A.go('#/equip/${r.id}/edit')">تعديل</button><button class="btn sec" onclick="A.go('#/items')">رجوع للمخزن</button>`
+    );
   }
 
   function stockBlock(r) {
-    const st = Q.stockOf(r), nm1 = e(r.name_ar).replace(/'/g, '');
+    const st = Q.stockOf(r);
+    const nm1 = e(r.name_ar).replace(/'/g, '');
+
     const mv = `<div class=row style="margin:6px 14px"><button class="btn sm" style="margin:0" onclick="A.eqMove('entry','${nm1}')">+ استلام</button><button class="btn sm sec" style="margin:0" onclick="A.eqMove('delivery','${nm1}')">+ صرف</button></div>`;
+
     const q0 = qtyOf(r);
-    if (!st.length && q0.moved) return `<div class=card><div class=hd><b>المخزون</b>${q0.net > 0 ? '<span class="stb in">رصيد في المخزن</span>' : '<span class="stb out">خرج</span>'}</div><div class=fgrid style="margin-top:8px"><div class=fb><small>الرصيد (من الأذون)</small><b>${q0.net}</b></div></div>${q0.sns.length ? `<div style="margin-top:8px"><small>الأرقام التسلسلية</small><br>${q0.sns.map(x => `<span class=chip dir=ltr>${e(x)}</span>`).join('')}</div>` : ''}<button class="btn sm" style="margin-top:8px" onclick="A.eqMoveId('${r.id}')">+ استلام كمية</button> <button class="btn sm sec" style="margin-top:8px" onclick="A.eqSnAdd('${r.id}')">+ أضف SN</button></div>${mv}`;
-    if (!st.length) return `<div class=card><div class=hd><b>المخزون</b><span class="stb in">رصيد في المخزن</span></div><div class=sm style="margin:6px 0">المعدة دي في المخزن. سجّل الكمية باستلام، وبعدها هتظهر هنا.</div><button class="btn" style="margin:4px 0" onclick="A.eqMoveId('${r.id}')">+ سجّل الكمية (استلام)</button><button class="btn sm sec" onclick="A.eqSnAdd('${r.id}')">+ أضف SN</button> <button class="btn sm sec" onclick="A.eqAddStock('${r.id}')">PN / رف</button></div>${mv}`;
-    return st.map(i => { const k = Extras.stock(i), ids = S().ids.filter(x => x.item_id === i.id && x.kind !== 'SECTION' && x.kind !== 'SHELF'); return `<div class=card><div class=hd><b>المخزون: ${e(i.name)}</b></div><div class=fgrid style="margin-top:8px"><div class=fb><small>الرصيد (من الأذون)</small><b>${k.net}</b></div><div class=fb><small>الرف / المكان</small><b>${e(k.shelf || '—')}</b></div></div>${ids.length ? `<div style="margin-top:8px">${ids.map(x => `<span class=chip dir=ltr>${e(x.kind)}: ${e(x.value)}</span>`).join('')}</div>` : ''}<button class="btn sm sec" style="margin-top:8px" onclick="A.go('#/item/${i.id}')">فتح كارت الصنف</button> <button class="btn sm sec" style="margin-top:8px" onclick="A.eqSnAdd('${r.id}')">+ أضف SN</button></div>`; }).join('') + mv;
+
+    if (!st.length && q0.moved) {
+      return `<div class=card><div class=hd><b>المخزون</b>${q0.net > 0 ? '<span class="stb in">رصيد في المخزن</span>' : '<span class="stb out">خرج</span>'}</div><div class=fgrid style="margin-top:8px"><div class=fb><small>الرصيد (من الأذون)</small><b>${q0.net}</b></div></div>${q0.sns.length ? `<div style="margin-top:8px"><small>الأرقام التسلسلية</small><br>${q0.sns.map(x => `<span class=chip dir=ltr>${e(x)}</span>`).join('')}</div>` : ''}<button class="btn sm" style="margin-top:8px" onclick="A.eqMoveId('${r.id}')">+ استلام كمية</button> <button class="btn sm sec" style="margin-top:8px" onclick="A.eqSnAdd('${r.id}')">+ أضف SN</button></div>${mv}`;
+    }
+
+    if (!st.length) {
+      return `<div class=card><div class=hd><b>المخزون</b><span class="stb in">رصيد في المخزن</span></div><div class=sm style="margin:6px 0">المعدة دي في المخزن. سجّل الكمية باستلام، وبعدها هتظهر هنا.</div><button class="btn" style="margin:4px 0" onclick="A.eqMoveId('${r.id}')">+ سجّل الكمية (استلام)</button><button class="btn sm sec" onclick="A.eqSnAdd('${r.id}')">+ أضف SN</button> <button class="btn sm sec" onclick="A.eqAddStock('${r.id}')">PN / رف</button></div>${mv}`;
+    }
+
+    return st.map(i => {
+      const k = Extras.stock(i);
+      const ids = S().ids.filter(x =>
+        x.item_id === i.id &&
+        x.kind !== 'SECTION' &&
+        x.kind !== 'SHELF'
+      );
+
+      return `<div class=card><div class=hd><b>المخزون: ${e(i.name)}</b></div><div class=fgrid style="margin-top:8px"><div class=fb><small>الرصيد (من الأذون)</small><b>${k.net}</b></div><div class=fb><small>الرف / المكان</small><b>${e(k.shelf || '—')}</b></div></div>${ids.length ? `<div style="margin-top:8px">${ids.map(x => `<span class=chip dir=ltr>${e(x.kind)}: ${e(x.value)}</span>`).join('')}</div>` : ''}<button class="btn sm sec" style="margin-top:8px" onclick="A.go('#/item/${i.id}')">فتح كارت الصنف</button> <button class="btn sm sec" style="margin-top:8px" onclick="A.eqSnAdd('${r.id}')">+ أضف SN</button></div>`;
+    }).join('') + mv;
   }
-  A.eqAddStock = id => { const r = S().equip.find(x => x.id === id); if (!r) return; Q.itPre = { name: r.name_ar, item_type: r.name_ar, description: r.function_text || '' }; Q.itSec = Q.secOfEq(r); A.go('#/item/new'); };
-  A.eqG = i => { GI = i; view(location.hash.split('/')[2]); };
+
+  A.eqAddStock = id => {
+    const r = S().equip.find(x => x.id === id);
+    if (!r) return;
+
+    Q.itPre = {
+      name: r.name_ar,
+      item_type: r.name_ar,
+      description: r.function_text || ''
+    };
+
+    Q.itSec = Q.secOfEq(r);
+    A.go('#/item/new');
+  };
+
+  A.eqG = i => {
+    GI = i;
+    view(location.hash.split('/')[2]);
+  };
+
   async function form(id) {
-    await Q.load(); const r = id ? S().equip.find(x => x.id === id) : null; if (id && !r) return A.go('#/items');
-    EF = r ? Object.assign({}, r) : Object.assign({ id: DB.uid(), isNew: true, name_ar: '', name_en: '', function_text: '', explanation: '', parts: '', category: 'أخرى' }, Q.prefill || {}); Q.prefill = null;
+    await Q.load();
+
+    const r = id ? S().equip.find(x => x.id === id) : null;
+    if (id && !r) return A.go('#/items');
+
+    EF = r
+      ? Object.assign({}, r)
+      : Object.assign({
+          id: DB.uid(),
+          isNew: true,
+          name_ar: '',
+          name_en: '',
+          function_text: '',
+          explanation: '',
+          parts: '',
+          category: 'أخرى'
+        }, Q.prefill || {});
+
+    Q.prefill = null;
     draw();
   }
+
   function draw() {
     const r = EF;
-    page(r.isNew ? 'إضافة معدة' : 'تعديل معدة', 'صورة المعدة لوحدها على خلفية بيضاء', `<div class=card>${img(r)}<label>صورة المعدة</label><input type=file accept="image/*" onchange="A.eqPhoto(this)"><label>القسم</label><select onchange="EQF('category',this.value)">${SECS.map(x => `<option${Q.secOfEq(r) === x[0] ? ' selected' : ''}>${x[0]}</option>`).join('')}</select><label>الاسم بالعربي</label><input value="${e(r.name_ar)}" oninput="EQF('name_ar',this.value)"><label>الاسم بالإنجليزي</label><input dir=ltr value="${e(r.name_en)}" oninput="EQF('name_en',this.value)"><label>الوظيفة</label><textarea oninput="EQF('function_text',this.value)">${e(r.function_text)}</textarea><label>شرح مختصر</label><textarea oninput="EQF('explanation',this.value)">${e(r.explanation)}</textarea><label>الأجزاء (افصل بفاصلة)</label><input value="${e(r.parts)}" oninput="EQF('parts',this.value)"></div><button class=btn onclick="A.eqSave()">حفظ</button>${r.isNew ? '' : '<button class="btn red" onclick="A.eqDel()">حذف</button>'}<button class="btn sec" onclick="history.back()">إلغاء</button>`);
-    try { document.querySelectorAll('img[data-p]').forEach(async i => { if (!i.src) i.src = await DB.photoUrl(i.dataset.p); }); } catch (x) { }
+
+    page(
+      r.isNew ? 'إضافة معدة' : 'تعديل معدة',
+      'صورة المعدة لوحدها على خلفية بيضاء',
+      `<div class=card>${img(r)}<label>صورة المعدة</label><input type=file accept="image/*" onchange="A.eqPhoto(this)"><label>القسم</label><select onchange="EQF('category',this.value)">${SECS.map(x => `<option${Q.secOfEq(r) === x[0] ? ' selected' : ''}>${x[0]}</option>`).join('')}</select><label>الاسم بالعربي</label><input value="${e(r.name_ar)}" oninput="EQF('name_ar',this.value)"><label>الاسم بالإنجليزي</label><input dir=ltr value="${e(r.name_en)}" oninput="EQF('name_en',this.value)"><label>الوظيفة</label><textarea oninput="EQF('function_text',this.value)">${e(r.function_text)}</textarea><label>شرح مختصر</label><textarea oninput="EQF('explanation',this.value)">${e(r.explanation)}</textarea><label>الأجزاء (افصل بفاصلة)</label><input value="${e(r.parts)}" oninput="EQF('parts',this.value)"></div><button class=btn onclick="A.eqSave()">حفظ</button>${r.isNew ? '' : '<button class="btn red" onclick="A.eqDel()">حذف</button>'}<button class="btn sec" onclick="history.back()">إلغاء</button>`
+    );
+
+    try {
+      document.querySelectorAll('img[data-p]').forEach(async i => {
+        if (!i.src) i.src = await DB.photoUrl(i.dataset.p);
+      });
+    } catch (x) {}
   }
-  window.EQF = (k, v) => { EF[k] = v; };
-  A.eqPhoto = inp => H().guard(async () => { const f = inp.files[0]; if (!f) return; EF.image_path = await DB.uploadPhoto(await U.resizeImage(f, 900)); EF.img_inline = null; draw(); });
-  A.eqSave = () => H().guard(async () => {
-    if (Q.offline || String(EF.id).startsWith('seed-')) return H().toast('جدول المعدات لسه متعملش في Supabase (شغّل خطوة SQL)'); if (!EF.name_ar.trim()) return H().toast('اكتب اسم المعدة');
-    const row = Object.assign({}, EF); if (!row.category || !secKnown(row.category)) row.category = Q.secOfEq(EF); delete row.isNew; delete row.gallery; delete row.img_thumb; if (row.is_builtin && !EF.image_path) { delete row.img_inline; delete row.img_thumb; } await DB.save(TB, row); if (Q.pendingPhoto && window.Local && Local.downloaded()) { try { S().equip = await DB.list(TB); await Local.addPhoto(row.id, Q.pendingPhoto); } catch (x) { } } Q.pendingPhoto = null; H().toast('اتحفظت'); A.go('#/equip/' + row.id);
-  });
-  A.eqDel = () => A.askOnce('حذف المعدة', e(EF.name_ar || 'المعدة') + '<br>سيتم نقل المعدة إلى السلة، ويمكن استعادتها من «السلة» في حسابي.', () => H().guard(async () => { await DB.remove(TB, EF.id); await H().reload(); H().toast('تم نقل المعدة إلى السلة'); A.go('#/items'); }));
-  A.eqZoom = box => {
-    const im = box.querySelector('img'); if (!im || !im.src) return;
-    const o = document.createElement('div'); o.className = 'eqo';
-    o.innerHTML = '<button class=eqx>إغلاق</button><div class=eqs><img src="' + im.src.replace(/"/g, '') + '"></div>';
-    const close = () => { o.remove(); document.body.style.overflow = ''; };
-    o.querySelector('.eqx').onclick = close; o.onclick = ev => { if (ev.target === o) close(); };
-    let z = 1; const imz = o.querySelector('img'); imz.ondblclick = () => { z = z > 1 ? 1 : 2.5; imz.style.width = (z * 100) + '%'; };
-    document.body.appendChild(o); document.body.style.overflow = 'hidden';
+
+  window.EQF = (k, v) => {
+    EF[k] = v;
   };
-  Q.go = h => { if (h[1] === 'new') return form(null); if (!h[1]) return list(); if (h[2] === 'edit') return form(h[1]); return view(h[1]); };
-  { let X0 = null; document.addEventListener('touchstart', ev => { X0 = ev.target.closest && ev.target.closest('.eqz') ? ev.touches[0].clientX : null; }, { passive: true });
-    document.addEventListener('touchend', ev => { if (X0 === null || !Q.gN || Q.gN < 2) return; const dx = ev.changedTouches[0].clientX - X0; X0 = null; if (Math.abs(dx) < 50) return; A.eqG(Math.max(0, Math.min(Q.gN - 1, GI + (dx < 0 ? 1 : -1)))); }, { passive: true }); }
+
+  A.eqPhoto = inp => H().guard(async () => {
+    const f = inp.files[0];
+    if (!f) return;
+
+    EF.image_path = await DB.uploadPhoto(await U.resizeImage(f, 900));
+    EF.img_inline = null;
+    draw();
+  });
+
+  A.eqSave = () => H().guard(async () => {
+    if (Q.offline || String(EF.id).startsWith('seed-')) {
+      return H().toast('جدول المعدات لسه متعملش في Supabase (شغّل خطوة SQL)');
+    }
+
+    if (!EF.name_ar.trim()) return H().toast('اكتب اسم المعدة');
+
+    const row = Object.assign({}, EF);
+
+    if (!row.category || !secKnown(row.category)) {
+      row.category = Q.secOfEq(EF);
+    }
+
+    delete row.isNew;
+    delete row.gallery;
+    delete row.img_thumb;
+
+    if (row.is_builtin && !EF.image_path) {
+      delete row.img_inline;
+      delete row.img_thumb;
+    }
+
+    await DB.save(TB, row);
+    Q.invalidate();
+
+    if (Q.pendingPhoto && window.Local && Local.downloaded()) {
+      try {
+        S().equip = await DB.list(TB);
+        await Local.addPhoto(row.id, Q.pendingPhoto);
+      } catch (x) {}
+    }
+
+    Q.pendingPhoto = null;
+    H().toast('اتحفظت');
+    A.go('#/equip/' + row.id);
+  });
+
+  A.eqDel = () => A.askOnce(
+    'حذف المعدة',
+    e(EF.name_ar || 'المعدة') + '<br>سيتم نقل المعدة إلى السلة، ويمكن استعادتها من «السلة» في حسابي.',
+    () => H().guard(async () => {
+      await DB.remove(TB, EF.id);
+      Q.invalidate();
+      await H().reload();
+      H().toast('تم نقل المعدة إلى السلة');
+      A.go('#/items');
+    })
+  );
+
+  A.eqZoom = box => {
+    const im = box.querySelector('img');
+    if (!im || !im.src) return;
+
+    const o = document.createElement('div');
+    o.className = 'eqo';
+    o.innerHTML = '<button class=eqx>إغلاق</button><div class=eqs><img src="' + im.src.replace(/"/g, '') + '"></div>';
+
+    const close = () => {
+      o.remove();
+      document.body.style.overflow = '';
+    };
+
+    o.querySelector('.eqx').onclick = close;
+    o.onclick = ev => {
+      if (ev.target === o) close();
+    };
+
+    let z = 1;
+    const imz = o.querySelector('img');
+
+    imz.ondblclick = () => {
+      z = z > 1 ? 1 : 2.5;
+      imz.style.width = (z * 100) + '%';
+    };
+
+    document.body.appendChild(o);
+    document.body.style.overflow = 'hidden';
+  };
+
+  Q.go = h => {
+    if (h[1] === 'new') return form(null);
+    if (!h[1]) return list();
+    if (h[2] === 'edit') return form(h[1]);
+    return view(h[1]);
+  };
+
+  {
+    let X0 = null;
+
+    document.addEventListener('touchstart', ev => {
+      X0 = ev.target.closest && ev.target.closest('.eqz')
+        ? ev.touches[0].clientX
+        : null;
+    }, { passive: true });
+
+    document.addEventListener('touchend', ev => {
+      if (X0 === null || !Q.gN || Q.gN < 2) return;
+
+      const dx = ev.changedTouches[0].clientX - X0;
+      X0 = null;
+
+      if (Math.abs(dx) < 50) return;
+
+      A.eqG(Math.max(0, Math.min(
+        Q.gN - 1,
+        GI + (dx < 0 ? 1 : -1)
+      )));
+    }, { passive: true });
+  }
+
   Q.chip = () => `<span onclick="A.go('#/items')">المخزن</span>`;
 })();
