@@ -5,7 +5,8 @@
   "server": {
     "url": "https://mohamedkany1-gif.github.io/MAKHZAN-APP/",
     "cleartext": false,
-    "androidScheme": "https"
+    "androidScheme": "https",
+    "errorPath": "offline.html"
   },
   "android": {
     "allowMixedContent": false,

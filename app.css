@@ -549,3 +549,11 @@ body{padding-top:var(--sbh);padding-bottom:calc(96px + var(--nbh))}
 .skl-b{height:76px;border-radius:18px;margin-bottom:10px}
 .skl-h,.skl-b{background:linear-gradient(90deg,#e9edf4 0%,#f6f8fc 45%,#e9edf4 90%);background-size:220% 100%;animation:sklsh 1.05s linear infinite}
 @keyframes sklsh{0%{background-position:120% 0}100%{background-position:-120% 0}}
+
+/* ---- Android shell: header pinned, bottom bar flush to the screen edge, only content scrolls ---- */
+:root{--toph:0px;--navh:96px}
+html{background:var(--bg);overscroll-behavior:none}
+body{background:var(--bg);overscroll-behavior:none;padding-top:var(--toph,0px);padding-bottom:var(--navh,96px)}
+.top{position:fixed;top:0;left:0;right:0;max-width:520px;margin:0 auto;z-index:6;background:var(--bg);padding-top:calc(18px + var(--sbh))}
+.top::before{display:none!important}
+.nav{bottom:0!important;padding-bottom:calc(4px + var(--nbh))!important}

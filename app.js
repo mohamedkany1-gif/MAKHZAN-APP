@@ -74,8 +74,24 @@
   const SIG = '<div class=msig>' + LOGO + '</div>';
   const top = (h, p) => `<div class=top><h1>${e(h)}</h1>${p ? '<p>' + p + '</p>' : ''}</div>` ;
   const TESTMODE = () => !!(window.ERP_CONFIG && window.ERP_CONFIG.TEST_MODE);
-  function setPage(html, on) { app.innerHTML = (TESTMODE() ? '<div class=tmode>وضع الاختبار · البيانات على الموبايل بس (مفيش سيرفر)</div>' : '') + html + (on ? nav(on) : ''); STASH_KEY = location.hash || '#/home'; hydrate(); window.scrollTo(0, 0); }
+  function setPage(html, on) { document.body.classList.remove('lg'); app.innerHTML = (TESTMODE() ? '<div class=tmode>وضع الاختبار · البيانات على الموبايل بس (مفيش سيرفر)</div>' : '') + html + (on ? nav(on) : ''); STASH_KEY = location.hash || '#/home'; hydrate(); window.scrollTo(0, 0); }
+  function shellMetrics() {
+    try {
+      const t = app.querySelector(':scope > .top'), n = app.querySelector(':scope > .nav'), r = document.documentElement.style;
+      const sb = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--sbh')) || 0;
+      if (t) { const h = Math.round(t.getBoundingClientRect().height); r.setProperty('--toph', (h > 0 ? h : sb) + 'px'); }
+      else {
+        const f = app.firstElementChild;
+        const bg = f ? getComputedStyle(f).backgroundColor : '';
+        const opaque = !!bg && bg !== 'rgba(0, 0, 0, 0)' && bg !== 'transparent';
+        if (f && opaque) { f.style.paddingTop = sb + 'px'; r.setProperty('--toph', '0px'); }
+        else { r.setProperty('--toph', sb + 'px'); }
+      }
+      if (n) { const h = Math.round(n.getBoundingClientRect().height); if (h > 0) r.setProperty('--navh', h + 'px'); }
+    } catch (x) { }
+  }
   async function hydrate(onlyLayout) {
+    shellMetrics();
     if (!onlyLayout) {
       document.querySelectorAll('img[data-p]:not([data-loaded])').forEach(im => {
         const path = im.dataset.p; if (!path) return;
@@ -97,7 +113,7 @@
       const st = STASH.get(key);
       if (st && st.dv === __DV) {
         stashNow(); STASH.delete(key);
-        app.innerHTML = ''; app.appendChild(st.node);
+        document.body.classList.remove('lg'); app.innerHTML = ''; app.appendChild(st.node); shellMetrics();
         STASH_KEY = key; hydrate(); window.scrollTo(0, 0);
         return;
       }
@@ -180,6 +196,8 @@
       this.write(all); t.splice(i, 1); this.saveTrash(t);
     }
   };
+  window.addEventListener('resize', () => { try { shellMetrics(); } catch (x) { } });
+  window.addEventListener('orientationchange', () => { setTimeout(() => { try { shellMetrics(); } catch (x) { } }, 250); });
   window.addEventListener('pagehide', () => { try { Draft.save(); } catch (x) { } });
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') { try { Draft.save(); } catch (x) { } } });
   A.restoreDraft = k => {

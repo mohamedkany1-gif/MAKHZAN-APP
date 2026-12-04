@@ -1,0 +1,185 @@
+name: Build MAKHZAN APK
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    env:
+      B: .signing/bundle.tar.gz.enc
+      PP: ${{ secrets.KEY_PASSPHRASE }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Unlock key
+        run: |
+          set -euo pipefail
+          [ -n "$PP" ] || { echo "::error::no KEY_PASSPHRASE"; exit 1; }
+          [ -f "$B" ] || { echo "::error::no key yet"; exit 1; }
+          echo "::add-mask::$PP"
+          O="$RUNNER_TEMP/sign"; mkdir -p "$O"; chmod 700 "$O"
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 300000 -in "$B" -out "$O/b.tgz" -pass env:PP
+          tar -xzf "$O/b.tgz" -C "$O"; rm -f "$O/b.tgz"
+          KP=$(cat "$O/ks-pass.txt")
+          echo "::add-mask::$KP"
+          echo "KS_PASS=$KP" >> "$GITHUB_ENV"
+          echo "KS_FILE=$O/release.p12" >> "$GITHUB_ENV"
+      - run: |
+          rsync -a --exclude='.git' --exclude='.github' --exclude='.signing' --exclude='www' ./ www/
+          jq -e '(.server.url|startswith("https://")) and (.server.cleartext==false)' capacitor.config.json
+      - run: |
+          npm init -y >/dev/null
+          npm i @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6 @capacitor/filesystem@6 @capacitor/share@6
+          npx cap add android
+          npx cap sync android
+      - run: |
+          C=$(jq -r '.versionCode // 1' apk-version.json)
+          R=$((100 + GITHUB_RUN_NUMBER)); [ "$R" -gt "$C" ] && C=$R
+          N=$(jq -r '.versionName // "1"' apk-version.json)
+          G=android/app/build.gradle
+          sed -i "s/versionCode 1/versionCode $C/" $G
+          sed -i "s/versionName \"1.0\"/versionName \"$N\"/" $G
+          sed -i 's#<string name="app_name">.*</string>#<string name="app_name">MAKHZAN</string>#' android/app/src/main/res/values/strings.xml
+          python3 - <<'PY'
+          import re
+          p = 'android/app/src/main/res/values/styles.xml'
+          s = open(p).read()
+          x = '        <item name="android:windowBackground">#FAF6EB</item>\n        <item name="android:statusBarColor">@android:color/transparent</item>\n        <item name="android:navigationBarColor">@android:color/transparent</item>\n        <item name="android:windowLightStatusBar">false</item>\n        <item name="android:windowLightNavigationBar">false</item>\n        <item name="android:windowDrawsSystemBarBackgrounds">true</item>\n        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>\n'
+          s = re.sub(r'(<style name="AppTheme\.NoActionBar" parent="[^"]*">\n)', lambda m: m.group(1) + x, s, count=1)
+          assert 'statusBarColor' in s
+          open(p, 'w').write(s)
+          PY
+          J=$(ls android/app/src/main/java/*/*/*/MainActivity.java | head -n1)
+          [ -f "$J" ] || { echo "::error::MainActivity not found"; exit 1; }
+          PKG=$(sed -n 's/^package \(.*\);/\1/p' "$J" | head -n1)
+          cat > "$J" <<'JAVA'
+          package PKGPLACEHOLDER;
+
+          import android.graphics.Color;
+          import android.os.Bundle;
+          import android.view.View;
+          import android.view.WindowInsets;
+          import android.view.WindowManager;
+          import com.getcapacitor.Bridge;
+          import com.getcapacitor.BridgeActivity;
+
+          public class MainActivity extends BridgeActivity {
+              private static final String APP_URL = "https://mohamedkany1-gif.github.io/MAKHZAN-APP/";
+              private int sbh = 0;
+              private int nbh = 0;
+
+              @Override
+              public void onCreate(Bundle savedInstanceState) {
+                  super.onCreate(savedInstanceState);
+                  try {
+            final android.webkit.WebView wv = getBridge() == null ? null : getBridge().getWebView();
+            if (wv != null) {
+                wv.setOverScrollMode(View.OVER_SCROLL_NEVER);
+                wv.addJavascriptInterface(new Object() {
+                    @android.webkit.JavascriptInterface
+                    public void retry() {
+                        wv.post(new Runnable() { public void run() { wv.loadUrl(APP_URL); } });
+                    }
+                }, "MakhzanNative");
+            }
+            getWindow().addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+            getWindow().setStatusBarColor(Color.TRANSPARENT);
+            getWindow().setNavigationBarColor(Color.TRANSPARENT);
+            final View dv = getWindow().getDecorView();
+            dv.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
+                @Override
+                public WindowInsets onApplyWindowInsets(View v, WindowInsets ins) {
+                    try {
+                        float dens = getResources().getDisplayMetrics().density;
+                        if (dens <= 0f) dens = 1f;
+                        sbh = Math.round(ins.getSystemWindowInsetTop() / dens);
+                        nbh = Math.round(ins.getSystemWindowInsetBottom() / dens);
+                        pushInsets();
+                    } catch (Throwable t) { }
+                    return ins;
+                }
+            });
+            dv.setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                    | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                    | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                    | View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+                    | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+            dv.requestApplyInsets();
+            final int[] ticks = {250, 700, 1300, 2200, 3500};
+            for (int i = 0; i < ticks.length; i++) {
+                final long d = ticks[i];
+                dv.postDelayed(new Runnable() {
+                    public void run() { pushInsets(); }
+                }, d);
+            }
+            dv.postDelayed(new Runnable() {
+                public void run() {
+                    try {
+                        dv.setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                                | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                                | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+                    } catch (Throwable t) { }
+                }
+            }, 1600);
+                  } catch (Throwable t) { }
+              }
+
+              private void pushInsets() {
+                  try {
+            Bridge b = getBridge();
+            if (b == null || b.getWebView() == null) return;
+            b.getWebView().evaluateJavascript("(function(){var r=document.documentElement;if(!r)return;r.style.setProperty('--sbh','" + sbh + "px');r.style.setProperty('--nbh','" + nbh + "px');})();", null);
+                  } catch (Throwable t) { }
+              }
+          }
+          JAVA
+          [ -n "$PKG" ] || { echo "::error::package name not found"; exit 1; }
+          sed -i "s/^package PKGPLACEHOLDER;/package $PKG;/" "$J"
+          grep -q 'pushInsets' "$J" || { echo "::error::MainActivity patch failed"; exit 1; }
+          M=android/app/src/main/AndroidManifest.xml
+          grep -q 'android.permission.CAMERA' "$M" || sed -i 's#<uses-permission android:name="android.permission.INTERNET" />#&\n    <uses-permission android:name="android.permission.CAMERA" />\n    <uses-feature android:name="android.hardware.camera" android:required="false" />\n    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />#' "$M"
+          grep -q 'android.permission.CAMERA' "$M" || { echo "::error::camera permission not added"; exit 1; }
+          pip install -q pillow
+          python3 - <<'PY'
+          import glob
+          from PIL import Image
+          for f in glob.glob('android/app/src/main/res/**/ic_launcher*.png', recursive=True):
+              w = Image.open(f).size[0]
+              s = 'icon-maskable-512.png' if 'foreground' in f else 'icon-512.png'
+              Image.open(s).convert('RGBA').resize((w, w), Image.LANCZOS).save(f)
+          PY
+          printf '<?xml version="1.0" encoding="utf-8"?>\n<resources><color name="ic_launcher_background">#FAF6EB</color></resources>\n' > android/app/src/main/res/values/ic_launcher_background.xml
+          cat >> $G <<'GRADLE'
+          android {
+            signingConfigs { release {
+              storeFile file(System.getenv("KS_FILE"))
+              storePassword System.getenv("KS_PASS")
+              keyAlias "makhzan"
+              keyPassword System.getenv("KS_PASS")
+            } }
+            buildTypes { release { signingConfig signingConfigs.release; minifyEnabled false } }
+          }
+          GRADLE
+      - run: cd android && chmod +x gradlew && ./gradlew assembleRelease --no-daemon
+      - run: |
+          A=$(ls android/app/build/outputs/apk/release/*.apk | head -n1)
+          [ -f "$A" ] || { echo "::error::no APK was produced"; exit 1; }
+          cp "$A" "$RUNNER_TEMP/MAKHZAN.apk"
+          echo "APK_FILE=$RUNNER_TEMP/MAKHZAN.apk" >> "$GITHUB_ENV"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: makhzan-apk-${{ github.run_number }}
+          path: ${{ env.APK_FILE }}
+          if-no-files-found: error
+          retention-days: 30
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "apk-${{ github.run_number }}" "$APK_FILE" --repo "$GITHUB_REPOSITORY" --title "MAKHZAN APK ${{ github.run_number }}" --notes APK --latest

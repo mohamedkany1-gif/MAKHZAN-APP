@@ -14,6 +14,37 @@ catch(e){document.documentElement.innerHTML=""}
 </script>
 
 <meta name="theme-color" content="#0F1B2D">
+<script>
+/* شريط الإشارات: بنقيسه من المتصفح نفسه (env) وبنتجاهل أي قيمة نيتف مبالغ فيها */
+(function(){
+function probe(){
+  var d=document.getElementById('__ip');
+  if(!d){ d=document.createElement('div'); d.id='__ip';
+    d.style.cssText='position:fixed;top:0;left:-9999px;width:1px;pointer-events:none;visibility:hidden';
+    (document.body||document.documentElement).appendChild(d); }
+  d.style.height='env(safe-area-inset-top,0px)'; var a=d.offsetHeight;
+  d.style.height='env(safe-area-inset-bottom,0px)'; var b=d.offsetHeight;
+  return [a,b];
+}
+function fix(){
+  try{
+    var cs=getComputedStyle(document.documentElement);
+    var rs=parseFloat(cs.getPropertyValue('--sbh'))||0, rn=parseFloat(cs.getPropertyValue('--nbh'))||0;
+    var pr=probe(), s=pr[0], n=pr[1], dp=window.devicePixelRatio||1;
+    if(!(s>0)){ if(rs>32&&dp>1) rs=rs/dp; s=Math.max(0,Math.min(32,Math.round(rs))); }
+    if(!(n>0)){ if(rn>48&&dp>1) rn=rn/dp; n=Math.max(0,Math.min(48,Math.round(rn))); }
+    var st=document.documentElement.style;
+    st.setProperty('--sbh',s+'px'); st.setProperty('--nbh',n+'px');
+  }catch(e){}
+}
+fix();
+if(document.readyState!=='complete') document.addEventListener('DOMContentLoaded',fix);
+var i=0,iv=setInterval(function(){ fix(); if(++i>60) clearInterval(iv); },100);
+addEventListener('resize',fix);
+addEventListener('orientationchange',function(){ setTimeout(fix,250); });
+})();
+</script>
+
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" href="icon-192.png">
