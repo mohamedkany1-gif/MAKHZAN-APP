@@ -552,8 +552,8 @@ body{padding-top:var(--sbh);padding-bottom:calc(96px + var(--nbh))}
 
 /* ---- Android shell: header pinned, bottom bar flush to the screen edge, only content scrolls ---- */
 :root{--toph:0px;--navh:96px}
-html{background:var(--bg);overscroll-behavior:none}
-body{background:var(--bg);overscroll-behavior:none;padding-top:var(--toph,0px);padding-bottom:var(--navh,96px)}
+html{background:var(--bg)}
+body{background:var(--bg);padding-top:var(--toph,0px);padding-bottom:var(--navh,96px)}
 .top{position:fixed;top:0;left:0;right:0;max-width:520px;margin:0 auto;z-index:6;background:var(--bg);padding-top:calc(18px + var(--sbh))}
 .top::before{display:none!important}
 .nav{bottom:0!important;padding-bottom:calc(4px + var(--nbh))!important}
