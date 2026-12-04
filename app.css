@@ -294,7 +294,7 @@ input,select,textarea{background:var(--bg2)}
 .tli b{display:block;font-size:14px}.tli span{display:block;font-size:12px;color:var(--mut);margin-top:2px}
 .lgd{display:flex;gap:16px;flex-wrap:wrap;font-size:13px;font-weight:700}.lgd i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-left:6px}
 .chart{width:100%;direction:ltr;margin:8px 0}.chart text{text-anchor:middle;font-size:11px;fill:var(--mut)}.chart text.v{fill:var(--tx);font-weight:700;font-size:10px}
-.qrv{position:relative;border-radius:18px;overflow:hidden;background:#000;aspect-ratio:1}.qrv video{width:100%;height:100%;object-fit:cover}.qrf{position:absolute;inset:18%;border:3px solid #6ee7a8;border-radius:18px;box-shadow:0 0 0 999px rgba(0,0,0,.45),0 0 18px #6ee7a8}
+.qrv{position:relative;border-radius:18px;overflow:hidden;background:var(--bg2);aspect-ratio:1}.qrv video{width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .12s}.qrv.live video{opacity:1}.qrv video::-webkit-media-controls,.qrv video::-webkit-media-controls-start-playback-button,.qrv video::-webkit-media-controls-overlay-play-button{display:none!important;-webkit-appearance:none;opacity:0}.qrf{position:absolute;inset:18%;border:3px solid #6ee7a8;border-radius:18px;box-shadow:0 0 0 999px rgba(0,0,0,.45),0 0 18px #6ee7a8;opacity:0;transition:opacity .15s}.qrv.live .qrf{opacity:1}
 .lbls1{display:flex;justify-content:center;margin-bottom:12px}
 .lbl{width:60mm;height:34mm;background:#fff;color:#111;border:1px solid #bbb;display:flex;align-items:center;gap:3mm;padding:2mm;direction:rtl;overflow:hidden;font-family:'Noto Sans Arabic',Arial,sans-serif}
 .lbl .lq{flex:none;width:26mm;height:26mm}.lbl .lq img{width:100%;height:100%;image-rendering:pixelated}
@@ -535,3 +535,17 @@ textarea.ldesc{resize:none;height:56px;min-height:56px;max-height:56px;padding:8
 .pxB-steps{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-top:14px;padding-top:12px;border-top:1px solid #2A3852}
 .pxB-st{display:flex;align-items:center;gap:6px;font-size:11.5px;color:#C9D3E3}
 .pxB-st em{font-style:normal;width:20px;height:20px;border-radius:50%;background:#22304A;color:#F59E0B;font-size:11px;font-weight:800;display:flex;align-items:center;justify-content:center;flex:none}
+
+/* ---- Android edge-to-edge: the native side sets --sbh / --nbh (status bar / nav bar height) ---- */
+:root{--sbh:0px;--nbh:0px}
+body{padding-top:var(--sbh);padding-bottom:calc(96px + var(--nbh))}
+.nav{bottom:var(--nbh)}
+.toast{top:calc(14px + var(--sbh))}
+/* the header's own colour continues up behind the status bar, so no strip of a different colour shows */
+.top::before{content:'';position:absolute;left:0;right:0;top:calc(-1 * var(--sbh,0px));height:var(--sbh,0px);background:inherit;pointer-events:none}
+/* ---- instant tab paint: skeleton while the shelf list loads ---- */
+.skl{padding:10px 14px}
+.skl-h{height:46px;border-radius:16px;margin-bottom:12px}
+.skl-b{height:76px;border-radius:18px;margin-bottom:10px}
+.skl-h,.skl-b{background:linear-gradient(90deg,#e9edf4 0%,#f6f8fc 45%,#e9edf4 90%);background-size:220% 100%;animation:sklsh 1.05s linear infinite}
+@keyframes sklsh{0%{background-position:120% 0}100%{background-position:-120% 0}}

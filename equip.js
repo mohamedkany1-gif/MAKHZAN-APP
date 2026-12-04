@@ -104,10 +104,14 @@
 
   let SEC = '', MQ = '';
 
+  // last painted shelf list: the tab shows it at once on the next visit, then refreshes itself
+  const SNAP = 'erp_items_snap_v1';
   const page = (t, p, body) => {
     // a late render must never overwrite the tab the user already moved to
     if (Q._cur && Q._cur !== location.hash) { try { window.__bumpData && window.__bumpData(); } catch (x) { } return; }
-    H().setPage(H().top(t, p) + body, 'items');
+    const html = H().top(t, p) + body;
+    H().setPage(html, 'items');
+    try { if (!MQ && !SEC && html.length < 300000) localStorage.setItem(SNAP, html); } catch (x) { }
   };
 
   const img = (r, th) => r.img_inline
@@ -296,7 +300,9 @@
     let tm;
     try {
       const ap = document.getElementById('app');
-      if (ap && !window.EQUIP_SEED) H().setPage('<div class=card>بحمّل المخزن...</div>', 'items');
+      let snap = ''; try { snap = localStorage.getItem(SNAP) || ''; } catch (x) { }
+      if (ap && location.hash === h0) H().setPage(snap || '<div class=skl><div class=skl-h></div><div class=skl-b></div><div class=skl-b></div><div class=skl-b></div><div class=skl-b></div></div>', 'items');
+      await new Promise(r => requestAnimationFrame(() => setTimeout(r, 0)));
       await Promise.race([Q._main(), new Promise((_, rj) => { tm = setTimeout(() => rj(new Error('تحميل المخزن اتأخر')), 30000); })]);
     } catch (x) {
       console.error('equip main', x);

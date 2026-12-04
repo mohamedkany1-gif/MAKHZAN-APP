@@ -152,8 +152,9 @@ ${reportTable()}`, 'home');
   A.lnPrint = id => { const i = S().items.find(x => x.id === id); document.getElementById('printRoot').innerHTML = `<div class=lbls>${Array(LN).fill(labelHTML(i)).join('')}</div>`; H().guard(async () => { try { await U.pdf('labels.pdf', document.getElementById('printRoot').innerHTML); } catch (z) { U.pdfFail(z); } }); };
 
   // ---------- QR scan (camera + file) ----------
-  let stream = null, raf = 0;
-  const stopCam = () => { cancelAnimationFrame(raf); if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; } };
+  let stream = null, raf = 0, pre = null;
+  const stopCam = () => { cancelAnimationFrame(raf); if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; } if (pre) { pre.then(s => { try { s.getTracks().forEach(t => t.stop()); } catch (e) { } }).catch(() => { }); pre = null; } };
+  X.qrWarm = function () { try { if (pre || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return; pre = navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false }); pre.catch(() => { pre = null; }); } catch (e) { } };
   window.addEventListener('hashchange', stopCam);
   function handleQR(txt) {
     const s = S(); txt = String(txt || '').trim(); stopCam();
@@ -162,11 +163,15 @@ ${reportTable()}`, 'home');
   }
   async function qr() {
     try { await window.Lib.load('jsqr'); } catch (x) { }
-    page('مسح QR', 'وجّه الكاميرا على الملصق', `<div class=card><div class=qrv><video id=qv playsinline muted></video><div class=qrf></div></div><div class=sm id=qmsg style="margin-top:8px">بيفتح الكاميرا...</div><label style="margin-top:10px">أو صورة فيها QR</label><input type=file accept="image/*" onchange="A.qrFile(this)"></div><button class="btn sec" onclick="history.back()">رجوع</button>`, 'search');
+    page('مسح QR', 'وجّه الكاميرا على الملصق', `<div class=card><div class=qrv id=qvv><video id=qv playsinline muted autoplay disablepictureinpicture></video><div class=qrf></div></div><div class=sm id=qmsg style="margin-top:8px"></div><label style="margin-top:10px">أو صورة فيها QR</label><label class="btn sec" style="margin:6px 0 0;display:block;text-align:center;font-size:15px">اختيار صورة<input type=file accept="image/*" hidden onchange="A.qrFile(this)"></label></div><button class="btn sec" onclick="history.back()">رجوع</button>`, 'search');
     try {
-      stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
-      const v = document.getElementById('qv'); v.srcObject = stream; await v.play();
-      document.getElementById('qmsg').textContent = 'بيدور على QR...';
+      const pending = pre || navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
+      pre = null;
+      stream = await pending;
+      const v = document.getElementById('qv'); if (!v) { stopCam(); return; }
+      v.srcObject = stream; try { v.muted = true; v.playsInline = true; await v.play(); } catch (e) { }
+      const box = document.getElementById('qvv'); if (box) box.classList.add('live');
+      const msg = document.getElementById('qmsg'); if (msg) msg.textContent = 'بيدور على QR...';
       const cv = document.createElement('canvas'), cx = cv.getContext('2d', { willReadFrequently: true });
       const tick = () => { if (!stream) return; if (v.videoWidth) { cv.width = v.videoWidth; cv.height = v.videoHeight; cx.drawImage(v, 0, 0); const d = cx.getImageData(0, 0, cv.width, cv.height), r = window.jsQR && jsQR(d.data, d.width, d.height); if (r && r.data) return handleQR(r.data); } raf = requestAnimationFrame(tick); };
       tick();

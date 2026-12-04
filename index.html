@@ -33,29 +33,42 @@ transition:opacity .22s ease
 }
 #spl .splw{
 position:relative;
-width:112px;
-height:112px;
+width:180px;
+height:180px;
 display:flex;
 align-items:center;
 justify-content:center
 }
 #spl .splb{
 position:absolute;
-left:-52px;
-top:-52px;
-width:216px;
-height:216px;
+left:-170px;
+top:-170px;
+width:520px;
+height:520px;
 border-radius:50%;
-background:radial-gradient(circle,rgba(255,214,102,.85),rgba(255,214,102,0) 70%);
+background:radial-gradient(circle,rgba(255,206,86,.95),rgba(255,206,86,0) 70%);
 opacity:0;
 animation:splbloom .9s ease-out both
 }
+#spl .spls{
+position:absolute;
+left:-75px;
+top:-75px;
+width:330px;
+height:330px;
+border-radius:50%;
+background:conic-gradient(from 0deg,rgba(255,244,205,0) 0deg,rgba(255,244,205,0) 170deg,rgba(255,255,255,.98) 300deg,rgba(255,240,190,.75) 335deg,rgba(255,244,205,0) 360deg);
+-webkit-mask:radial-gradient(circle,transparent 133px,#000 140px,#000 152px,transparent 158px);
+mask:radial-gradient(circle,transparent 133px,#000 140px,#000 152px,transparent 158px);
+opacity:0;
+animation:splspin 1.2s linear infinite,splfade .9s ease-out both
+}
 #spl .splr{
 position:absolute;
-left:-15px;
-top:-15px;
-width:142px;
-height:142px;
+left:-75px;
+top:-75px;
+width:330px;
+height:330px;
 transform:rotate(-90deg);
 opacity:0;
 animation:splring .9s ease-out both
@@ -71,23 +84,32 @@ animation:splarc .9s ease-out both
 }
 #spl img{
 position:relative;
-width:112px;
-height:112px;
-border-radius:26px;
-box-shadow:0 10px 30px rgba(15,27,45,.28);
+width:180px;
+height:180px;
+border-radius:40px;
+box-shadow:0 14px 40px rgba(15,27,45,.3);
 animation:splpop .9s ease-out both
 }
 #spl.spld{opacity:0;pointer-events:none}
 @keyframes splpop{
-0%{opacity:0;transform:translateY(16px) scale(.86)}
+0%{opacity:0;transform:translateY(20px) scale(.88)}
 33%{opacity:1;transform:translateY(0) scale(1)}
 100%{opacity:1;transform:none}
 }
 @keyframes splbloom{
-0%{opacity:0;transform:scale(.85)}
-35%{opacity:.55;transform:scale(1)}
-75%{opacity:.25;transform:scale(1.08)}
-100%{opacity:.15;transform:scale(1.12)}
+0%{opacity:0;transform:scale(.82)}
+35%{opacity:.72;transform:scale(1)}
+75%{opacity:.4;transform:scale(1.08)}
+100%{opacity:.24;transform:scale(1.14)}
+}
+@keyframes splspin{
+0%{transform:rotate(0)}
+100%{transform:rotate(360deg)}
+}
+@keyframes splfade{
+0%,20%{opacity:0}
+42%{opacity:1}
+100%{opacity:.85}
 }
 @keyframes splring{
 0%,18%{opacity:0}
@@ -112,7 +134,7 @@ animation:splpop .9s ease-out both
 <body>
 
 <div id="spl">
-<div class="splw"><span class="splb"></span><svg class="splr" viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="52"/></svg><img src="icon-192.png" alt=""></div>
+<div class="splw"><span class="splb"></span><span class="spls"></span><svg class="splr" viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="52"/></svg><img src="icon-192.png" alt=""></div>
 </div>
 
 <script>
@@ -202,6 +224,9 @@ return P[n];
 <script src="cat_meta.js"></script>
 <script src="equip.js"></script>
 <script src="local.js"></script>
+<script>
+setTimeout(function(){try{if(window.Equip&&Equip.load)Equip.load();}catch(e){}},1400);
+</script>
 
 </body>
 </html>
