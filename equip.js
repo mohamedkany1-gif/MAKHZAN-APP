@@ -110,7 +110,13 @@
     // a late render must never overwrite the tab the user already moved to
     if (Q._cur && Q._cur !== location.hash) { try { window.__bumpData && window.__bumpData(); } catch (x) { } return; }
     const html = H().top(t, p) + body;
+    // same markup as what is already on screen (the cached snapshot): do not redraw, keep scroll and taps
+    const ap0 = document.getElementById('app');
+    if (ap0 && ap0.__eqHtml === html && ap0.querySelector('#eql')) { Q._painted = true; return; }
+    // launch warm-up: only build the cached snapshot, draw nothing
+    if (Q._dry && !Q._cur) { try { if (!MQ && !SEC && html.length < 300000) localStorage.setItem(SNAP, html); } catch (x) { } return; }
     H().setPage(html, 'items');
+    if (ap0) ap0.__eqHtml = html;
     try { if (!MQ && !SEC && html.length < 300000) localStorage.setItem(SNAP, html); } catch (x) { }
   };
 
@@ -285,12 +291,21 @@
     );
 
     for (const n of order) {
-      const ok = await Q.loadImg(n);
-      if (ok && /#\/items/.test(location.hash) &&
-        (!SEC || SEC === IMG_SECS[n]) && !MQ) {
-        Q.main();
-      }
+      await Q.loadImg(n);
+      // no re-render here: each image file used to wipe and rebuild the shelf list (skeleton flash, lost taps)
+      await new Promise(r => setTimeout(r, 120));
     }
+  };
+
+  // launch warm-up (after the first screen is drawn): load the data and save the shelf snapshot, so the very first open is instant
+  Q.warm = async () => {
+    try {
+      if (Q._cur) return;
+      let have = ''; try { have = localStorage.getItem(SNAP) || ''; } catch (x) { }
+      if (have) { Q.preload(); return; }
+      Q._dry = true;
+      await Q._main();
+    } catch (x) { } finally { Q._dry = false; }
   };
 
   // never leave a blank page: show a loading card with the tab bar at once, and a readable error with retry if loading fails or hangs
@@ -301,7 +316,7 @@
     try {
       const ap = document.getElementById('app');
       let snap = ''; try { snap = localStorage.getItem(SNAP) || ''; } catch (x) { }
-      if (ap && location.hash === h0) H().setPage(snap || '<div class=skl><div class=skl-h></div><div class=skl-b></div><div class=skl-b></div><div class=skl-b></div><div class=skl-b></div></div>', 'items');
+      if (ap && location.hash === h0) { ap.__eqHtml = snap; } if (ap && location.hash === h0) H().setPage(snap || '<div class=skl><div class=skl-h></div><div class=skl-b></div><div class=skl-b></div><div class=skl-b></div><div class=skl-b></div></div>', 'items');
       await new Promise(r => requestAnimationFrame(() => setTimeout(r, 0)));
       await Promise.race([Q._main(), new Promise((_, rj) => { tm = setTimeout(() => rj(new Error('تحميل المخزن اتأخر')), 30000); })]);
     } catch (x) {

@@ -911,6 +911,7 @@ ${dev ? '' : '<div class=lgl><span onclick="A.forgot()">كلم مدير المخ
     // automatic backup if the last one is older than a day (server cron does it too when enabled)
     DB.step && DB.step('فتح الشاشة');
     await route();
+    setTimeout(() => { try { window.Equip && Equip.warm && Equip.warm(); } catch (x) { } }, 0);
     try { window.__splashDone && window.__splashDone(); } catch (x) { }
     setTimeout(() => { DB.lastBackupAt().then(lb => { if (!lb || Date.now() - new Date(lb) > 864e5) return DB.makeBackup('auto'); }).catch(x => console.warn('auto backup', x)); }, 2500);
     // نحمّل المعدات في الخلفية عشان أول ضغطة على «المخزن» متستناش
