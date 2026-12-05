@@ -119,7 +119,7 @@
       if (st && st.dv === __DV) {
         stashNow(); STASH.delete(key);
         document.body.classList.remove('lg'); app.innerHTML = ''; app.appendChild(st.node); shellMetrics();
-        STASH_KEY = key; hydrate(); window.scrollTo(0, st.y || 0);
+        STASH_KEY = key; hydrate(); netTint(); window.scrollTo(0, st.y || 0);
         return;
       }
     }
@@ -151,6 +151,33 @@
     } catch (x) { console.error(x); app.innerHTML = '<div class=card>حصلت مشكلة في الشاشة: ' + e(x.message) + '</div>' + nav('home'); }
   }
   A.go = h => { location.hash = h; };
+  // the home avatar letter: green when online; offline it spins into a red dot (and back when the net returns). Follows the phone's connection state, no reload
+  let NT = [];
+  const netTint = () => {
+    try {
+      NT.forEach(clearTimeout); NT = [];
+      const avs = [...document.querySelectorAll('.hv-av')];
+      if (navigator.onLine === false) { avs.forEach(x => { x.classList.remove('avok'); x.classList.add('off'); }); return; }
+      if (!avs.some(x => x.classList.contains('off'))) return;
+      // net is back: red dot stays a moment, turns green, then spins back into the letter
+      NT.push(setTimeout(() => avs.forEach(x => x.classList.add('avok')), 400));
+      NT.push(setTimeout(() => avs.forEach(x => x.classList.remove('off')), 1200));
+      NT.push(setTimeout(() => avs.forEach(x => x.classList.remove('avok')), 1900));
+    } catch (x) { }
+  };
+  window.addEventListener('online', netTint); window.addEventListener('offline', netTint);
+  // phone system back (called from the APK): go back one screen inside the app; at the home screen tell the APK to leave
+  A.sysBack = () => {
+    try {
+      const h = location.hash || '#/home';
+      if (h === '#/home' || h === '#/' || h === '' || /login/.test(location.search)) return 'exit';
+      const before = h;
+      const parent = /^#\/equip\/[^/]+/.test(h) ? '#/items' : '#/home';
+      history.back();
+      setTimeout(() => { if ((location.hash || '#/home') === before) location.hash = parent; }, 300);
+      return 'back';
+    } catch (x) { return 'exit'; }
+  };
   const ownerName = () => {
     if (DB.mode === 'cloud') {
       const u = DB.user || {}, md = u.user_metadata || {};
@@ -309,7 +336,7 @@ ${dr.map(x => { const tt = (U.DOC_TYPES[x.F.doc.doc_type] || {}).title || x.type
     const ops = recent.map(d => { const ls = linesOf(d.id).filter(l => !l.struck), l0 = ls[0] || {}, k = dirk(d.doc_type); return `<div class=op onclick="A.go('#/doc/${d.id}')"><span class="tpb ${k === 'in' ? 'i' : 'o'}">${e((U.DOC_TYPES[d.doc_type] || {}).ar || '')}</span><div><b>${e(l0.description || d.eq_description || d.customer || ('إذن ' + (d.doc_no || '')))}</b><span class=g>${e(d.doc_no || '')} · ${ls.length} بند${l0.sn ? ' · SN ' + e(l0.sn) : ''} · ${e(U.fmtDate(d.doc_date))}</span></div></div>`; }).join('');
     const nm = ownerName(), initial = e(String(nm || '').trim().charAt(0) || 'م');
     const tl = recent.map(d => { const ls = linesOf(d.id).filter(l => !l.struck), l0 = ls[0] || {}, k = dirk(d.doc_type); return `<div class=hv-it onclick="A.go('#/doc/${d.id}')"><div class="hv-dot ${k === 'in' ? 'i' : 'o'}">${k === 'in' ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 11l5 5 5-5"/></svg>' : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21V9M7 13l5-5 5 5"/></svg>'}</div><div class=hv-c><span class=hv-k>${e(U.fmtDate(d.doc_date))}</span><b>${e(l0.description || d.eq_description || d.customer || ('إذن ' + (d.doc_no || '')))}</b><div class=hv-g>${e((U.DOC_TYPES[d.doc_type] || {}).ar || '')}${d.doc_no ? ' · ' + e(d.doc_no) : ''} · ${ls.length} بند${l0.sn ? ' · SN ' + e(l0.sn) : ''}</div></div></div>`; }).join('');
-    setPage(`<div class=hv><div class=hv-top><div><small>المخزن الرئيسي</small><h1>أهلاً يا ${e(nm)}</h1></div><div class=hv-av onclick="A.go('#/settings')">${initial}</div></div>${draftCard}
+    setPage(`<div class=hv><div class=hv-top><div><small>المخزن الرئيسي</small><h1>أهلاً يا ${e(nm)}</h1></div><div class="hv-av${navigator.onLine === false ? ' off' : ''}" onclick="A.go('#/settings')"><span class=av-k>${initial}</span><i class=av-d></i></div></div>${draftCard}
 <div class=hv-sr onclick="A.go('#/search')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><span>دوّر على صنف أو إذن أو SN</span></div>
 <div class=hv-big><div class="hv-row in" onclick="A.psFor('entry')"><div class=hv-ic><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 11l5 5 5-5M5 21h14"/></svg></div><div class=hv-t><b>استلام</b><span>صوّر المعدة وسجّلها في المخزن</span></div><svg class=hv-ch viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg></div><div class="hv-row out" onclick="A.psFor('delivery')"><div class=hv-ic><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21V9M7 13l5-5 5 5M5 3h14"/></svg></div><div class=hv-t><b>تسليم</b><span>صوّر المعدة وسلّمها للعميل</span></div><svg class=hv-ch viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg></div></div>
 <input type=file id=impf accept=".xlsx" hidden onchange="A.importDoc(this)">

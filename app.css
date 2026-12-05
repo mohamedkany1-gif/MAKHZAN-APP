@@ -477,7 +477,7 @@ input,select,textarea{background:#fff;color:var(--tx);border:1px solid #CBD3DF;b
 /* home v79 (new layout, own class names) */
 .hv{background:#fff;padding-bottom:18px}.hv svg{width:24px;height:24px;flex:none}
 .hv-top{padding:22px 18px 6px;display:flex;justify-content:space-between;align-items:center}.hv-top h1{font-size:22px;font-weight:800;color:#0F1B2D}.hv-top small{display:block;color:#6b7690;font-size:12.5px}
-.hv-av{width:44px;height:44px;border-radius:50%;background:#0F1B2D;color:#F59E0B;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:18px;cursor:pointer;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+.hv-av{width:44px;height:44px;border-radius:50%;background:#0F1B2D;color:#22C55E;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:18px;cursor:pointer;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
 .hv-sr{margin:8px 18px 0;background:#f1f4f9;border-radius:16px;padding:13px 14px;display:flex;gap:10px;color:#7a869e;font-size:14px;align-items:center;cursor:pointer}
 .hv-big{margin:16px 18px 0;display:flex;flex-direction:column;gap:10px}
 .hv-row{display:flex;align-items:center;gap:14px;border-radius:20px;padding:16px;cursor:pointer}.hv-row.in{background:#F59E0B;color:#1d1300}.hv-row.out{background:#0F1B2D;color:#fff}
@@ -566,3 +566,12 @@ input,textarea,select{-webkit-user-select:text;user-select:text}
 /* no text selection / copy anywhere except typing fields */
 body,body *{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 input,textarea,select,[contenteditable="true"]{-webkit-user-select:text;user-select:text}
+
+
+/* connection state on the home avatar: green letter online, red dot offline (spins between them only when the state changes) */
+.hv-av{position:relative}
+.hv-av .av-k{display:inline-block;transition:transform .6s ease-in-out,opacity .6s ease-in-out}
+.hv-av .av-d{position:absolute;left:50%;top:50%;width:14px;height:14px;margin:-7px 0 0 -7px;border-radius:50%;background:#EF4444;opacity:0;transform:rotate(0deg) scale(0);transition:transform .6s ease-in-out,opacity .6s ease-in-out,background-color .3s}
+.hv-av.off .av-k{transform:rotate(360deg) scale(.1);opacity:0}
+.hv-av.off .av-d{transform:rotate(360deg) scale(1);opacity:1}
+.hv-av.avok .av-d{background:#22C55E}
