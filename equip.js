@@ -366,7 +366,7 @@
   };
 
   Q.media = () => Q._mp || (Q._mp = (async () => {
-    if (!(window.EQUIP_SEED || []).some(s => s.photo === 1)) return;
+    if (!(window.EQUIP_SEED || []).some(s => s.photo === 1 || s.photo === '1' || s.photo === true)) return;
     // المصغّرات (390 كيلو) بتوصل الأول وبتظهر على طول، والصورة الكاملة (3 ميجا) بتيجي بعدها في الخلفية
     const th = await new Promise(res => {
       if (window.EQUIP_THUMB) return res(true);
