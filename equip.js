@@ -135,7 +135,7 @@
   };
 
   const img = (r, th) => (th ? '' : (r.img_full || '')) || r.img_inline
-    ? `<img class=eqi src="${e(th && r.img_thumb ? r.img_thumb : r.img_inline)}" data-full="1">`
+    ? `<img class=eqi loading=lazy decoding=async src="${e(th && r.img_thumb ? r.img_thumb : r.img_inline)}" data-full="1">`
     : r.pend ? '<div class="eqi eqn">بتتحمّل</div>'
     : r.image_path
       ? `<img class="eqi ph" data-p="${e(r.image_path)}">`
