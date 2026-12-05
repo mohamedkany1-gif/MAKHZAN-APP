@@ -115,6 +115,20 @@
     if (ap0 && ap0.__eqHtml === html && ap0.querySelector('#eql')) { Q._painted = true; return; }
     // launch warm-up: only build the cached snapshot, draw nothing
     if (Q._dry && !Q._cur) { try { if (!MQ && !SEC && html.length < 300000) localStorage.setItem(SNAP, html); } catch (x) { } return; }
+    // typing in the search box: swap only the results, so the box keeps focus and the keyboard (Arabic input) is not restarted on every key
+    try {
+      const ai = document.activeElement;
+      if (Q._srch && ai && ai.matches && ai.matches('input[placeholder^="ابحث"]') && ap0 && ap0.contains(ai) && ap0.querySelector('#eql')) {
+        const tp = document.createElement('div'); tp.innerHTML = html;
+        const nl = tp.querySelector('#eql');
+        if (nl) {
+          ap0.querySelector('#eql').innerHTML = nl.innerHTML;
+          const os = ap0.querySelector('#eqsent'), ns = tp.querySelector('#eqsent');
+          if (os && !ns) os.remove(); else if (!os && ns) ap0.querySelector('#eql').insertAdjacentElement('afterend', ns);
+          ap0.__eqHtml = null; return;
+        }
+      }
+    } catch (x) { }
     H().setPage(html, 'items');
     if (ap0) ap0.__eqHtml = html;
     try { if (!MQ && !SEC && html.length < 300000) localStorage.setItem(SNAP, html); } catch (x) { }
@@ -122,6 +136,7 @@
 
   const img = (r, th) => r.img_inline
     ? `<img class=eqi src="${e(th && r.img_thumb ? r.img_thumb : r.img_inline)}" data-full="1">`
+    : r.pend ? '<div class="eqi eqn"></div>'
     : r.image_path
       ? `<img class="eqi ph" data-p="${e(r.image_path)}">`
       : '<div class="eqi eqn">لا توجد صورة</div>';
@@ -141,6 +156,8 @@
     is_builtin: true,
     sort: i
   });
+
+  const MM = k => (window.EQUIP_MEDIA || {})[k] || {};
 
   const SEEDS = () => (window.EQUIP_SEED || []).concat(
     (window.EQUIP_SEED2 || []).map(s => Object.assign({ isnew: true }, s))
@@ -231,9 +248,10 @@
           const s = r.seed_key && bySeed.get(r.seed_key);
           return (s && r.is_builtin)
             ? Object.assign({}, r, {
-                img_inline: s.photo || s.img || (window.EQIMG || {})[s.key] || '',
-                img_thumb: s.thumb || '',
-                gallery: s.gallery || null
+                img_inline: MM(s.key).photo || (typeof s.photo === 'string' ? s.photo : '') || s.img || (window.EQIMG || {})[s.key] || '',
+                img_thumb: MM(s.key).thumb || (typeof s.thumb === 'string' ? s.thumb : ''),
+                gallery: MM(s.key).gallery || s.gallery || null,
+                pend: !!(s.photo && typeof s.photo !== 'string' && !MM(s.key).photo)
               })
             : r;
         });
@@ -266,7 +284,7 @@
   Q.loadImg = n => IMG_P[n] || (IMG_P[n] = new Promise(res => {
     const s = document.createElement('script');
     s.src = 'cat_img_' + n + '.js';
-    s.onload = () => res(true);
+    s.onload = () => { try { Q.patchImgs(); } catch (x) { } res(true); };
     s.onerror = () => {
       delete IMG_P[n];
       res(false);
@@ -274,16 +292,68 @@
     document.head.appendChild(s);
   }));
 
+  // photos of catalog items come from cat_img_N.js: put them onto the rows and the drawn cards in place (no re-render)
+  let PT = 0;
+  Q.patchImgs = () => {
+    const M = window.EQIMG || {};
+    const rows = (S() && S().equip) || [];
+    const ch = [];
+    rows.forEach(r => {
+      if (r.seed_key && r.is_builtin && !r.img_inline && !r.image_path && M[r.seed_key]) { r.img_inline = M[r.seed_key]; r.pend = false; ch.push(r); }
+    });
+    if (!ch.length) return;
+    const ids = new Set(ch.map(r => r.id));
+    document.querySelectorAll('.eqc[onclick*="#/equip/"]').forEach(c => {
+      const id = ((c.getAttribute('onclick') || '').match(/#\/equip\/([^']+)/) || [])[1];
+      if (!ids.has(id)) return;
+      const r = rows.find(x => x.id === id);
+      const o = c.querySelector('.eqi'); if (o && r) o.outerHTML = img(r, 1);
+    });
+    clearTimeout(PT);
+    PT = setTimeout(() => {
+      const ap = document.getElementById('app');
+      if (ap && location.hash === '#/items' && !MQ && !SEC && !(Q._more && Q._more.n > 20)) {
+        try { const nv = ap.querySelector(':scope > .nav'); let h = ap.innerHTML; if (nv) h = h.replace(nv.outerHTML, ''); if (h.length < 300000 && ap.querySelector('#eql')) { localStorage.setItem(SNAP, h); ap.__eqHtml = h; } } catch (x) { }
+      }
+    }, 500);
+    if (/^#\/equip\/[^/]+$/.test(location.hash)) { try { const id = location.hash.split('/')[2]; if (ids.has(id)) view(id); } catch (x) { } }
+  };
+
   Q.loadAllImgs = async () => {
     if (!window.EQUIP_SEED2) return;
     for (let n = 0; n < IMG_SECS.length; n++) await Q.loadImg(n);
   };
+
+  // photos (3MB) are a separate file: loaded in the background, then patched into the rows and the drawn cards in place
+  Q.media = () => Q._mp || (Q._mp = (async () => {
+    if (!(window.EQUIP_SEED || []).some(s => s.photo === 1)) return;
+    try { await window.Lib.load('equip_media'); } catch (x) { Q._mp = null; return; }
+    const M = window.EQUIP_MEDIA || {};
+    (S().equip || []).forEach(r => {
+      const m = r.seed_key && r.is_builtin && M[r.seed_key];
+      if (m) { r.img_inline = m.photo || r.img_inline; r.img_thumb = m.thumb || r.img_thumb || ''; r.gallery = m.gallery || r.gallery; r.pend = false; }
+    });
+    document.querySelectorAll('.eqc[onclick*="#/equip/"]').forEach(c => {
+      const id = ((c.getAttribute('onclick') || '').match(/#\/equip\/([^']+)/) || [])[1];
+      const r = (S().equip || []).find(x => x.id === id);
+      if (!r || !r.seed_key || !M[r.seed_key]) return;
+      const o = c.querySelector('.eqi'); if (o) o.outerHTML = img(r, 1);
+      if (r.gallery && r.gallery.length > 1 && !c.querySelector('.eqgc')) c.insertAdjacentHTML('afterbegin', `<span class=eqgc>${r.gallery.length} صور</span>`);
+    });
+    const ap = document.getElementById('app');
+    if (ap && location.hash === '#/items' && !MQ && !SEC && !(Q._more && Q._more.n > 20)) {
+      try { const nv = ap.querySelector(':scope > .nav'); let h = ap.innerHTML; if (nv) h = h.replace(nv.outerHTML, ''); if (h.length < 300000 && ap.querySelector('#eql')) { localStorage.setItem(SNAP, h); ap.__eqHtml = h; } } catch (x) { }
+    }
+    if (/^#\/equip\/[^/]+$/.test(location.hash)) { try { view(location.hash.split('/')[2]); } catch (x) { } }
+    else if (location.hash !== '#/items' && !Q._cur) { try { Q._dry = true; await Q._main(); } catch (x) { } finally { Q._dry = false; } }
+  })());
 
   let BG = false;
 
   const bgImgs = async () => {
     if (BG || !window.EQUIP_SEED2) return;
     BG = true;
+    try { await Q.media(); } catch (x) { }
 
     const order = IMG_SECS.map((_, n) => n).sort(
       (a, b) => (IMG_SECS[a] === SEC ? -1 : 0) -
@@ -305,24 +375,28 @@
       if (have) { Q.preload(); return; }
       Q._dry = true;
       await Q._main();
+      Q._dry = false;
+      Q.media();
     } catch (x) { } finally { Q._dry = false; }
   };
 
   // never leave a blank page: show a loading card with the tab bar at once, and a readable error with retry if loading fails or hangs
   Q.main = async function () {
     const h0 = location.hash, mine = {};
+    let PAINTED = false;
     Q._cur = h0; Q._tok = mine;
     let tm;
     try {
       const ap = document.getElementById('app');
       let snap = ''; try { snap = localStorage.getItem(SNAP) || ''; } catch (x) { }
+      PAINTED = !!snap;
       if (ap && location.hash === h0) { ap.__eqHtml = snap; } if (ap && location.hash === h0) H().setPage(snap || '<div class=skl><div class=skl-h></div><div class=skl-b></div><div class=skl-b></div><div class=skl-b></div><div class=skl-b></div></div>', 'items');
       await new Promise(r => requestAnimationFrame(() => setTimeout(r, 0)));
       await Promise.race([Q._main(), new Promise((_, rj) => { tm = setTimeout(() => rj(new Error('تحميل المخزن اتأخر')), 30000); })]);
     } catch (x) {
       console.error('equip main', x);
       Q._loadPromise = null;
-      if (location.hash === h0) H().setPage('<div class=card>مش قادر يفتح المخزن: ' + String((x && x.message) || x).replace(/[<>&]/g, '') + '<br><br><span class=chip onclick="location.reload()">إعادة المحاولة</span></div>', 'items');
+      if (location.hash === h0 && !PAINTED) H().setPage('<div class=card>مش قادر يفتح المخزن: ' + String((x && x.message) || x).replace(/[<>&]/g, '') + '<br><br><span class=chip onclick="location.reload()">إعادة المحاولة</span></div>', 'items');
     } finally {
       clearTimeout(tm);
       if (Q._tok === mine) Q._cur = null;
@@ -334,7 +408,7 @@
       Q.loadImg(IMG_SECS.indexOf(SEC));
     }
 
-    setTimeout(bgImgs, 300);
+    if (!Q._dry) setTimeout(bgImgs, 300);
 
     await Q.load();
 
@@ -421,6 +495,12 @@
     clearTimeout(SEARCH_TIMER);
 
     SEARCH_TIMER = setTimeout(() => {
+      const i0 = document.querySelector('input[placeholder^="ابحث"]');
+      if (i0 && document.activeElement === i0 && document.getElementById('eql') && /^#\/items/.test(location.hash)) {
+        Q._srch = true;
+        Q._main().then(() => { try { Q.progressive(); } catch (x) { } }).catch(() => { }).finally(() => { Q._srch = false; });
+        return;
+      }
       Q.main().then(() => {
         const i = document.querySelector('input[placeholder^="ابحث"]');
         if (i) {
@@ -631,6 +711,7 @@
     }
 
     await Q.load();
+    try { Q.media(); } catch (x) { }
 
     const r = S().equip.find(x => x.id === id);
     if (!r) return A.go('#/items');
@@ -770,6 +851,7 @@
     }
 
     delete row.isNew;
+    delete row.pend;
     delete row.gallery;
     delete row.img_thumb;
 

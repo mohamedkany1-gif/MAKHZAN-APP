@@ -32,6 +32,10 @@ function again(){
   try{ if(window.MakhzanNative && MakhzanNative.retry){ MakhzanNative.retry(); return; } }catch(e){}
   location.replace(APP);
 }
+try{
+  var K='mk_auto_retry',now=Date.now(),last=+(localStorage.getItem(K)||0);
+  if(now-last>10000){ localStorage.setItem(K,String(now)); setTimeout(again,300); }
+}catch(e){}
 </script>
 </body>
 </html>

@@ -111,7 +111,12 @@
   DB.login = async function (name, password) {
     if (!cloud) return;
     const r = await sb.auth.signInWithPassword({ email: DB.nameToEmail(name), password });
-    if (r.error) throw new Error('الاسم أو كلمة السر غلط');
+    if (r.error) {
+      // only a real rejection of the name/password says "wrong"; a network error, timeout, rate limit or server error is not a wrong password
+      const st = r.error.status, bad = (st === 400 || st === 401 || st === 403 || st === 422) && r.error.name !== 'AuthRetryableFetchError';
+      if (!bad) { const x = new Error('مفيش اتصال بالسيرفر دلوقتي'); x.net = true; throw x; }
+      throw new Error('الاسم أو كلمة السر غلط');
+    }
   };
   DB.changePassword = async function (pw) { if (!cloud) return; const r = await sb.auth.updateUser({ password: pw }); if (r.error) throw new Error('مقدرتش أغيّر كلمة السر. جرّب كلمة أقوى أو سجّل دخول تاني.'); };
   // admin only (the server checks the role again; these are not hidden-button security)
