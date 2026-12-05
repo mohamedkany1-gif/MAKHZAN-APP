@@ -134,9 +134,9 @@
     try { if (!MQ && !SEC && html.length < 300000) localStorage.setItem(SNAP, html); } catch (x) { }
   };
 
-  const img = (r, th) => r.img_inline
+  const img = (r, th) => (th ? '' : (r.img_full || '')) || r.img_inline
     ? `<img class=eqi src="${e(th && r.img_thumb ? r.img_thumb : r.img_inline)}" data-full="1">`
-    : r.pend ? '<div class="eqi eqn"></div>'
+    : r.pend ? '<div class="eqi eqn">بتتحمّل</div>'
     : r.image_path
       ? `<img class="eqi ph" data-p="${e(r.image_path)}">`
       : '<div class="eqi eqn">لا توجد صورة</div>';
@@ -256,10 +256,10 @@
           const s = r.seed_key && bySeed.get(r.seed_key);
           return (s && r.is_builtin)
             ? Object.assign({}, r, {
-                img_inline: MM(s.key).photo || (typeof s.photo === 'string' ? s.photo : '') || s.img || (window.EQIMG || {})[s.key] || '',
-                img_thumb: MM(s.key).thumb || (typeof s.thumb === 'string' ? s.thumb : ''),
+                img_inline: TH()[s.key] || MM(s.key).photo || (typeof s.photo === 'string' ? s.photo : '') || s.img || (window.EQIMG || {})[s.key] || '',
+                img_thumb: MM(s.key).thumb || (typeof s.thumb === 'string' ? s.thumb : '') || TH()[s.key] || '',
                 gallery: MM(s.key).gallery || s.gallery || null,
-                pend: !!(s.photo && typeof s.photo !== 'string' && !MM(s.key).photo)
+                pend: !!(s.photo && typeof s.photo !== 'string' && !MM(s.key).photo && !TH()[s.key])
               })
             : r;
         });
@@ -307,7 +307,10 @@
     const rows = (S() && S().equip) || [];
     const ch = [];
     rows.forEach(r => {
-      if (r.seed_key && r.is_builtin && !r.img_inline && !r.image_path && M[r.seed_key]) { r.img_inline = M[r.seed_key]; r.pend = false; ch.push(r); }
+      if (r.seed_key && r.is_builtin && M[r.seed_key]) {
+        r.img_full = M[r.seed_key];
+        if (!r.img_inline && !r.image_path) { r.img_inline = M[r.seed_key]; r.pend = false; ch.push(r); }
+      }
     });
     if (!ch.length) return;
     const ids = new Set(ch.map(r => r.id));
@@ -333,13 +336,25 @@
   };
 
   // photos (3MB) are a separate file: loaded in the background, then patched into the rows and the drawn cards in place
-  Q.media = () => Q._mp || (Q._mp = (async () => {
-    if (!(window.EQUIP_SEED || []).some(s => s.photo === 1)) return;
-    try { await window.Lib.load('equip_media'); } catch (x) { Q._mp = null; return; }
-    const M = window.EQUIP_MEDIA || {};
+  const TH = () => window.EQUIP_THUMB || {};
+  // بتلزق الصور في الصفوف وفي الكروت اللي على الشاشة من غير ما تعيد رسم التاب
+  const applyMedia = (M, full) => {
+    if (!M) return;
     (S().equip || []).forEach(r => {
       const m = r.seed_key && r.is_builtin && M[r.seed_key];
-      if (m) { r.img_inline = m.photo || r.img_inline; r.img_thumb = m.thumb || r.img_thumb || ''; r.gallery = m.gallery || r.gallery; r.pend = false; }
+      if (!m) return;
+      if (full) {
+        if (typeof m === 'string') { r.img_inline = m; }
+        else {
+          if (m.photo) r.img_inline = m.photo;
+          if (m.thumb) r.img_thumb = m.thumb;
+          if (m.gallery) r.gallery = m.gallery;
+        }
+      } else {
+        r.img_inline = typeof m === 'string' ? m : (m.photo || r.img_inline);
+        if (typeof m === 'object' && m.thumb) r.img_thumb = m.thumb;
+      }
+      r.pend = false;
     });
     document.querySelectorAll('.eqc[onclick*="#/equip/"]').forEach(c => {
       const id = ((c.getAttribute('onclick') || '').match(/#\/equip\/([^']+)/) || [])[1];
@@ -348,6 +363,25 @@
       const o = c.querySelector('.eqi'); if (o) o.outerHTML = img(r, 1);
       if (r.gallery && r.gallery.length > 1 && !c.querySelector('.eqgc')) c.insertAdjacentHTML('afterbegin', `<span class=eqgc>${r.gallery.length} صور</span>`);
     });
+  };
+
+  Q.media = () => Q._mp || (Q._mp = (async () => {
+    if (!(window.EQUIP_SEED || []).some(s => s.photo === 1)) return;
+    // المصغّرات (390 كيلو) بتوصل الأول وبتظهر على طول، والصورة الكاملة (3 ميجا) بتيجي بعدها في الخلفية
+    const th = await new Promise(res => {
+      if (window.EQUIP_THUMB) return res(true);
+      if (window._THP) return window._THP.then(res);
+      window._THP = new Promise(r => {
+        const sc = document.createElement('script');
+        sc.src = 'equip_thumb.js';
+        sc.onload = () => r(true);
+        sc.onerror = () => { window._THP = null; r(false); };
+        document.head.appendChild(sc);
+      });
+      window._THP.then(res);
+    });
+    if (!th) { Q._mp = null; return; }
+    applyMedia(TH(), false);
     const ap = document.getElementById('app');
     if (ap && location.hash === '#/items' && !MQ && !SEC && !(Q._more && Q._more.n > 20)) {
       try { const nv = ap.querySelector(':scope > .nav'); let h = ap.innerHTML; if (nv) h = h.replace(nv.outerHTML, ''); if (h.length < 300000 && ap.querySelector('#eql')) { localStorage.setItem(SNAP, h); ap.__eqHtml = h; } } catch (x) { }
@@ -359,7 +393,7 @@
   let BG = false;
 
   const bgImgs = async () => {
-    if (BG || !window.EQUIP_SEED2) return;
+    if (BG) return;
     BG = true;
     try { await Q.media(); } catch (x) { }
 
@@ -412,9 +446,7 @@
   };
 
   Q._main = async function () {
-    if (window.EQUIP_SEED2 && SEC) {
-      Q.loadImg(IMG_SECS.indexOf(SEC));
-    }
+    if (window.EQUIP_SEED2 && SEC) { Q.loadImg(IMG_SECS.indexOf(SEC)); }
 
     if (!Q._dry) setTimeout(bgImgs, 300);
 
