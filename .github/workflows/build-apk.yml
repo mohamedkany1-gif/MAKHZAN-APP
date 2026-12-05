@@ -67,6 +67,8 @@ jobs:
           import android.view.View;
           import android.view.WindowInsets;
           import android.view.WindowManager;
+          import android.webkit.ValueCallback;
+          import androidx.activity.OnBackPressedCallback;
           import com.getcapacitor.Bridge;
           import com.getcapacitor.BridgeActivity;
 
@@ -78,6 +80,24 @@ jobs:
               @Override
               public void onCreate(Bundle savedInstanceState) {
                   super.onCreate(savedInstanceState);
+                  try {
+            getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+                @Override
+                public void handleOnBackPressed() {
+                    try {
+                        Bridge b = getBridge();
+                        if (b == null || b.getWebView() == null) { moveTaskToBack(true); return; }
+                        b.getWebView().evaluateJavascript("(function(){try{return (window.A&&A.sysBack)?A.sysBack():'exit'}catch(e){return 'exit'}})()", new ValueCallback<String>() {
+                            @Override
+                            public void onReceiveValue(String v) {
+                                if (v != null && v.contains("back")) return;
+                                moveTaskToBack(true);
+                            }
+                        });
+                    } catch (Throwable t) { moveTaskToBack(true); }
+                }
+            });
+                  } catch (Throwable t) { }
                   try {
             final android.webkit.WebView wv = getBridge() == null ? null : getBridge().getWebView();
             if (wv != null) {
@@ -142,6 +162,7 @@ jobs:
           JAVA
           [ -n "$PKG" ] || { echo "::error::package name not found"; exit 1; }
           sed -i "s/^package PKGPLACEHOLDER;/package $PKG;/" "$J"
+          grep -q 'sysBack' "$J" || { echo "::error::back handler patch failed"; exit 1; }
           grep -q 'pushInsets' "$J" || { echo "::error::MainActivity patch failed"; exit 1; }
           M=android/app/src/main/AndroidManifest.xml
           grep -q 'android.permission.CAMERA' "$M" || sed -i 's#<uses-permission android:name="android.permission.INTERNET" />#&\n    <uses-permission android:name="android.permission.CAMERA" />\n    <uses-feature android:name="android.hardware.camera" android:required="false" />\n    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />#' "$M"
