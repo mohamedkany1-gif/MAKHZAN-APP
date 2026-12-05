@@ -151,21 +151,45 @@
     } catch (x) { console.error(x); app.innerHTML = '<div class=card>حصلت مشكلة في الشاشة: ' + e(x.message) + '</div>' + nav('home'); }
   }
   A.go = h => { location.hash = h; };
-  // the home avatar letter: green when online; offline it spins into a red dot (and back when the net returns). Follows the phone's connection state, no reload
-  let NT = [];
+  // the home avatar letter: green while the server is actually reachable. Any real connection failure spins it into a red dot at once; a light check every 12s (4s timeout, never blocks the UI) brings it back with the same sequence. navigator.onLine stays an extra signal
+  let NT = [], SRV = true, SRV_SEQ = 0;
+  const netDown = () => navigator.onLine === false || !SRV;
   const netTint = () => {
     try {
       NT.forEach(clearTimeout); NT = [];
       const avs = [...document.querySelectorAll('.hv-av')];
-      if (navigator.onLine === false) { avs.forEach(x => { x.classList.remove('avok'); x.classList.add('off'); }); return; }
-      if (!avs.some(x => x.classList.contains('off'))) return;
-      // net is back: red dot stays a moment, turns green, then spins back into the letter
+      if (netDown()) { avs.forEach(x => { x.classList.remove('avok'); x.classList.add('off'); }); return; }
+      if (!avs.some(x => x.classList.contains('off'))) { avs.forEach(x => x.classList.remove('avok')); return; }
+      // connection is back: red dot stays a moment, turns green, then spins back into the letter
       NT.push(setTimeout(() => avs.forEach(x => x.classList.add('avok')), 400));
       NT.push(setTimeout(() => avs.forEach(x => x.classList.remove('off')), 1200));
       NT.push(setTimeout(() => avs.forEach(x => x.classList.remove('avok')), 1900));
     } catch (x) { }
   };
-  window.addEventListener('online', netTint); window.addEventListener('offline', netTint);
+  const netSet = ok => { try { SRV = ok !== false; netTint(); } catch (x) { } };
+  const srvCheck = async () => {
+    if (navigator.onLine === false || document.hidden) return;
+    const seq = ++SRV_SEQ;
+    try {
+      const ctl = new AbortController(); const tm = setTimeout(() => { try { ctl.abort(); } catch (x) { } }, 1000);
+      const r = await fetch(window.ERP_CONFIG.SUPABASE_URL + '/rest/v1/', { method: 'HEAD', headers: { apikey: window.ERP_CONFIG.SUPABASE_ANON_KEY }, cache: 'no-store', signal: ctl.signal });
+      clearTimeout(tm);
+      if (seq === SRV_SEQ) netSet(!!r && r.status < 500);
+    } catch (x) { if (seq === SRV_SEQ) netSet(false); }
+  };
+  // any real failed call to the server flips the dot at once (success alone does not flip it back; the checker does, so it never flickers)
+  const _fetch0 = window.fetch.bind(window);
+  window.fetch = (u, o) => {
+    const p = _fetch0(u, o);
+    try {
+      const url = typeof u === 'string' ? u : (u && u.url) || '';
+      if (url.indexOf('supabase.co') >= 0) p.catch(x => { netSet(false); throw x; });
+    } catch (x) { }
+    return p;
+  };
+  window.addEventListener('online', () => { srvCheck(); }); window.addEventListener('offline', netTint);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) srvCheck(); });
+  setInterval(srvCheck, 1500);
   // phone system back (called from the APK): go back one screen inside the app; at the home screen tell the APK to leave
   A.sysBack = () => {
     try {
@@ -336,7 +360,7 @@ ${dr.map(x => { const tt = (U.DOC_TYPES[x.F.doc.doc_type] || {}).title || x.type
     const ops = recent.map(d => { const ls = linesOf(d.id).filter(l => !l.struck), l0 = ls[0] || {}, k = dirk(d.doc_type); return `<div class=op onclick="A.go('#/doc/${d.id}')"><span class="tpb ${k === 'in' ? 'i' : 'o'}">${e((U.DOC_TYPES[d.doc_type] || {}).ar || '')}</span><div><b>${e(l0.description || d.eq_description || d.customer || ('إذن ' + (d.doc_no || '')))}</b><span class=g>${e(d.doc_no || '')} · ${ls.length} بند${l0.sn ? ' · SN ' + e(l0.sn) : ''} · ${e(U.fmtDate(d.doc_date))}</span></div></div>`; }).join('');
     const nm = ownerName(), initial = e(String(nm || '').trim().charAt(0) || 'م');
     const tl = recent.map(d => { const ls = linesOf(d.id).filter(l => !l.struck), l0 = ls[0] || {}, k = dirk(d.doc_type); return `<div class=hv-it onclick="A.go('#/doc/${d.id}')"><div class="hv-dot ${k === 'in' ? 'i' : 'o'}">${k === 'in' ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 11l5 5 5-5"/></svg>' : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21V9M7 13l5-5 5 5"/></svg>'}</div><div class=hv-c><span class=hv-k>${e(U.fmtDate(d.doc_date))}</span><b>${e(l0.description || d.eq_description || d.customer || ('إذن ' + (d.doc_no || '')))}</b><div class=hv-g>${e((U.DOC_TYPES[d.doc_type] || {}).ar || '')}${d.doc_no ? ' · ' + e(d.doc_no) : ''} · ${ls.length} بند${l0.sn ? ' · SN ' + e(l0.sn) : ''}</div></div></div>`; }).join('');
-    setPage(`<div class=hv><div class=hv-top><div><small>المخزن الرئيسي</small><h1>أهلاً يا ${e(nm)}</h1></div><div class="hv-av${navigator.onLine === false ? ' off' : ''}" onclick="A.go('#/settings')"><span class=av-k>${initial}</span><i class=av-d></i></div></div>${draftCard}
+    setPage(`<div class=hv><div class=hv-top><div><small>المخزن الرئيسي</small><h1>أهلاً يا ${e(nm)}</h1></div><div class="hv-av${netDown() ? ' off' : ''}" onclick="A.go('#/settings')"><span class=av-k>${initial}</span><i class=av-d></i></div></div>${draftCard}
 <div class=hv-sr onclick="A.go('#/search')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><span>دوّر على صنف أو إذن أو SN</span></div>
 <div class=hv-big><div class="hv-row in" onclick="A.psFor('entry')"><div class=hv-ic><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 11l5 5 5-5M5 21h14"/></svg></div><div class=hv-t><b>استلام</b><span>صوّر المعدة وسجّلها في المخزن</span></div><svg class=hv-ch viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg></div><div class="hv-row out" onclick="A.psFor('delivery')"><div class=hv-ic><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21V9M7 13l5-5 5 5M5 3h14"/></svg></div><div class=hv-t><b>تسليم</b><span>صوّر المعدة وسلّمها للعميل</span></div><svg class=hv-ch viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg></div></div>
 <input type=file id=impf accept=".xlsx" hidden onchange="A.importDoc(this)">
@@ -941,6 +965,7 @@ ${dev ? '' : '<div class=lgl><span onclick="A.forgot()">كلم مدير المخ
           if (dev) { try { await DB.login(dev.u, dev.p); r = await DB.init().catch(() => null); } catch (x) { r = null; if (/غلط/.test(String(x && x.message))) bad = 'pw'; } }
         }
         if (r && r.ok) {
+          netSet(true);
           try { localStorage.removeItem('sg_out'); } catch (x) { }
           sessionStorage.setItem('sg_ok', '1');
           const sig = dataSig();
@@ -949,7 +974,7 @@ ${dev ? '' : '<div class=lgl><span onclick="A.forgot()">كلم مدير المخ
           if (dataSig() !== sig && STASHABLE.test(location.hash || '#/home') && !/^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || '')) { STASH_KEY = ''; await route(); }
         } else if (r && r.noAccess) { done(); return noAcc(); }
         else if (bad === 'pw') { done(); LG_FIELDS = true; return loginScreen('الدخول التلقائي مش شغال دلوقتي. اكتب الاسم وكلمة السر.'); }
-        else if (!(r && r.ok)) { SYNC_TRY++; if (SYNC_TRY <= 6) { toast('مش قادر أتصل بالسيرفر دلوقتي. هحاول تاني لوحدي.', 4000); setTimeout(sync, 15000); } }
+        else if (!(r && r.ok)) { SYNC_TRY++; netSet(false); if (SYNC_TRY <= 6) { toast('مش قادر أتصل بالسيرفر دلوقتي. هحاول تاني لوحدي.', 4000); setTimeout(sync, 15000); } }
       } catch (x) { console.warn('background sync', x); }
       done(); DB._gate = null;
     };
