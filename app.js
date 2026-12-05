@@ -20,9 +20,9 @@
   try { window.__bumpData = () => { __DV++; STASH.clear(); netDrop(); }; } catch (x) { }
   const stashNow = () => {
     if (!STASH_KEY || !STASHABLE.test(STASH_KEY) || !app.firstChild) return;
-    const frag = document.createDocumentFragment();
+    const frag = document.createDocumentFragment(); const STASH_Y = window.scrollY || 0;
     while (app.firstChild) frag.appendChild(app.firstChild);
-    STASH.set(STASH_KEY, { dv: __DV, node: frag });
+    STASH.set(STASH_KEY, { dv: __DV, node: frag, y: STASH_Y });
     while (STASH.size > 8) STASH.delete(STASH.keys().next().value);
   };
 
@@ -106,26 +106,41 @@
   }
 
   // ---------------- routing ----------------
+  let LASTKEY = '', SHELF_Y = 0;
   async function route() {
     try { if (!Draft._synced) { await Draft.sync(); Draft._synced = true; } } catch (x) { }
     const key = location.hash || '#/home';
+    // remember where the shelf list was when an item is opened, and put him back there on return
+    if (/^#\/equip\/[^/]+$/.test(key) && LASTKEY === '#/items') SHELF_Y = window.scrollY || 0;
+    const backToShelf = key === '#/items' && /^#\/equip\//.test(LASTKEY) && SHELF_Y > 0 ? SHELF_Y : 0;
+    LASTKEY = key;
     if (key !== STASH_KEY) {
       const st = STASH.get(key);
       if (st && st.dv === __DV) {
         stashNow(); STASH.delete(key);
         document.body.classList.remove('lg'); app.innerHTML = ''; app.appendChild(st.node); shellMetrics();
-        STASH_KEY = key; hydrate(); window.scrollTo(0, 0);
+        STASH_KEY = key; hydrate(); window.scrollTo(0, st.y || 0);
         return;
       }
     }
     stashNow();
     const h = (location.hash || '#/home').replace(/^#\/?/, '').split('/');
     try {
+      // slow network: equip.js may still be loading when the first screen is already drawn; wait for it instead of falling back to the old page
+      if ((h[0] === 'items' || h[0] === 'equip') && !window.Equip) {
+        if (h[0] === 'items') setPage('<div class=skl><div class=skl-h></div><div class=skl-b></div><div class=skl-b></div><div class=skl-b></div><div class=skl-b></div></div>', 'items');
+        for (let i = 0; i < 1200 && !window.Equip; i++) await new Promise(r => setTimeout(r, 100));
+        if ((location.hash || '#/home').replace(/^#\/?/, '').split('/')[0] !== h[0]) return;
+      }
       if (h[0] === 'home') return home();
       if (h[0] === 'docs') return docs();
       if (h[0] === 'types') return types(h[1]);
       if (h[0] === 'doc') { if (h[1] === 'new') return docForm(null, h[2] || 'delivery'); if (h[2] === 'edit') return docForm(h[1]); return docView(h[1]); }
-      if (h[0] === 'items') return window.Equip ? Equip.main() : items();
+      if (h[0] === 'items') {
+        const r = window.Equip ? Equip.main() : items();
+        if (backToShelf) { const t0 = Date.now(), iv = setInterval(() => { if (location.hash !== '#/items' || Date.now() - t0 > 4000) return clearInterval(iv); window.scrollTo(0, backToShelf); if (Math.abs(window.scrollY - backToShelf) < 4) clearInterval(iv); }, 120); }
+        return r;
+      }
       if (h[0] === 'item') return itemForm(h[1] === 'new' ? null : h[1]);
       if (h[0] === 'search') return search();
       if (h[0] === 'equip' && window.Equip) return Equip.go(h);
@@ -434,6 +449,7 @@ ${qtyRow(l, i)}
   A.docPhoto = async inp => guard(async () => { const f = inp.files[0]; if (!f) return; const b = await U.resizeImage(f, 1600); S.F.doc.photo_path = await DB.uploadPhoto(b); renderForm(true); toast('الصورة اتحفظت'); });
 
   A.saveDoc = () => guard(async () => {
+    if (navigator.onLine === false) { try { toast('محفوظ على الموبايل وهيتسجل لما النت يرجع', 6000); } catch (x) { } }
     const F = S.F, d = Object.assign({}, F.doc); const isNew = !!d.isNew; delete d.isNew; const dk = Draft.key(F);
     d.doc_year = parseInt(d.doc_year) || new Date().getFullYear(); d.doc_no = String(d.doc_no || '').trim();
     if (!d.doc_no) { if (!confirm('رقم الإذن فاضي. تحفظه كمسودة بدون رقم؟')) return; }
@@ -823,6 +839,14 @@ ${dev ? '' : '<div class=lgl><span onclick="A.forgot()">كلم مدير المخ
     // watchdog: if boot hangs, say where instead of staying on the loading card
     setTimeout(() => { if (document.getElementById('bst')) { app.innerHTML = '<div class=card>التحميل اتأخر. آخر خطوة: ' + e(bootStep) + '<br><br><span class=chip onclick="location.reload()">إعادة المحاولة</span></div>'; } }, 25000);
     const noAcc = () => { document.body.classList.add('lg'); app.innerHTML = '<div class=lgp><div class=lgt><b>MAKHZAN ERP</b><span>الحساب ده مش مضاف للمخزن. كلم مدير المخزن.</span></div><div class=lgf><div class=lgb onclick="A.logout()">خروج</div></div></div>'; };
+    // no internet at launch: the app is only a window on the server, so it does not open (it never kicks you out once it is open)
+    if (DB.mode === 'cloud' && navigator.onLine === false) {
+      const OG = '<style>.og{position:fixed;inset:0;z-index:2147483600;background:#F3F5F8;color:#0F1B2D;font-family:Cairo,"Noto Sans Arabic",Tahoma,sans-serif;display:flex;align-items:center;justify-content:center;padding:28px;direction:rtl}.og *{box-sizing:border-box;margin:0;padding:0}.og .bx{width:100%;max-width:360px;text-align:center}.og .ic{width:96px;height:96px;margin:0 auto 22px;border-radius:26px;background:#0F1B2D;display:flex;align-items:center;justify-content:center}.og .ic svg{width:52px;height:52px}.og h1{font-size:24px;font-weight:800;margin-bottom:10px}.og p{font-size:15px;line-height:1.7;color:#556070;margin-bottom:24px}.og button{width:100%;border:0;border-radius:16px;background:#F59E0B;color:#0F1B2D;font-family:inherit;font-size:17px;font-weight:800;padding:15px 0;cursor:pointer}.og button:active{opacity:.85}.og .sm{font-size:12.5px;color:#8a93a6;margin-top:16px}</style><div class=og><div class=bx><div class=ic><svg viewBox="0 0 24 24" fill="none" stroke="#F59E0B" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3l18 18"/><path d="M8.5 16.4a5 5 0 0 1 7 0"/><path d="M5 12.9a10 10 0 0 1 4.2-2.4"/><path d="M15.8 10.5A10 10 0 0 1 19 12.9"/><path d="M2 9.5a15 15 0 0 1 5.2-3.2"/><path d="M16.8 6.3A15 15 0 0 1 22 9.5"/><circle cx="12" cy="20" r="1" fill="#F59E0B" stroke="none"/></svg></div><h1>لا يوجد اتصال بالإنترنت</h1><p>التطبيق محتاج نت عشان يجيب بيانات المخزن. اتأكد من الواي فاي أو بيانات الموبايل، وبعدين دوس «حاول تاني».</p><button onclick="location.reload()">حاول تاني</button><div class=sm>لو النت شغال ولسه مش بيفتح، اقفل التطبيق وافتحه تاني.</div></div></div>';
+      app.innerHTML = OG;
+      window.addEventListener('online', () => location.reload());
+      try { window.__splashDone && window.__splashDone(); } catch (x) { }
+      return;
+    }
     let snap = null;
     if (DB.mode === 'cloud' && !/login=1/.test(location.search) && !(localStorage.getItem('sg_out') && !DEVICE())) {
       try { const raw = await Promise.race([DB.kvGet('sg_boot_cache'), new Promise(r => setTimeout(() => r(null), 800))]); snap = raw ? JSON.parse(raw) : null; } catch (x) { snap = null; }
@@ -916,7 +940,28 @@ ${dev ? '' : '<div class=lgl><span onclick="A.forgot()">كلم مدير المخ
     setTimeout(() => { DB.lastBackupAt().then(lb => { if (!lb || Date.now() - new Date(lb) > 864e5) return DB.makeBackup('auto'); }).catch(x => console.warn('auto backup', x)); }, 2500);
     // نحمّل المعدات في الخلفية عشان أول ضغطة على «المخزن» متستناش
     setTimeout(() => { try { window.Equip && Equip.preload && Equip.preload(); } catch (x) { } }, 1200);
-    if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => { });
+    if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+      // a new version takes over on the first open: when a new worker replaces the old one, reload once, only when nothing is in progress
+      const hadCtl = !!navigator.serviceWorker.controller;
+      let rl = false;
+      const idle = () => {
+        const a = document.activeElement, t = a && a.tagName;
+        if (t === 'INPUT' || t === 'TEXTAREA' || t === 'SELECT') return false;
+        if (/^#\/qr/.test(location.hash)) return false;
+        if (document.querySelector('.sheet,.pvfull,.eqo,.eqx,video')) return false;
+        return ![...document.querySelectorAll('input,textarea')].some(x => x.type !== 'hidden' && x.type !== 'checkbox' && x.type !== 'radio' && x.value);
+      };
+      const upd = (n) => {
+        if (rl) return; let last = 0; try { last = +(localStorage.getItem('mk_upd') || 0); } catch (x) { }
+        if (Date.now() - last < 120000) return;
+        if (idle()) { rl = true; try { localStorage.setItem('mk_upd', String(Date.now())); } catch (x) { } location.reload(); }
+        else if (n < 20) setTimeout(() => upd(n + 1), 3000);
+      };
+      if (hadCtl) navigator.serviceWorker.addEventListener('controllerchange', () => upd(0));
+      navigator.serviceWorker.register('sw.js').then(r => {
+        document.addEventListener('visibilitychange', () => { if (!document.hidden) { try { r.update(); } catch (x) { } } });
+      }).catch(() => { });
+    }
   }
   boot();
   window.APP = { S, toast, guard, reload, setPage, top, route, go: A.go, blankLine };
