@@ -159,9 +159,17 @@
 
   const MM = k => (window.EQUIP_MEDIA || {})[k] || {};
 
-  const SEEDS = () => (window.EQUIP_SEED || []).concat(
-    (window.EQUIP_SEED2 || []).map(s => Object.assign({ isnew: true }, s))
-  );
+  // صنف واحد بس لكل مفتاح: لو فيه مفتاح مكرر في القائمة الجاهزة، حفظ الدفعة كلها بيرفض على السيرفر
+  const SEEDS = () => {
+    const seen = Object.create(null), out = [];
+    (window.EQUIP_SEED || []).concat(
+      (window.EQUIP_SEED2 || []).map(s => Object.assign({ isnew: true }, s))
+    ).forEach(s => {
+      if (!s || !s.key || seen[s.key]) return;
+      seen[s.key] = 1; out.push(s);
+    });
+    return out;
+  };
 
   const memRows = () => SEEDS().map((s, i) =>
     Object.assign({ id: 'seed-' + s.key }, seedRow(s, i))
