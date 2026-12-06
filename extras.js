@@ -70,7 +70,8 @@
   const inMonth = (r, m) => m === 'all' || (r.date || '').slice(0, 7) === m;
   const inFilt = (r, f) => !FT[f][1] || FT[f][1].includes(r.t);
   X.tblXlsx = async (headers, rows, name, file) => { await window.Lib.load('exceljs'); const wb = new ExcelJS.Workbook(), ws = wb.addWorksheet(name); ws.views = [{ rightToLeft: true }]; ws.addRow(headers).font = { bold: true }; rows.forEach(r => ws.addRow(r)); ws.columns.forEach(c => c.width = 22); U.download(new Blob([await wb.xlsx.writeBuffer()]), file); };
-  X.tblPrint = (title, sub, headers, rows) => { document.getElementById('printRoot').innerHTML = `<div class=rptp><h2>${e(title)}</h2><div class=rs>${e(sub)}</div><table><thead><tr><th>#</th>${headers.map(h => `<th>${e(h)}</th>`).join('')}</tr></thead><tbody>${rows.map((r, k) => `<tr><td>${k + 1}</td>${r.map(c => `<td>${e(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`; H().guard(async () => { try { await U.pdf((title || 'report').replace(/[\\\/:*?"<>|]/g, ' ').trim().slice(0, 40) + '.pdf', document.getElementById('printRoot').innerHTML); } catch (z) { U.pdfFail(z); } }); };
+  X.tblPrint = (title, sub, headers, rows) => { const html = `<div class=rptp><h2>${e(title)}</h2><div class=rs>${e(sub)}</div><table><thead><tr><th>#</th>${headers.map(h => `<th>${e(h)}</th>`).join('')}</tr></thead><tbody>${rows.map((r, k) => `<tr><td>${k + 1}</td>${r.map(c => `<td>${e(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`; return X.showPdf((title || 'report').replace(/[\\\/:*?"<>|]/g, ' ').trim().slice(0, 40) + '.pdf', html); };
+  X.showPdf = (name, html) => H().guard(async () => { try { await U.pdfPreview(name, html); } catch (z) { U.pdfFail(z); } });
   const HDR = ['التاريخ', 'النوع', 'رقم الإذن', 'الصنف', 'SN', 'الكمية', 'الطرف'];
   const rowVals = r => [U.fmtDate(r.date), r.type, r.no, r.desc, r.sn, r.qty, r.who];
   function repSel() { const all = rowsAll(), rows = all.filter(r => inMonth(r, R.m) && inFilt(r, R.f)); return rows; }
@@ -88,7 +89,17 @@
   A.rpM = v => { R.m = v; report(); }; A.rpF = v => { R.f = v; report(); };
   const rpName = () => 'سجل الحركات - ' + FT[R.f][0] + ' - ' + (R.m === 'all' ? 'كل الفترة' : R.m);
   A.rpX = () => H().guard(async () => X.tblXlsx(HDR, repSel().map(rowVals), 'سجل الحركات', 'movements_' + R.f + '_' + R.m + '.xlsx'));
-  A.rpP = () => X.tblPrint('سجل الحركات', rpName(), HDR, repSel().map(rowVals));
+  A.rpP = () => {
+    const rows = repSel(), mo = R.m === 'all' ? 'كل الفترة' : R.m, fl = FT[R.f][0];
+    const cin = rows.filter(r => r.k === 'in').reduce((a, r) => a + r.qty, 0), cout = rows.filter(r => r.k === 'out').reduce((a, r) => a + r.qty, 0);
+    const today = U.fmtDate(new Date().toISOString().slice(0, 10));
+    const body = rows.map((r, k) => `<tr class="mv-${r.k}"><td class=n>${k + 1}</td><td>${e(U.fmtDate(r.date))}</td><td><b>${e(r.type)}</b><span>${e(r.no)}</span></td><td>${e(r.desc)}</td><td dir=ltr class=sn>${e(r.sn)}</td><td class=q>${r.qty}</td><td>${e(r.who)}</td></tr>`).join('');
+    const html = `<div class=mvp><div class=mvh><div><h1>سجل الحركات</h1><div class=mvs>المخزن · ${e(fl)} · ${e(mo)}</div></div><div class=mvd>تاريخ الطباعة<br><b>${e(today)}</b></div></div>
+<div class=mvk><div class=k><b>${rows.length}</b><span>حركة</span></div><div class="k in"><b>${cin}</b><span>دخول (قطعة)</span></div><div class="k out"><b>${cout}</b><span>صرف (قطعة)</span></div></div>
+<table class=mvt><thead><tr><th>#</th><th>التاريخ</th><th>النوع / الإذن</th><th>الصنف</th><th>SN</th><th>الكمية</th><th>الطرف</th></tr></thead><tbody>${body}</tbody></table>
+<div class=mvf>MAKHZAN ERP · ${rows.length} حركة</div></div>`;
+    return X.showPdf(rpName().replace(/[\\\/:*?"<>|]/g, ' ').slice(0, 40) + '.pdf', html);
+  };
 
   // ---------- item card header + export ----------
   const itemRows = i => matchLines(i).map(l => { const d = S().docs.find(x => x.id === l.document_id); return d ? { d, date: d.doc_date || '', no: d.doc_no || '', type: (U.DOC_TYPES[d.doc_type] || {}).ar || '', desc: l.description || '', sn: l.sn || '', qty: +l.qty || 0, who: d.receiver || d.customer || '', k: dirOf(d.doc_type) } : null; }).filter(Boolean).sort((a, b) => String(b.date).localeCompare(String(a.date)));
