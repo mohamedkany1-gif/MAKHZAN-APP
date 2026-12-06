@@ -201,12 +201,21 @@ setTimeout(out,240);
 window.__splashDone=done;
 /* the splash stays until the first real screen is drawn (anything in #app except the boot loading card);
    safety fallback after 8s so it can never stay forever */
+function arm(){
 var ap=document.getElementById('app');
-function ready(){ return ap&&ap.firstElementChild&&!ap.querySelector('#bst'); }
-if(ap&&window.MutationObserver){
+if(!ap){ setTimeout(arm,25); return; }
+function ready(){
+var k=ap.children,i;
+for(i=0;i<k.length;i++){ if(!k[i].querySelector||!k[i].querySelector('#bst')) return true; }
+return false;
+}
+if(window.MutationObserver){
 var mo=new MutationObserver(function(){ if(ready()){ mo.disconnect(); done(); } });
 mo.observe(ap,{childList:true,subtree:true});
 }
+if(ready()) done();
+}
+arm();
 setTimeout(done,8000);
 })();
 </script>
@@ -262,7 +271,7 @@ return P[n];
 <script src="app.js"></script>
 <script src="vision.js"></script>
 <script src="cat_meta.js"></script>
-<script src="equip_thumb.js"></script>
+<script src="equip_thumb.js" defer></script>
 <script src="equip.js"></script>
 <script src="local.js"></script>
 <script>

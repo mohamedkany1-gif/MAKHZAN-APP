@@ -176,6 +176,8 @@
   );
 
   // Cache the equipment loading request.
+  const withT = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms))]);
+
   Q.load = () => {
     if (Q._loadPromise) return Q._loadPromise;
 
@@ -189,7 +191,7 @@
       let ok = true;
 
       try {
-        S().equip = await DB.list(TB);
+        S().equip = await withT(DB.list(TB), 7000);
       } catch (x) {
         ok = false;
         S().equip = [];
@@ -205,7 +207,7 @@
 
         try {
           gone = new Set(
-            (await DB.listDeleted(TB))
+            (await withT(DB.listDeleted(TB), 7000))
               .map(r => r.seed_key)
               .filter(Boolean)
           );
@@ -272,6 +274,11 @@
 
     return Q._loadPromise;
   };
+
+  // الصور بتوصل بعد فتح التطبيق، فلما توصل نرسم تاني
+  window.addEventListener('equipthumb', function () {
+    try { Q.patchImgs && Q.patchImgs(); Q._main && Q._main(); } catch (x) { }
+  });
 
   // Call this after any equipment create, edit or delete.
   // تحميل مسبق في الخلفية (بيملأ الكاش بس)
