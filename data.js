@@ -137,13 +137,23 @@
     return out;
   }
 
+  // طلبات متكررة لنفس الجدول في نفس اللحظة بتشترك في طلب واحد (بدل ٣-٤ طلبات للسيرفر وقت الفتح)
+  const INF = Object.create(null);
+  const once = (k, fn) => {
+    if (INF[k]) return INF[k];
+    const p = Promise.resolve().then(fn);
+    INF[k] = p;
+    const clr = () => { if (INF[k] === p) delete INF[k]; };
+    p.then(clr, clr);
+    return p;
+  };
   DB.list = async function (t) {
     if (!cloud) return D.t[t].filter(r => !r.deleted_at);
-    return cloudAll(t, false);
+    return once('L:' + t, () => cloudAll(t, false));
   };
   DB.listDeleted = async function (t) {
     if (!cloud) return D.t[t].filter(r => r.deleted_at);
-    const all = await cloudAll(t, true);
+    const all = await once('LD:' + t, () => cloudAll(t, true));
     return all.filter(r => r.deleted_at);
   };
   DB.save = async function (t, row) {
@@ -184,8 +194,10 @@
   // ---------- settings ----------
   DB.getSettings = async function () {
     if (!cloud) return D.settings || {};
-    const d = chk(await sb.from('settings').select('data').eq('workspace_id', DB.ws).maybeSingle());
-    return (d && d.data) || {};
+    return once('SET', async () => {
+      const d = chk(await sb.from('settings').select('data').eq('workspace_id', DB.ws).maybeSingle());
+      return (d && d.data) || {};
+    });
   };
   DB.saveSettings = async function (obj) {
     if (!cloud) { D.settings = obj; persist(); return; }

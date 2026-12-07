@@ -10,9 +10,14 @@
   const netCached = async (k, ttl, fn) => {
     const c = NETC[k];
     if (c && Date.now() - c.t < ttl) return c.v;
-    try { const v = await fn(); NETC[k] = { t: Date.now(), v }; return v; } catch (x) { return c ? c.v : null; }
+    const inflight = '~' + k;
+    if (NETC[inflight]) return NETC[inflight];
+    const p = (async () => { try { const v = await fn(); NETC[k] = { t: Date.now(), v }; return v; } catch (x) { return c ? c.v : null; } finally { delete NETC[inflight]; } })();
+    NETC[inflight] = p;
+    return p;
   };
-  const netDrop = () => { for (const k in NETC) delete NETC[k]; };
+  // بنسيب قوايم النسخ في الكاش عند تعديل المعدات (مش بتتغير بيه)، وبنمسح بس قوايم السلة
+  const netDrop = () => { for (const k in NETC) if (/^(del|~del)/.test(k)) delete NETC[k]; };
   let __DV = 0;
   const STASH = new Map(); let STASH_KEY = '';
   const STASHABLE = /^#\/(home|docs|items|search|settings|types)(\/|$)/;
