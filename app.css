@@ -588,3 +588,8 @@ input,textarea,select,[contenteditable="true"]{-webkit-user-select:text;user-sel
 .mvt tr.mv-in td.q{color:#15803d}.mvt tr.mv-out td.q{color:#b45309}.mvt td.sn{direction:ltr;text-align:right}
 .mvf{margin-top:14px;text-align:center;font-size:10px;color:#8a93a6;border-top:1px solid #e3e7ee;padding-top:8px}
 .mvt{table-layout:fixed}.mvt th:nth-child(1){width:26px}.mvt th:nth-child(2){width:74px}.mvt th:nth-child(3){width:118px}.mvt th:nth-child(5){width:70px}.mvt th:nth-child(6){width:46px}.mvt th:nth-child(7){width:120px}.mvt td{word-break:break-word}
+
+/* أزرار مينفعش تنلف وتتقطع على الشاشات الضيقة */
+.btn{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;box-sizing:border-box}
+.row>.btn,.row>button,.acts2 .btn{font-size:15px;padding-left:10px;padding-right:10px;min-width:0}
+.row>label.btn{font-size:15px;padding-left:10px;padding-right:10px}
