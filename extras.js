@@ -372,14 +372,27 @@ ${jardPaper(false)}
   let ID = { res: null, photo: '', done: null };
   const idMsg = t => { const d = document.getElementById('idmsg'); if (d) d.textContent = t; };
   function idResHTML() {
+    if (ID.cmp && !ID.done) {
+      const c = ID.cmp, row = (X.exMode ? exItems() : (S().equip || [])).find(x => x.id === c.id) || {};
+      return `<div class=card><div class=hd><b>مقارنة</b><span class=sm>تقارب ${c.conf}%</span></div>
+      <div style="display:flex;gap:10px;margin-top:6px">
+        <div style="flex:1;min-width:0"><img src="${ID.photo || ''}" style="width:100%;border-radius:12px;border:1px solid var(--line);background:#fff"><div class=sm style="text-align:center;margin-top:6px">صورتك</div></div>
+        <div style="flex:1;min-width:0"><img src="${e(imgOf(row))}" style="width:100%;border-radius:12px;border:1px solid var(--line);background:#fff"><div class=sm style="text-align:center;margin-top:6px">${e(row.name_ar || row.name_en || '')}</div></div>
+      </div>
+      <div class=sm style="margin-top:10px">${e(c.why || '')}</div>
+      <div class=row style="margin-top:12px"><button class=btn onclick="A.idPick('${c.id}')">مطابقة ✓</button><button class="btn sec" onclick="A.idNoMatch()">غير مطابقة</button></div>
+      <button class="btn sec" style="margin-top:8px" onclick="A.idCmpBack()">رجوع للنتايج</button></div>`;
+    }
     if (ID.done) {
       const d = ID.done, row = (X.exMode ? exItems() : (S().equip || [])).find(x => x.id === d.id) || {};
-      return `<div class=card style="background:#EAF9F0;border-color:#9AD9B4"><b>اتعرفت: ${e(row.name_ar || row.name_en || '')}</b><div class=sm style="margin-top:4px">الصورة اتحفظت للصنف، فالمرة الجاية هيطلع أول واحد.</div><div class=row style="margin-top:10px"><button class=btn onclick="A.idGo('${d.id}','delivery')">صرف</button><button class="btn sec" onclick="A.idGo('${d.id}','entry')">استلام</button></div><button class="btn sec" style="margin-top:8px" onclick="A.go('#/equip/${d.id}')">افتح كارت الصنف</button></div>`;
+      return `<div class=card style="background:#EAF9F0;border-color:#9AD9B4"><b>اتعرفت: ${e(row.name_ar || row.name_en || '')}</b><div class=sm style="margin-top:4px">الصورة اتحفظت للصنف، فالمرة الجاية هيطلع أول واحد.</div><div class=row style="margin-top:10px">${X.exMode ? `<button class=btn onclick="A.idGo('${d.id}', exDir())">ضيف للإذن (${exDir() === 'delivery' ? 'خروج' : 'دخول'})</button>` : `<button class=btn onclick="A.idGo('${d.id}','delivery')">صرف</button><button class="btn sec" onclick="A.idGo('${d.id}','entry')">استلام</button>`}</div><button class="btn sec" style="margin-top:8px" onclick="A.go('#/equip/${d.id}')">افتح كارت الصنف</button></div>`;
     }
     const m = ID.res;
     if (!m) return '';
     if (!m.length) return '<div class=card><div class=sm>مفيش أصناف متجهزة. دوس «جهّز الأصناف» الأول.</div></div>';
-    return `<div class=card><div class=hd><b>أقرب أصناف لصورتك</b><span class=sm>دوس «دي هي» على الصح</span></div>${m.slice(0, 5).map((x, k) => `<div class=ln style="display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line)"><img src="${e(imgOf(x.row))}" style="width:56px;height:56px;object-fit:contain;background:#fff;border-radius:10px;border:1px solid var(--line)"><div style="flex:1;min-width:0"><b style="font-size:14px">${e(x.row.name_ar || x.row.name_en || '')}</b><div class=sm style="font-size:11px">ثقة ${x.conf}% · ${e(x.why)}</div></div><button class="btn ${k === 0 ? '' : 'sec'} sm" style="margin:0;padding:8px 12px" onclick="A.idPick('${x.id}')">دي هي ✓</button></div>`).join('')}<div class=sm style="margin-top:8px">لو مفيش حاجة صح، دوس «مش موجود» ونضيفه صنف جديد.</div><button class="btn sec" style="margin-top:8px" onclick="A.go('#/equip')">مش موجود</button></div>`;
+    const mf = m.filter(x => !(ID.rej || []).includes(x.id));
+    if (!mf.length) return '<div class=card><div class=sm>مفيش أصناف مطابقة. دوس «مش موجود» ونضيفه صنف جديد.</div></div>';
+    return `<div class=card><div class=hd><b>أقرب أصناف لصورتك</b><span class=sm>دوس «مقارنة» وشوف الصورتين</span></div>${mf.slice(0, 5).map((x, k) => `<div class=ln style="display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line)"><img src="${e(imgOf(x.row))}" style="width:56px;height:56px;object-fit:contain;background:#fff;border-radius:10px;border:1px solid var(--line)"><div style="flex:1;min-width:0"><b style="font-size:14px">${e(x.row.name_ar || x.row.name_en || '')}</b><div class=sm style="font-size:11px">ثقة ${x.conf}% · ${e(x.why)}</div></div><button class="btn ${k === 0 ? '' : 'sec'} sm" style="margin:0;padding:8px 12px" onclick="A.idCmp('${x.id}',${x.conf},'${e(String(x.why || '').replace(/'/g, ' '))}')">مقارنة</button></div>`).join('')}<div class=sm style="margin-top:8px">لو مفيش حاجة صح، دوس «مش موجود» ونضيفه صنف جديد.</div><button class="btn sec" style="margin-top:8px" onclick="A.go('#/equip')">مش موجود</button></div>`;
   }
   function ident() {
     const L = window.Local; if (L) L.ns('main');
@@ -397,11 +410,14 @@ ${jardPaper(false)}
     await window.Local.load();
     const c0 = window.Local.count(); if (c0.ready < c0.items) await window.Local.sync(p => idMsg('بجهّز الأصناف… ' + p.done + '/' + p.total));
     const q = await window.Local.embedImage(url);
-    ID.photo = url; ID.res = window.Local.match(q); ID.done = null;
+    ID.photo = url; ID.res = window.Local.match(q); ID.done = null; ID.cmp = null; ID.rej = [];
     const r = document.getElementById('idr'); if (r) r.innerHTML = idResHTML();
     idMsg('');
     if (r) r.scrollIntoView({ behavior: 'smooth', block: 'start' });
   });
+  A.idCmp = (id, conf, why) => { ID.cmp = { id, conf, why }; const r = document.getElementById('idr'); if (r) r.innerHTML = idResHTML(); };
+  A.idCmpBack = () => { ID.cmp = null; const r = document.getElementById('idr'); if (r) r.innerHTML = idResHTML(); };
+  A.idNoMatch = () => { if (ID.cmp) ID.rej = (ID.rej || []).concat([ID.cmp.id]); ID.cmp = null; const r = document.getElementById('idr'); if (r) r.innerHTML = idResHTML(); };
   A.idPick = id => H().guard(async () => {
     await window.Local.addPhoto(id, ID.photo);
     ID.done = { id }; ID.res = null;
@@ -497,6 +513,16 @@ ${jardPaper(false)}
   const lsGet = k => { try { const a = JSON.parse(localStorage.getItem(k) || '[]'); return Array.isArray(a) ? a : []; } catch (x) { return []; } };
   const lsSet = (k, a) => { try { localStorage.setItem(k, JSON.stringify(a)); } catch (x) { } };
   let EXC = { items: null, moves: null };
+  // سلة الإذن: البنود اللي اتأكدت بتتجمع هنا لحد ما يعمل إذن واحد بكلهم
+  const EXCART = 'sg_ext_cart';
+  const exCart = () => { try { const a = JSON.parse(localStorage.getItem(EXCART) || '[]'); return Array.isArray(a) ? a : []; } catch (x) { return []; } };
+  const exCartSet = a => { try { localStorage.setItem(EXCART, JSON.stringify(a)); } catch (x) { } };
+  X.exCart = exCart;
+  // نوع الإذن بيتختار الأول (دخول/صرف) وكل البنود بتتجمع عليه
+  const EXDIRK = 'sg_ext_dir';
+  const exDir = () => (localStorage.getItem(EXDIRK) === 'delivery' ? 'delivery' : 'entry');
+  const exDirSet = t => { try { localStorage.setItem(EXDIRK, t === 'delivery' ? 'delivery' : 'entry'); } catch (x) { } };
+  A.exDir = t => { exDirSet(t); H().toast(t === 'delivery' ? 'الإذن: خروج' : 'الإذن: دخول'); extPage(); };
   async function exLoadItems() {
     if (CLOUD()) { try { EXC.items = await DB.list('ext_items'); } catch (x) { } }
     if (!EXC.items) EXC.items = lsGet(EXI);
@@ -516,7 +542,8 @@ ${jardPaper(false)}
   async function exMove(id, type) {
     const it = exItems().find(x => x.id === id); if (!it) return;
     const nm = it.name_ar || it.name_en || '';
-    const v = prompt((type === 'delivery' ? 'صرف كمية: ' : 'استلام كمية: ') + nm, '1');
+    type = exDir();
+    const v = prompt((type === 'delivery' ? 'كمية الخروج: ' : 'كمية الدخول: ') + nm, '1');
     if (v === null) return;
     const q = +String(v).replace(/[^\d.]/g, '');
     if (!(q > 0)) return H().toast('اكتب كمية صحيحة');
@@ -524,8 +551,11 @@ ${jardPaper(false)}
     if (CLOUD()) { try { await DB.save('ext_moves', row); } catch (x) { H().toast('مش قادر يحفظ على السيرفر، اتأكد من النت'); return; } }
     else { const a = lsGet(EXK); a.unshift(row); lsSet(EXK, a.slice(0, 500)); }
     EXC.moves = [row].concat(EXC.moves || []); EXC.hydrated = true;
+    const cart = exCart();
+    cart.push({ id: DB.uid(), item_id: id, name: nm, type, qty: q, moved_on: row.moved_on, move_id: row.id });
+    exCartSet(cart);
     X.exMode = false; ID.res = null; ID.done = null; ID.photo = '';
-    H().toast(type === 'delivery' ? 'اتصرف ✓' : 'اتستلم ✓');
+    H().toast('اتضاف للإذن ✓ (' + cart.length + ' بند)');
     extPage();
   }
   function exRows() {
@@ -533,9 +563,45 @@ ${jardPaper(false)}
     if (!mv.length) return `<div class=sm style="padding:10px 0">مفيش حركات لسه. أول ما تصرف أو تستلم حاجة من المخزن الخارجي هتظهر هنا.</div>`;
     return mv.slice(0, 40).map(m => {
       const out = m.type === 'delivery';
-      return `<div class=ln style="display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line)"><div style="flex:1;min-width:0"><b style="font-size:14px">${e(m.name || '')}</b><div class=sm style="font-size:11px">كمية ${e(String(m.qty))} · ${e(m.moved_on || '')}</div></div><span style="font-size:11px;font-weight:800;padding:6px 10px;border-radius:10px;background:${out ? '#FFF1E0' : '#EAF9F0'};color:${out ? '#8A5A00' : '#1B7A45'}">${out ? 'صرف' : 'استلام'}</span></div>`;
+      return `<div class=ln style="display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line)"><div style="flex:1;min-width:0"><b style="font-size:14px">${e(m.name || '')}</b><div class=sm style="font-size:11px">كمية ${e(String(m.qty))} · ${e(m.moved_on || '')}</div></div><span style="font-size:12px;font-weight:800;line-height:1;padding:7px 12px;border-radius:10px;font-family:inherit;background:${out ? '#FFF1E0' : '#EAF9F0'};color:${out ? '#8A5A00' : '#1B7A45'}">${out ? 'صرف' : 'استلام'}</span></div>`;
     }).join('');
   }
+  function exCartCard() {
+    const cart = exCart();
+    if (!cart.length) return `<div class=card><div class=hd><b>سلة ${exDir() === 'delivery' ? 'إذن خروج' : 'إذن دخول'}</b><span class=sm>فاضية</span></div><div class=sm>كل بند تأكده بيتضاف هنا، ولما تخلص دوس «عمل إذن» فيطلع إذن واحد بكل البنود.</div></div>`;
+    const inN = cart.filter(c => c.type === 'entry').length, outN = cart.length - inN;
+    const rows = cart.map((c, i) => `<div class=ln style="display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line)"><div style="flex:1;min-width:0"><b style="font-size:14px">${e(c.name || '')}</b><div class=sm style="font-size:11px">كمية ${e(String(c.qty))}</div></div><span style="font-size:12px;font-weight:800;line-height:1;padding:7px 12px;border-radius:10px;font-family:inherit;background:${c.type === 'delivery' ? '#FFF1E0' : '#EAF9F0'};color:${c.type === 'delivery' ? '#8A5A00' : '#1B7A45'}">${c.type === 'delivery' ? 'خروج' : 'دخول'}</span><button style="margin:0;border:0;cursor:pointer;font-size:12px;font-weight:800;line-height:1;padding:7px 12px;border-radius:10px;font-family:inherit;color:#D32F2F;background:#FDECEC" onclick="A.exCartDel(${i})">حذف</button></div>`).join('');
+    return `<div class=card><div class=hd><b>سلة ${exDir() === 'delivery' ? 'إذن خروج' : 'إذن دخول'}</b><span class=sm>${cart.length} بند</span></div><div style="max-height:260px;overflow:auto">${rows}</div>${EXASK ? `<div class=sm style="margin:10px 0 6px;font-weight:800">الإذن ده يطلع دخول ولا خروج؟</div><div class=row><button class=btn onclick="A.exMakeDoc('entry')">إذن دخول</button><button class=btn onclick="A.exMakeDoc('delivery')">إذن خروج</button></div><div class=row style="margin-top:8px"><button class="btn sec" onclick="A.exMakeAskCancel()">إلغاء</button></div>` : `<button class=btn style="margin-top:10px" onclick="A.exMakeAsk()">عمل إذن</button>`}${(inN && outN) ? '<div class=sm style="margin-top:8px">السلة فيها دخول وخروج — الإذن بيتعمل لنوع واحد، فشيل البنود الزيادة أو اعمل إذنين.</div>' : ''}</div>`;
+  }
+  A.exCartDel = i => H().guard(async () => { const a = exCart(); a.splice(i, 1); exCartSet(a); extPage(); });
+  let EXASK = false;
+  A.exMakeAsk = () => { EXASK = true; extPage(); };
+  A.exMakeAskCancel = () => { EXASK = false; extPage(); };
+  A.exMakeDoc = t => H().guard(async () => {
+    const cart = exCart();
+    EXASK = false;
+    if (!cart.length) { extPage(); return H().toast('السلة فاضية'); }
+    const type = (t === 'delivery' || t === 'entry') ? t : exDir(), y = new Date().getFullYear();
+    exDirSet(type);
+    // لو غيّر النوع في الآخر، حركات السجل بتتظبط على نفس النوع عشان مفيش تعارض
+    if (CLOUD()) {
+      for (const c of cart) {
+        if (!c.move_id) continue;
+        const mv = (EXC.moves || []).find(m => m.id === c.move_id);
+        if (!mv || mv.type === type) continue;
+        mv.type = type;
+        try { await DB.save('ext_moves', Object.assign({}, mv, { type })); } catch (x) { }
+      }
+    } else {
+      const a = lsGet(EXK).map(m => { const c = cart.find(x => x.move_id === m.id); return c ? Object.assign({}, m, { type }) : m; });
+      lsSet(EXK, a);
+    }
+    const L = cart.map(c => ({ id: DB.uid(), pr: 'S.B', description: c.name, qty: c.qty, meters: '', tons: '', sn: '', pn: '', struck: false }));
+    const F = { doc: { id: DB.uid(), isNew: true, doc_type: type, doc_year: y, doc_no: '', sys_no: '', doc_date: U.today(), revision: 1, customer: '', eq_description: '', maintenance_name: '', warehouse_name: 'المخزن الخارجي', confirm_name: '', receiver: '', vehicle_no: '', driver: '', vehicle_note: '' }, lines: L, orig: [] };
+    F.keep = true; window.Extras.flags = null; S().F = F; ID.res = null; ID.photo = ''; ID.done = null;
+    exCartSet([]);
+    A.go('#/doc/new/' + type);
+  });
   function extPage() {
     const first = !EXC.hydrated; EXC.hydrated = true;
     const L = window.Local; if (L) L.ns('ext');
@@ -550,8 +616,9 @@ ${jardPaper(false)}
     </div>
     <div class=card><div class=hd><b>أصناف المخزن الخارجي</b><span class=sm>${its.length} صنف</span></div><div class=sm>${its.length ? 'دول أصنافك في الخارجي بس. مفيش حاجة منهم في المخزن الأساسي.' : 'لسه مفيش أصناف. ضيف أول صنف بالصورة والاسم.'}</div><div class=row style="margin-top:10px"><button class=btn onclick="A.go('#/ext/new')">ضيف</button><button class="btn sec" onclick="A.go('#/ext/list')">اعرض</button></div></div>
     <div class=card><div class=hd><b>${ok ? 'جاهز على الموبايل' : 'تشغيل مرة واحدة'}</b><span class=sm>${ok ? 'بيشتغل بدون نت' : 'محتاج نت أول مرة'}</span></div><div class=sm>${ok ? `متجهز ${c.ready} صنف من ${c.items}، وفيه ${c.field} صورة سجلتها انت.` : 'هننزّل موديل صغير مرة واحدة، وبعد كده كل حاجة على الموبايل بدون نت.'}</div><div class=row style="margin-top:10px">${ok ? `<button class="btn sec" onclick="A.exSync()">جهّز الأصناف</button>` : `<button class=btn onclick="A.exLoad()">نزّل الموديل</button>`}</div><div class=sm id=idmsg style="margin-top:8px"></div></div>
-    <div class=card><b style="font-size:14px">صوّر القطعة</b><div class=sm style="margin:2px 0 8px">صوّرها، يعرفها من أصناف الخارجي بس، وبعدها تختار صرف ولا استلام.</div><div class=row style="margin-top:10px"><label class=btn style="display:block;text-align:center;margin:0">صوّر<input type=file accept="image/*" capture=environment hidden onchange="A.exShoot(this)"></label><label class="btn sec" style="display:block;text-align:center;margin:0">من المعرض<input type=file accept="image/*" hidden onchange="A.exShoot(this)"></label></div></div>
+    <div class=card><b style="font-size:14px">صوّر القطعة</b><div class=sm style="margin:2px 0 8px">صوّرها، يعرفها من أصناف الخارجي بس، وتضيفها على الإذن اللي اخترته.</div><div class=row style="margin:10px 0 4px"><button class="btn ${exDir() === 'entry' ? '' : 'sec'}" onclick="A.exDir('entry')">إذن دخول</button><button class="btn ${exDir() === 'delivery' ? '' : 'sec'}" onclick="A.exDir('delivery')">إذن خروج</button></div><div class=sm style="margin-bottom:8px">البنود اللي هتأكدها هتتنزل على <b>${exDir() === 'entry' ? 'إذن دخول' : 'إذن خروج'}</b>.</div><div class=row style="margin-top:10px"><label class=btn style="display:block;text-align:center;margin:0">صوّر<input type=file accept="image/*" capture=environment hidden onchange="A.exShoot(this)"></label><label class="btn sec" style="display:block;text-align:center;margin:0">من المعرض<input type=file accept="image/*" hidden onchange="A.exShoot(this)"></label></div></div>
     <div id=idr>${idResHTML()}</div>
+    ${exCartCard()}
     <div class=card><div class=hd><b>سجل حركات المخزن الخارجي</b><span class=sm>${mv.length} حركة</span></div>${exRows()}</div>`, 'ext');
     if (first && CLOUD()) Promise.all([exLoadItems(), exLoadMoves()]).then(() => { if ((location.hash || '').indexOf('#/ext') === 0) extPage(); });
   }
@@ -566,7 +633,7 @@ ${jardPaper(false)}
   function exListPage() {
     const first = !EXC.hydrated; EXC.hydrated = true;
     const its = exItems();
-      const rows2 = its.length ? its.map(r => `<div class=ln style="display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line)"><img src="${e(r.img_thumb || '')}" style="width:52px;height:52px;object-fit:cover;border-radius:10px;border:1px solid var(--line)"><div style="flex:1;min-width:0"><b style="font-size:14px">${e(r.name_ar || '')}</b>${r.category ? `<div class=sm style="font-size:11px">${e(r.category)}</div>` : ''}</div><button class="btn sec sm" style="margin:0;padding:8px 12px" onclick="A.exItemDel('${r.id}')">شيل</button></div>`).join('') : `<div class=sm style="padding:10px 0">مفيش أصناف لسه.</div>`;
+      const rows2 = its.length ? its.map(r => `<div class=ln style="display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line)"><img src="${e(r.img_thumb || '')}" style="width:52px;height:52px;object-fit:cover;border-radius:10px;border:1px solid var(--line)"><div style="flex:1;min-width:0"><b style="font-size:14px">${e(r.name_ar || '')}</b>${r.category ? `<div class=sm style="font-size:11px">${e(r.category)}</div>` : ''}</div><button style="margin:0;border:0;cursor:pointer;font-size:12px;font-weight:800;line-height:1;padding:7px 12px;border-radius:10px;font-family:inherit;color:#D32F2F;background:#FDECEC" onclick="A.exItemDel('${r.id}')">حذف</button></div>`).join('') : `<div class=sm style="padding:10px 0">مفيش أصناف لسه.</div>`;
       page('أصناف الخارجي', its.length + ' صنف مستقل عن المخزن الأساسي', `<div class=card>${rows2}</div><div class=card><button class=btn onclick="A.go('#/ext/new')">ضيف صنف</button><button class="btn sec" style="margin-top:8px" onclick="A.go('#/ext')">رجوع</button></div>`, 'ext');
     if (first && CLOUD()) exLoadItems().then(() => { if ((location.hash || '').indexOf('#/ext') === 0) exListPage(); });
   }

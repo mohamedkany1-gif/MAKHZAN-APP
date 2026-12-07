@@ -448,6 +448,7 @@
       let snap = ''; try { snap = localStorage.getItem(SNAP) || ''; } catch (x) { }
       PAINTED = !!snap;
       if (ap && location.hash === h0) { ap.__eqHtml = snap; } if (ap && location.hash === h0) H().setPage(snap || '<div class=skl><div class=skl-h></div><div class=skl-b></div><div class=skl-b></div><div class=skl-b></div><div class=skl-b></div></div>', 'items');
+      setTimeout(() => { try { Q.media(); } catch (x) { } }, 0); // الصور المصغّرة تتطلب مع أول رسمة حتى لو الشاشة جاية من الكاش
       await new Promise(r => requestAnimationFrame(() => setTimeout(r, 0)));
       await Promise.race([Q._main(), new Promise((_, rj) => { tm = setTimeout(() => rj(new Error('تحميل المخزن اتأخر')), 30000); })]);
     } catch (x) {
