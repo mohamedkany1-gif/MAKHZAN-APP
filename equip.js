@@ -181,6 +181,9 @@
   Q.load = () => {
     if (Q._loadPromise) return Q._loadPromise;
 
+    // الصفوف موجودة عندنا: نرسم فورًا من الكاش والتحديث يكمل في الخلفية
+    const _fast = !!(S().equip && S().equip.length);
+
     Q._loadPromise = (async () => {
       Q.offline = false;
 
@@ -194,14 +197,14 @@
         S().equip = await withT(DB.list(TB), 7000);
       } catch (x) {
         ok = false;
-        S().equip = [];
+        if (!(S().equip && S().equip.length)) S().equip = [];
       }
 
       if (!window.EQUIP_SEED) return;
 
       if (!ok) {
         Q.offline = true;
-        S().equip = memRows();
+        if (!(S().equip && S().equip.length)) S().equip = memRows();
       } else {
         let gone = new Set();
 
@@ -271,6 +274,11 @@
       Q._loadPromise = null;
       throw x;
     });
+
+    if (_fast) {
+      Q._loadPromise.then(() => { try { Q._main && Q._main(); } catch (x) { } }).catch(() => { });
+      return Promise.resolve();
+    }
 
     return Q._loadPromise;
   };

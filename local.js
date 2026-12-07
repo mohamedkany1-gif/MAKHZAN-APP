@@ -40,15 +40,22 @@
     const m = await L.load(); const inp = m.tok([s], { padding: true, truncation: true }); const out = await m.txt(inp); return norm(out.text_embeds.data);
   };
   // ---------- store ----------
-  L.E = () => { const e = (S().settings || {}).vemb; return (e && e._m === MV) ? e : { _m: MV }; };
-  L.saveE = async e => { S().settings = Object.assign({}, S().settings, { vemb: e }); await DB.saveSettings(S().settings); };
-  const rows = () => (S().equip || []).filter(r => !r.deleted_at);
+  let NS = 'main';
+  L.ns = k => { NS = (k === 'ext') ? 'ext' : 'main'; return NS; };
+  L.keyOf = () => NS === 'ext' ? 'vemb_ext' : 'vemb';
+  L.E = () => { const e = (S().settings || {})[L.keyOf()]; return (e && e._m === MV) ? e : { _m: MV }; };
+  L.saveE = async e => { const k = L.keyOf(); const o = Object.assign({}, S().settings); o[k] = e; S().settings = o; await DB.saveSettings(S().settings); };
+  const rows = () => NS === 'ext'
+    ? ((window.Extras && window.Extras.extItems) ? window.Extras.extItems().filter(r => !r.deleted_at) : [])
+    : (S().equip || []).filter(r => !r.deleted_at);
   const imgSrc = r => r.img_thumb || r.img_inline || '';
   L.textOf = r => 'a photo of a ' + (/ستانلس|stainless/i.test((r.name_en || '') + (r.name_ar || '')) ? 'stainless steel ' : '') + String(r.name_en || r.name_ar).replace(/\s*ستانلس\s*/g, ' ').trim() + (r.category ? ', ' + r.category : '') + ', oilfield equipment';
   // compute the missing embeddings (built-in text + library picture for each item). cb({done,total})
   L.sync = async function (cb) {
-    if (window.Equip && Equip.loadAllImgs) { try { await Equip.loadAllImgs(); await Equip.load(); } catch (x) { } }
-    if (window.Equip && !rows().length) { try { await Equip.load(); } catch (x) { } }
+    if (NS !== 'ext') {
+      if (window.Equip && Equip.loadAllImgs) { try { await Equip.loadAllImgs(); await Equip.load(); } catch (x) { } }
+      if (window.Equip && !rows().length) { try { await Equip.load(); } catch (x) { } }
+    }
     const e = L.E(), list = rows(); let done = 0, dirty = false;
     for (const r of list) {
       const it = e[r.id] = e[r.id] || { t: null, i: [] };
@@ -62,13 +69,15 @@
   L.count = () => { const e = L.E(), n = rows().length; return { items: n, ready: rows().filter(r => e[r.id] && e[r.id].t).length, field: Object.keys(e).reduce((a, k) => a + (k === '_m' ? 0 : e[k].i.filter(x => x.k === 'field').length), 0) }; };
   // ---------- match ----------
   const softmax = (a, k) => { const m = Math.max(...a), ex = a.map(x => Math.exp(k * (x - m))), s = ex.reduce((p, c) => p + c, 0); return ex.map(x => x / s); };
-  L.match = function (q) {
+  L.match = function (q, mode) {
     const e = L.E(), list = rows().filter(r => e[r.id] && e[r.id].t); if (!list.length) return [];
     const ts = list.map(r => dot(q, e[r.id].t));
     const im = list.map(r => { const a = e[r.id].i.filter(x => x.k === 'lib').map(x => dot(q, x.v)), b = e[r.id].i.filter(x => x.k === 'field').map(x => dot(q, x.v)); return { lib: a.length ? Math.max(...a) : null, field: b.length ? Math.max(...b) : null }; });
     const pT = softmax(ts, 100), best = im.map(x => Math.max(x.lib == null ? -1 : x.lib, x.field == null ? -1 : x.field)), pI = softmax(best.map(x => x < 0 ? 0 : x), 50);
+    // photo queries compare against photos only: mixing in the name softmax was drowning the shape signal
+    const imgOnly = mode !== 'text' && best.some(v => v > -1);
     return list.map((r, i) => {
-      let c = 100 * (0.6 * pT[i] + 0.4 * pI[i]), why = 'اسم + شكل';
+      let c = imgOnly ? 100 * pI[i] : 100 * (0.8 * pT[i] + 0.2 * pI[i]), why = imgOnly ? 'شكل' : 'اسم + شكل';
       if (im[i].field != null && im[i].field >= 0.6) { c = Math.max(c, 40 + (im[i].field - 0.6) * 250); why = 'شبه صورة ميدانية سجلتها'; }
       return { id: r.id, row: r, conf: Math.max(0, Math.min(99, Math.round(c))), txt: ts[i], lib: im[i].lib, field: im[i].field, why };
     }).sort((a, b) => b.conf - a.conf);
