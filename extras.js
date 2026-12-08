@@ -702,6 +702,7 @@ ${jardPaper(false)}
       const cards2 = its.length ? its.map(r => `<div class=eqc style="cursor:default;display:flex;flex-direction:column">${r.photo_path ? `<img class="eqi ph" data-p="${e(r.photo_path)}" style="height:140px;object-fit:cover;flex:0 0 auto">` : r.img_thumb ? `<img class=eqi loading=lazy decoding=async src="${e(r.img_thumb)}" style="height:140px;object-fit:cover;flex:0 0 auto">` : '<div class="eqi eqn" style="height:140px;flex:0 0 auto">لا توجد صورة</div>'}<div style="flex:1 1 auto;min-height:46px"><b style="font-size:13px">${e(r.name_ar || '')}</b>${r.category ? `<span class=sm style="display:block;font-size:11px;color:#6b7790">${e(r.category)}</span>` : ''}</div><button style="flex:0 0 auto;margin:0;width:100%;border:1px solid #F6D6D6;cursor:pointer;font-size:11px;font-weight:800;line-height:1;padding:7px;border-radius:10px;font-family:inherit;color:#D32F2F;background:#FEF6F6" onclick="A.exItemDel('${r.id}')">حذف</button></div>`).join('') : `<div class=sm style="padding:24px 10px;text-align:center;grid-column:1/-1">مفيش أصناف لسه.</div>`;
       page('أصناف الخارجي', its.length + ' صنف مستقل عن المخزن الأساسي', `${'<div id=exdlbtn onclick="A.exPhotos()" title="زامن صور الخارجي" style="position:fixed;left:18px;top:calc(32px + var(--sbh,0px));z-index:9998;width:44px;height:44px;border-radius:50%;background:#0F1B2D;color:#fff;display:flex;align-items:center;justify-content:center;box-shadow:0 10px 24px rgba(15,27,45,.34);cursor:pointer;-webkit-tap-highlight-color:transparent"><svg width=18 height=18 viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11"/><path d="M7 11l5 5 5-5"/><path d="M5 20h14"/></svg></div>'}<div id=exg class=eqg style="padding:0 14px 8px">${cards2}</div><div class=card><button class=btn onclick="A.go('#/ext/new')">ضيف صنف</button><button class="btn sec" style="margin-top:8px" onclick="A.go('#/ext')">رجوع</button></div>`, 'ext');
     if (first && CLOUD()) exLoadItems().then(() => { if ((location.hash || '').indexOf('#/ext') === 0) exListPage(); });
+    try { if (DB.warmPhotos) DB.warmPhotos(its, 'photo_path'); } catch (x) { }
   }
   A.exShoot = inp => H().guard(async () => {
     await exLoadItems();
@@ -749,7 +750,9 @@ ${jardPaper(false)}
     const nm = 'photos/ext/' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8) + '.jpg';
     const r = await fetch(SB + '/storage/v1/object/equip-img/' + nm, { method: 'POST', headers: { Authorization: 'Bearer ' + K, 'Content-Type': 'image/jpeg', 'x-upsert': 'true' }, body: bl });
     if (!r.ok) throw new Error('upload ' + r.status);
-    return SB + '/storage/v1/object/public/equip-img/' + nm;
+    const full = SB + '/storage/v1/object/public/equip-img/' + nm;
+    try { if (DB.pbSave) DB.pbSave(full, bl); } catch (x) { }
+    return full;
   };
   const EXT_IMGS = () => { try { return localStorage.getItem('ex_imgs') === '1'; } catch (x) { return false; } };
   const EXI_SET = v => { try { v ? localStorage.setItem('ex_imgs', '1') : localStorage.removeItem('ex_imgs'); } catch (x) { } };

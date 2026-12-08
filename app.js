@@ -1,4 +1,5 @@
 (function () {
+  window.APP_VER = 'v165';
   const e = U.e, app = document.getElementById('app');
   const S = { items: [], ids: [], docs: [], lines: [], settings: {}, F: null, filter: 'all', q: '', iq: '', itype: '', sq: '', tplOpen: false };
   const A = window.A = window.A || {};
@@ -104,7 +105,7 @@
         if (cached) { im.src = cached; im.dataset.loaded = '1'; return; }
         // العلامة بتتحط بعد ما الصورة توصل فعلاً، عشان اللي يفشل يتجرّب تاني في الرسمة اللي بعدها
         if (!PERF.photoJobs.has(path)) PERF.photoJobs.set(path, Promise.resolve(DB.photoLocal ? DB.photoLocal(path) : DB.photoUrl(path)).then(u => { if (u) PERF.photoUrls.set(path, u); return u || ''; }).catch(() => '').finally(() => { PERF.photoJobs.delete(path); }));
-        PERF.photoJobs.get(path).then(u => { if (u && im.isConnected) { im.src = u; im.dataset.loaded = '1'; } });
+        PERF.photoJobs.get(path).then(u => { if (!im.isConnected) return; if (u) { im.src = u; im.dataset.loaded = '1'; } else if (im.dataset.fb) { im.src = im.dataset.fb; im.dataset.loaded = '1'; im.removeAttribute('data-p'); } });
       });
     }
     document.querySelectorAll('.scale[data-fit]').forEach(sc => { const sh = sc.firstElementChild; if (!sh || sh.dataset.fitted === '1') return; A.fitSheet(sh, false); sh.style.zoom = '0.8'; sh.dataset.fitted = '1'; });
@@ -193,15 +194,17 @@
   window.addEventListener('offflush', e => {
     try { const d = (e && e.detail) || {}; if (d.done) toast('اترفع ' + d.done + ' حاجة على السيرفر ✓', 4500); if (d.left) toast('فاضل ' + d.left + ' مستنيين الرفع', 4500); } catch (x) { }
   });
+  // مش بنحول أحمر غير لما السيرفر يفشل مرتين ورا بعض، عشان أول فحص على نت بطيء ميعملش وميض أوفلاين
+  let SRV_FAIL = 0;
   const srvCheck = async () => {
     if (navigator.onLine === false || document.hidden) return;
     const seq = ++SRV_SEQ;
     try {
-      const ctl = new AbortController(); const tm = setTimeout(() => { try { ctl.abort(); } catch (x) { } }, 1000);
+      const ctl = new AbortController(); const tm = setTimeout(() => { try { ctl.abort(); } catch (x) { } }, 3500);
       const r = await fetch(window.ERP_CONFIG.SUPABASE_URL + '/rest/v1/', { method: 'HEAD', headers: { apikey: window.ERP_CONFIG.SUPABASE_ANON_KEY }, cache: 'no-store', signal: ctl.signal });
       clearTimeout(tm);
-      if (seq === SRV_SEQ) netSet(!!r && r.status < 500);
-    } catch (x) { if (seq === SRV_SEQ) netSet(false); }
+      if (seq === SRV_SEQ) { if (r && r.status < 500) { SRV_FAIL = 0; netSet(true); } else if (++SRV_FAIL >= 2) netSet(false); }
+    } catch (x) { if (seq === SRV_SEQ && ++SRV_FAIL >= 2) netSet(false); }
   };
   // any real failed call to the server flips the dot at once (success alone does not flip it back; the checker does, so it never flickers)
   const _fetch0 = window.fetch.bind(window);
@@ -209,7 +212,7 @@
     const p = _fetch0(u, o);
     try {
       const url = typeof u === 'string' ? u : (u && u.url) || '';
-      if (url.indexOf('supabase.co') >= 0) p.catch(x => { netSet(false); throw x; });
+      if (url.indexOf('supabase.co') >= 0) p.catch(x => { if (++SRV_FAIL >= 2) netSet(false); throw x; });
     } catch (x) { }
     return p;
   };
@@ -751,7 +754,7 @@ ${window.Vision ? Vision.settingsCard() : ''}
 <div class=card><b>السلة</b><div class=sm style="margin:4px 0 6px">${dd.length + di.length + de.length + Draft.trashAll().length} عنصر محذوف — يمكن استعادته</div>
 <input id=trq placeholder="ابحث برقم الإذن أو النوع أو العميل" oninput="A.trq(this.value)" style="margin-bottom:8px">
 <div id=trlist style="max-height:52vh;overflow:auto;-webkit-overflow-scrolling:touch;border:1px solid #eef1f6;border-radius:12px;padding:2px 6px">${trashList(dd, di, de, S.trq || '', S.trN || 300)}</div></div>
-<div class=card style="text-align:center"><b>عن البرنامج</b><div class=sm style="margin:6px 0">MAKHZAN ERP · الإصدار 75</div><img src="sig.png" alt="توقيع" style="width:200px;max-width:72%;height:auto;display:block;margin:10px auto 2px"><div class=sm>توقيع المسؤول</div><div class=sm style="margin-top:8px;color:#8a94a6">برنامج المخزن · نسخة الموبايل · 2026</div></div>
+<div class=card style="text-align:center"><b>عن البرنامج</b><div class=sm style="margin:6px 0">MAKHZAN ERP · الإصدار 75 · بناء ${e(window.APP_VER || '')}</div><img src="sig.png" alt="توقيع" style="width:200px;max-width:72%;height:auto;display:block;margin:10px auto 2px"><div class=sm>توقيع المسؤول</div><div class=sm style="margin-top:8px;color:#8a94a6">برنامج المخزن · نسخة الموبايل · 2026</div></div>
 <div class=card><b>الحفظ التلقائي للمسودات</b><div class=sm style="margin:4px 0">أي إذن جديد بيتحفظ لوحده على الموبايل وانت بتكتب، من غير نت. لو البرنامج اتقفل أو النت قطع، تفتحه تاني وتلاقي زرار يرجّعك لنفس النقطة.</div><div class=ln>الحالة: <b>${Draft.on() ? 'شغال' : 'متوقف'}</b><button class="btn sm ${Draft.on() ? 'sec' : ''}" style="float:left;margin:0" onclick="A.draftToggle()">${Draft.on() ? 'إيقاف' : 'تشغيل'}</button></div>${Draft.list().length ? `<div class=sm style="margin-top:6px">مسودات محفوظة دلوقتي: ${Draft.list().length}</div>` : '<div class=sm style="margin-top:6px">مفيش مسودات محفوظة دلوقتي.</div>'}</div>
 ${DB.mode === 'cloud' ? '<div class=card><button class="btn sm sec" onclick="A.chgPw()">تغيير كلمة السر</button><button class="btn sm sec" onclick="A.logout()">تسجيل خروج</button></div>' : ''}`; setPage(A.acctPage(cards), 'settings');
   }
@@ -780,7 +783,7 @@ ${DB.mode === 'cloud' ? '<div class=card><button class="btn sm sec" onclick="A.c
     return `<div class=top><h1>حسابي</h1></div>
 <div class=acp><div class=acn>${e(ownerName())}</div><div class=acm>${cloud ? e((DB.user || {}).email || "") : 'مدير المخزن · نسخة تجريبية على الموبايل'}</div><div class=acpill>المخزن الرئيسي</div></div>
 <div class=acg>${rows}</div>${by.other || ''}
-<div class=aclo><button onclick="A.logout()">${AI.out}<span>تسجيل خروج</span></button></div>`;
+<div class=aclo><button onclick="A.logout()">${AI.out}<span>تسجيل خروج</span></button></div><div style="text-align:center;margin:14px 0 4px;font-size:12px;color:#8a93a6">نسخة ${e(window.APP_VER || '')}</div>`;
   };
   A.pickImport2 = () => document.getElementById('impf').click();
   A.tplToggle = () => { if (!S.tplOpen && !confirm('ده الجزء الثابت من ورقة سيجما. متأكد إنك عايز تعدله؟')) return; S.tplOpen = !S.tplOpen; settings(); };

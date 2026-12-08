@@ -342,6 +342,7 @@
     }
     const r = await sb.storage.from('photos').upload(name, blob, { contentType: 'image/jpeg' });
     if (r.error) throw new Error(r.error.message);
+    try { KV.put('pb:' + name, blob); } catch (x) { }
     return name;
   };
   // Delete a stored photo/file with the signed-in session (not the public key).
@@ -367,6 +368,15 @@
     return r.data.signedUrl;
   };
 
+  // تحميل صور الصفوف في الخلفية أول ما القايمة تفتح، عشان تبقى جاهزة قبل ما يدوس على أي معدة
+  DB.warmPhotos = async function (rows, key) {
+    const k = key || 'image_path';
+    const list = (rows || []).map(r => r && r[k]).filter(Boolean).slice(0, 300);
+    for (const p of list) {
+      try { const b = await KV.get('pb:' + p); if (b) continue; await DB.photoLocal(p); } catch (x) { }
+    }
+  };
+
   // الصورة اللي المستخدم رفعها بتتحفظ على الموبايل أول ما تفتح مرة، فبتشتغل أوفلاين زي صور الكتالوج
   DB.photoLocal = async function (path) {
     if (!path) return '';
@@ -380,11 +390,13 @@
     } catch (x) { return ''; }
   };
 
+  // حفظ نسخة محلية من أي صورة اترفعت، عشان تفتح من غير نت من أول لحظة
+  DB.pbSave = function (key, blob) { try { return KV.put('pb:' + key, blob); } catch (x) { } };
   DB.resetDemo = function () { localStorage.removeItem(KEY); location.reload(); };
   DB._demoData = () => D;
   // fast boot: the app opens from the saved copy while sign-in and sync run in the background; any data call waits for that (DB._gate)
   DB.raw = { list: DB.list, getSettings: DB.getSettings };
-  const NOGATE = new Set(['init', 'login', 'logout', 'nameToEmail', 'kvPut', 'kvGet', 'step', 'raw', 'resetDemo', 'uid', 'now']);
+  const NOGATE = new Set(['init', 'login', 'logout', 'nameToEmail', 'kvPut', 'kvGet', 'step', 'raw', 'resetDemo', 'uid', 'now', 'pbSave']);
   Object.keys(DB).forEach(k => {
     const f = DB[k]; if (typeof f !== 'function' || NOGATE.has(k)) return;
     DB[k] = function () { const a = arguments, g = DB._gate; return g ? g.then(() => f.apply(DB, a), () => f.apply(DB, a)) : f.apply(DB, a); };
