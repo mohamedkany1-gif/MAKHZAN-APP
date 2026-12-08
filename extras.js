@@ -736,11 +736,10 @@ ${jardPaper(false)}
   // صور الخارجي بتترفع على باسكت equip-img (اللي شغال ومفتوح للكتابة) وترجع لينك عام كامل
   const extDelFile = async url => {
     try {
-      const C = window.ERP_CONFIG || {}, K = C.SUPABASE_ANON_KEY, SB = C.SUPABASE_URL;
-      if (!K || !SB || !url) return;
+      if (!url) return;
       const m = String(url).match(/object\/(?:public\/)?equip-img\/(.+)$/);
       if (!m) return;
-      await fetch(SB + '/storage/v1/object/equip-img/' + m[1], { method: 'DELETE', headers: { apikey: K, Authorization: 'Bearer ' + K } });
+      if (window.DB && DB.delFile) await DB.delFile('equip-img', m[1]);
     } catch (x) { }
   };
   const extUpload = async dataUrl => {

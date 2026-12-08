@@ -1045,11 +1045,7 @@
   };
 
   const photoDel = async path => {
-    try {
-      const C = window.ERP_CONFIG || {}, K = C.SUPABASE_ANON_KEY, SB = C.SUPABASE_URL;
-      if (!K || !SB || !path) return;
-      await fetch(SB + '/storage/v1/object/photos/' + String(path).replace(/^\/+/, ''), { method: 'DELETE', headers: { apikey: K, Authorization: 'Bearer ' + K } });
-    } catch (x) { }
+    try { if (path && window.DB && DB.delFile) await DB.delFile('photos', path); } catch (x) { }
   };
 
   A.eqPhoto = inp => H().guard(async () => {

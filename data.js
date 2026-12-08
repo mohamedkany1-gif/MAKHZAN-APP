@@ -338,6 +338,16 @@
     if (r.error) throw new Error(r.error.message);
     return name;
   };
+  // Delete a stored photo/file with the signed-in session (not the public key).
+  DB.delFile = async function (bucket, path) {
+    try {
+      if (!path || !cloud || !sb) return false;
+      const name = String(path).replace(/^\/+/, '');
+      const r = await sb.storage.from(bucket).remove([name]);
+      return !(r && r.error);
+    } catch (x) { return false; }
+  };
+
   const urlCache = {};
   DB.photoUrl = async function (path) {
     if (!path) return '';
