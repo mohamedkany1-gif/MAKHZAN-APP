@@ -1,5 +1,5 @@
 (function () {
-  window.APP_VER = 'v165';
+  window.APP_VER = 'v167';
   const e = U.e, app = document.getElementById('app');
   const S = { items: [], ids: [], docs: [], lines: [], settings: {}, F: null, filter: 'all', q: '', iq: '', itype: '', sq: '', tplOpen: false };
   const A = window.A = window.A || {};

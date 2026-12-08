@@ -273,6 +273,7 @@
 
       try { if (!Q.offline) localStorage.setItem('sg_eq_seeded', '1'); } catch (x) { }
       try { if (DB.warmPhotos) DB.warmPhotos(S().equip); } catch (x) { }
+      try { setTimeout(() => { try { if (DB.warmAll) DB.warmAll(S().equip); } catch (x) { } }, 1800); } catch (x) { }
     })().catch(x => {
       Q._loadPromise = null;
       throw x;

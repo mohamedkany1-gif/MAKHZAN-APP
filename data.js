@@ -369,14 +369,39 @@
   };
 
   // تحميل صور الصفوف في الخلفية أول ما القايمة تفتح، عشان تبقى جاهزة قبل ما يدوس على أي معدة
+  // بالتوازي مش واحدة ورا التانية، وأول اللي على الشاشة — عشان الصورة متتأخرش ثواني
   DB.warmPhotos = async function (rows, key) {
     const k = key || 'image_path';
-    const list = (rows || []).map(r => r && r[k]).filter(Boolean).slice(0, 300);
-    for (const p of list) {
-      try { const b = await KV.get('pb:' + p); if (b) continue; await DB.photoLocal(p); } catch (x) { }
-    }
+    const list = (rows || []).map(r => r && r[k]).filter(Boolean).slice(0, 24);
+    let i = 0;
+    const worker = async () => {
+      while (i < list.length) {
+        const p = list[i++];
+        try { const b = await KV.get('pb:' + p); if (b) continue; await DB.photoLocal(p); } catch (x) { }
+      }
+    };
+    try { await Promise.all([worker(), worker(), worker(), worker(), worker(), worker()]); } catch (x) { }
   };
 
+  // تنزيل كل صور المخزن في الخلفية أول ما يفتح، مرة واحدة، عشان مفيش انتظار بعد كده
+  let WARM_ALL_N = -1;
+  DB.warmAll = async function (rows, key) {
+    const k = key || 'image_path';
+    const list = (rows || []).map(r => r && r[k]).filter(Boolean);
+    if (!list.length || WARM_ALL_N === list.length) return;
+    WARM_ALL_N = list.length;
+    let i = 0;
+    const one = async p => {
+      try { const b = await KV.get('pb:' + p); if (b) return; } catch (x) { }
+      try {
+        const u = await DB.photoUrl(p); if (!u) return;
+        const r = await fetch(u);
+        if (r && r.ok) { try { KV.put('pb:' + p, await r.blob()); } catch (x) { } }
+      } catch (x) { }
+    };
+    const worker = async () => { while (i < list.length) { await one(list[i++]); } };
+    try { await Promise.all([worker(), worker(), worker(), worker(), worker(), worker()]); } catch (x) { }
+  };
   // الصورة اللي المستخدم رفعها بتتحفظ على الموبايل أول ما تفتح مرة، فبتشتغل أوفلاين زي صور الكتالوج
   DB.photoLocal = async function (path) {
     if (!path) return '';
