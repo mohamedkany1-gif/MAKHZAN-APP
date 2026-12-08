@@ -950,7 +950,7 @@
     page(
       r.name_ar,
       e(r.name_en || ''),
-      `<div class="card eqd"><div class=eqz onclick="A.eqZoom(this)">${img(big)}${(big.img_inline || r.image_path) ? '<span class=eqh>اضغط للتكبير</span>' : ''}</div>${g && g.length > 1 ? `<div class=eqt>${g.map((x, i) => `<span class="chip ${i === GI ? 'on' : ''}" onclick="A.eqG(${i})">${e(x.label)}</span>`).join('')}</div>` : ''}${c.credit ? `<div class=eqcr>صورة: ${e(c.credit)}${c.license ? ' · ' + e(c.license) : ''}${c.source_url ? ` · <a href="${e(c.source_url)}" target=_blank rel=noopener>المصدر</a>` : ''}</div>` : ''}<h3>${e(r.name_ar)}${r.name_en ? ` - <bdi dir=ltr style="color:#6b7790;display:inline-block;max-width:100%">${e(r.name_en)}</bdi>` : ''}</h3>${typeLn(r)}<label>الوظيفة</label><p>${e(r.function_text || '—')}</p><label>شرح مختصر</label><p>${e(r.explanation || '—')}</p>${parts.length ? `<label>الأجزاء</label><div>${parts.map(p => `<span class=chip>${e(p)}</span>`).join('')}</div>` : ''}</div>${stockBlock(r)}<button class=btn onclick="A.go('#/equip/${r.id}/edit')">تعديل</button><button class="btn sec" onclick="A.go('#/items')">رجوع للمخزن</button>`
+      `<div class="card eqd"><div class=eqz onclick="A.eqZoom(this)">${img(big)}${(big.img_inline || r.image_path) ? '<span class=eqh>اضغط للتكبير</span>' : ''}</div>${g && g.length > 1 ? `<div class=eqt>${g.map((x, i) => `<span class="chip ${i === GI ? 'on' : ''}" onclick="A.eqG(${i})">${e(x.label)}</span>`).join('')}</div>` : ''}${c.credit ? `<div class=eqcr>صورة: ${e(c.credit)}${c.license ? ' · ' + e(c.license) : ''}${c.source_url ? ` · <a href="${e(c.source_url)}" target=_blank rel=noopener>المصدر</a>` : ''}</div>` : ''}<h3>${e(r.name_ar)}${r.name_en ? ` - <bdi dir=ltr style="color:#6b7790;display:inline-block;max-width:100%">${e(r.name_en)}</bdi>` : ''}</h3>${typeLn(r)}<label>الوظيفة</label><p>${e(r.function_text || '—')}</p><label>شرح مختصر</label><p>${e(r.explanation || '—')}</p>${parts.length ? `<label>الأجزاء</label><div>${parts.map(p => `<span class=chip>${e(p)}</span>`).join('')}</div>` : ''}</div>${stockBlock(r)}<label class="btn sec" style="display:block;text-align:center;margin:0">تعديل الصورة<input type=file accept="image/*" capture=environment hidden onchange="A.eqQuickPhoto(this,'${r.id}')"></label><button class=btn style="margin-top:8px" onclick="A.go('#/equip/${r.id}/edit')">تعديل</button><button class="btn sec" onclick="A.go('#/items')">رجوع للمخزن</button>`
     );
   }
 
@@ -1051,6 +1051,19 @@
     EF.image_path = await DB.uploadPhoto(await U.resizeImage(f, 900));
     EF.img_inline = null;
     draw();
+  });
+
+  A.eqQuickPhoto = (inp, id) => H().guard(async () => {
+    const f = inp.files[0];
+    if (!f) return;
+    const list = (S().equip || []);
+    const row = Object.assign({}, list.find(x => x.id === id) || { id });
+    row.image_path = await DB.uploadPhoto(await U.resizeImage(f, 900));
+    delete row.img_inline; delete row.img_thumb; delete row.gallery; delete row.pend;
+    await DB.save(TB, row);
+    Q.invalidate();
+    H().toast('الصورة اتغيرت ✓');
+    A.go('#/equip/' + id);
   });
 
   A.eqSave = () => H().guard(async () => {
