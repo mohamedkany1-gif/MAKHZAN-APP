@@ -371,6 +371,8 @@ ${jardPaper(false)}
   // ---------- smart identify (on-device CLIP, learns from his own photos) ----------
   let ID = { res: null, photo: '', done: null };
   const idMsg = t => { const d = document.getElementById('idmsg'); if (d) d.textContent = t; };
+  // النسبة بتتحرك جوه الزرار الكحلي نفسه، مش سطر تحتيه
+  const btnMsg = (id, t) => { const b = document.getElementById(id); if (b) b.textContent = t; };
   function idResHTML() {
     if (ID.cmp && !ID.done) {
       const c = ID.cmp, row = (X.exMode ? exItems() : (S().equip || [])).find(x => x.id === c.id) || {};
@@ -397,10 +399,10 @@ ${jardPaper(false)}
   function ident() {
     const L = window.Local; if (L) L.ns('main');
     const c = L ? L.count() : { items: 0, ready: 0, field: 0 }, ok = L && L.downloaded();
-    page('المخزن الخارجي', 'صوّر القطعة واصرف أو استلم على طول', `<div class=card><div class=hd><b>${ok ? 'جاهز على الموبايل' : 'تشغيل مرة واحدة'}</b><span class=sm>${ok ? 'بيشتغل بدون نت' : 'محتاج نت أول مرة'}</span></div><div class=sm>${ok ? `متجهز ${c.ready} صنف من ${c.items}، وفيه ${c.field} صورة سجلتها انت.` : 'هننزّل موديل صغير مرة واحدة، وبعد كده كل حاجة على الموبايل بدون نت.'}</div><div class=row style="margin-top:10px">${ok ? `<button class="btn sec" onclick="A.idSync()">جهّز الأصناف</button>` : `<button class=btn onclick="A.idLoad()">نزّل الموديل</button>`}</div><div class=sm id=idmsg style="margin-top:8px"></div></div><div class=card><b style="font-size:14px">صوّر القطعة</b><div class=sm style="margin:2px 0 8px">يطلّع أقرب أصناف ونسبة الثقة، وانت تأكد.</div><label class="btn" style="display:block;text-align:center;margin:0">صوّر أو اختار صورة<input type=file accept="image/*" capture=environment hidden onchange="A.idShoot(this)"></label></div><div id=idr>${idResHTML()}</div>`, 'items');
+    page('المخزن الخارجي', 'صوّر القطعة واصرف أو استلم على طول', `<div class=card><div class=hd><b>${ok ? 'جاهز على الموبايل' : 'تشغيل مرة واحدة'}</b><span class=sm>${ok ? 'بيشتغل بدون نت' : 'محتاج نت أول مرة'}</span></div><div class=sm>${ok ? `متجهز ${c.ready} صنف من ${c.items}، وفيه ${c.field} صورة سجلتها انت.` : 'هننزّل موديل صغير مرة واحدة، وبعد كده كل حاجة على الموبايل بدون نت.'}</div><div class=row style="margin-top:10px">${ok ? `<button class="btn sec" onclick="A.idSync()">جهّز الأصناف</button>` : `<button class=btn id=idldbtn onclick="A.idLoad()">نزّل الموديل</button>`}</div><div class=sm id=idmsg style="margin-top:8px"></div></div><div class=card><b style="font-size:14px">صوّر القطعة</b><div class=sm style="margin:2px 0 8px">يطلّع أقرب أصناف ونسبة الثقة، وانت تأكد.</div><label class="btn" style="display:block;text-align:center;margin:0">صوّر أو اختار صورة<input type=file accept="image/*" capture=environment hidden onchange="A.idShoot(this)"></label></div><div id=idr>${idResHTML()}</div>`, 'items');
     if (L && L.downloaded()) setTimeout(() => { try { L.load().then(() => { const c2 = L.count(); return c2.ready < c2.items ? L.sync() : null; }).catch(() => { }); } catch (x) { } }, 500);
   }
-  A.idLoad = () => H().guard(async () => { idMsg('بنزّل الموديل… 0%'); await window.Local.load(p => idMsg('بنزّل الموديل… ' + (p.pct || 0) + '%  (' + (p.mb || 0) + '/' + (p.total || 0) + ' ميجا)')); idMsg('الموديل جاهز ✓'); ident(); });
+  A.idLoad = () => H().guard(async () => { idMsg(''); btnMsg('idldbtn', 'بنزّل الموديل… 0%'); await window.Local.load(p => btnMsg('idldbtn', 'بنزّل الموديل… ' + (p.pct || 0) + '%')); btnMsg('idldbtn', 'الموديل جاهز ✓'); setTimeout(() => ident(), 900); });
   A.idSync = () => H().guard(async () => { await window.Local.load(); await window.Local.sync(p => idMsg('بجهّز الأصناف… ' + p.done + '/' + p.total)); const c = window.Local.count(); idMsg('اتجهز ' + c.ready + ' صنف ✓'); ident(); });
   A.idShoot = inp => H().guard(async () => {
     const f = inp.files[0]; if (!f) return;
@@ -524,7 +526,7 @@ ${jardPaper(false)}
   const EXDIRK = 'sg_ext_dir';
   const exDir = () => (localStorage.getItem(EXDIRK) === 'delivery' ? 'delivery' : 'entry');
   const exDirSet = t => { try { localStorage.setItem(EXDIRK, t === 'delivery' ? 'delivery' : 'entry'); } catch (x) { } };
-  A.exDir = t => { exDirSet(t); X.exPermOpen = false; H().toast(t === 'delivery' ? 'الإذن: خروج' : 'الإذن: دخول'); extPage(); };
+  A.exDir = t => { exDirSet(t); const y = window.scrollY || 0; H().toast(t === 'delivery' ? 'الإذن: خروج' : 'الإذن: دخول'); extPage(); const back = () => { try { window.scrollTo(0, y); } catch (x) { } }; requestAnimationFrame(back); setTimeout(back, 60); setTimeout(back, 200); };
   A.exPerm = () => { X.exPermOpen = !X.exPermOpen; const y = window.scrollY || 0; extPage(); const back = () => { try { window.scrollTo(0, y); } catch (x) { } }; requestAnimationFrame(back); setTimeout(back, 60); };
   async function exLoadItems() {
     if (CLOUD()) { try { EXC.items = await DB.list('ext_items'); } catch (x) { } }
@@ -587,20 +589,35 @@ ${jardPaper(false)}
       ${sn ? '' : '<div class=sm style="margin-top:8px">الصنف ده مش مسجّل عليه سريال. لو عايز السريال يتسجل مع كل حركة، قولي وأعمله.</div>'}
     </div>`;
   }
+  function exMvRow(m) {
+    const out = m.type === 'delivery', on = m.id === X.exMvOpen, sn = exMvSerial(m);
+    const line = `<div class=ln onclick="A.exMv('${m.id}')" style="display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line);cursor:pointer;${on ? 'background:#F5F8FC;border-radius:10px;padding:10px 8px' : ''}"><div style="flex:1;min-width:0"><b style="font-size:14px">${e(m.name || '')}</b><div class=sm style="font-size:11px">كمية ${e(String(m.qty))} · ${e(exMvDate(m))}${sn ? ' · سريال ' + e(sn) : ''}</div></div><span style="font-size:12px;font-weight:800;line-height:1;padding:7px 12px;border-radius:10px;font-family:inherit;background:${out ? '#FFF1E0' : '#EAF9F0'};color:${out ? '#8A5A00' : '#1B7A45'}">${out ? 'صرف' : 'استلام'}</span><span style="font-size:16px;color:#9AA6B2;line-height:1">‹</span></div>`;
+    return on ? line + exMvCard(m) : line;
+  }
   function exRows() {
     const mv = exMoves();
     if (!mv.length) return `<div class=sm style="padding:10px 0">مفيش حركات لسه. أول ما تصرف أو تستلم حاجة من المخزن الخارجي هتظهر هنا.</div>`;
-    const open = mv.find(m => m.id === X.exMvOpen);
-    return mv.slice(0, 40).map(m => {
-      const out = m.type === 'delivery', on = m.id === X.exMvOpen, sn = exMvSerial(m);
-      const line = `<div class=ln onclick="A.exMv('${m.id}')" style="display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line);cursor:pointer;${on ? 'background:#F5F8FC;border-radius:10px;padding:10px 8px' : ''}"><div style="flex:1;min-width:0"><b style="font-size:14px">${e(m.name || '')}</b><div class=sm style="font-size:11px">كمية ${e(String(m.qty))} · ${e(exMvDate(m))}${sn ? ' · سريال ' + e(sn) : ''}</div></div><span style="font-size:12px;font-weight:800;line-height:1;padding:7px 12px;border-radius:10px;font-family:inherit;background:${out ? '#FFF1E0' : '#EAF9F0'};color:${out ? '#8A5A00' : '#1B7A45'}">${out ? 'صرف' : 'استلام'}</span><span style="font-size:16px;color:#9AA6B2;line-height:1">‹</span></div>`;
-      return on ? line + exMvCard(m) : line;
-    }).join('');
+    return mv.slice(0, 40).map(exMvRow).join('');
+  }
+  function exMvList(kind) {
+    const all = exMoves(), td = U.today();
+    if (kind === 'out') return all.filter(m => m.type === 'delivery' && m.moved_on === td);
+    if (kind === 'in') return all.filter(m => m.type === 'entry' && m.moved_on === td);
+    return all;
+  }
+  function exMovesPage(kind) {
+    X.exMvKind = kind || 'all';
+    const mv = exMvList(X.exMvKind);
+    const ttl = X.exMvKind === 'out' ? 'صرف النهاردة' : X.exMvKind === 'in' ? 'استلام النهاردة' : 'كل الحركات';
+    const sub = mv.length ? mv.length + ' حركة' : 'مفيش حركات';
+    const body = mv.length ? mv.slice(0, 200).map(exMvRow).join('') : `<div class=sm style="padding:8px 0">${X.exMvKind === 'all' ? 'لسه مفيش حركات. أول ما تصرف أو تستلم حاجة من المخزن الخارجي هتظهر هنا.' : 'مفيش حركات من النوع ده النهاردة.'}</div>`;
+    page(ttl, sub, `<div style="padding:2px 16px 6px"><span class=chip onclick="A.go('#/ext')">‹ رجوع</span></div><div class=card>${body}</div><div style="height:110px"></div>`, 'ext');
+    if (!EXC.movesLoaded && CLOUD()) exLoadMoves().then(() => { if ((location.hash || '').indexOf('#/ext/moves') === 0) exMovesPage(X.exMvKind); });
   }
   A.exMv = id => {
     X.exMvOpen = id || '';
     const y = window.scrollY || 0;
-    extPage();
+    if (X.exMvKind) exMovesPage(X.exMvKind); else extPage();
     const back = () => { try { window.scrollTo(0, y); } catch (x) { } };
     requestAnimationFrame(back); setTimeout(back, 60); setTimeout(back, 200);
   };
@@ -650,19 +667,20 @@ ${jardPaper(false)}
     A.go('#/doc/new/' + type);
   });
   function extPage() {
+    X.exMvKind = '';
     const first = !EXC.hydrated; EXC.hydrated = true;
     const L = window.Local; if (L) L.ns('ext');
-      const c = L ? L.count() : { items: 0, ready: 0, field: 0 }, ok = L && L.downloaded();
+      const c = L ? L.count() : { items: 0, ready: 0, field: 0 }, ok = L && L.downloaded() && c.items > 0;
       const mv = exMoves(), its = exItems(), td = U.today();
       const nOut = mv.filter(m => m.type === 'delivery' && m.moved_on === td).length;
       const nIn = mv.filter(m => m.type === 'entry' && m.moved_on === td).length;
-      page('المخازن الخارجية', 'مستقل تمامًا: أصنافه وحدة وحركاته وحدة، مش بيتخلط مع المخزن الأساسي', `${EXT_IMGS() ? '' : '<div id=exdlbtn onclick="A.exPhotos()" title="زامن صور الخارجي" style="position:fixed;left:18px;top:calc(32px + var(--sbh,0px));z-index:9998;width:44px;height:44px;border-radius:50%;background:#0F1B2D;color:#fff;display:flex;align-items:center;justify-content:center;box-shadow:0 10px 24px rgba(15,27,45,.34);cursor:pointer;-webkit-tap-highlight-color:transparent"><svg width=18 height=18 viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11"/><path d="M7 11l5 5 5-5"/><path d="M5 20h14"/></svg></div>'}<div class=card style="display:flex;gap:10px;padding:14px">
-      <div style="flex:1;background:#FFF1E0;border-radius:14px;padding:12px;text-align:center"><b style="font-size:20px;color:#8A5A00">${nOut}</b><div class=sm style="font-size:11px">صرف النهاردة</div></div>
-      <div style="flex:1;background:#EAF9F0;border-radius:14px;padding:12px;text-align:center"><b style="font-size:20px;color:#1B7A45">${nIn}</b><div class=sm style="font-size:11px">استلام النهاردة</div></div>
-      <div style="flex:1;background:#EEF2F8;border-radius:14px;padding:12px;text-align:center"><b style="font-size:20px">${mv.length}</b><div class=sm style="font-size:11px">إجمالي الحركات</div></div>
+      page('المخازن الخارجية', 'مستقل تمامًا: مش بيتخلط مع المخزن الرئيسي', `${EXT_IMGS() ? '' : '<div id=exdlbtn onclick="A.exPhotos()" title="زامن صور الخارجي" style="position:fixed;left:18px;top:calc(32px + var(--sbh,0px));z-index:9998;width:44px;height:44px;border-radius:50%;background:#0F1B2D;color:#fff;display:flex;align-items:center;justify-content:center;box-shadow:0 10px 24px rgba(15,27,45,.34);cursor:pointer;-webkit-tap-highlight-color:transparent"><svg width=18 height=18 viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11"/><path d="M7 11l5 5 5-5"/><path d="M5 20h14"/></svg></div>'}<div class=card style="display:flex;gap:10px;padding:14px">
+      <div id=exstat_out onclick="A.go('#/ext/moves/out')" style="position:relative;flex:1;background:#FFF1E0;border-radius:14px;padding:12px;text-align:center;cursor:pointer;-webkit-tap-highlight-color:transparent"><span style="position:absolute;left:9px;top:50%;transform:translateY(-50%);font-size:15px;line-height:1;color:#B08A3E">‹</span><b style="font-size:20px;color:#8A5A00">${nOut}</b><div class=sm style="font-size:11px">صرف النهاردة</div></div>
+      <div id=exstat_in onclick="A.go('#/ext/moves/in')" style="position:relative;flex:1;background:#EAF9F0;border-radius:14px;padding:12px;text-align:center;cursor:pointer;-webkit-tap-highlight-color:transparent"><span style="position:absolute;left:9px;top:50%;transform:translateY(-50%);font-size:15px;line-height:1;color:#4E9A72">‹</span><b style="font-size:20px;color:#1B7A45">${nIn}</b><div class=sm style="font-size:11px">استلام النهاردة</div></div>
+      <div id=exstat_all onclick="A.go('#/ext/moves/all')" style="position:relative;flex:1;background:#EEF2F8;border-radius:14px;padding:12px;text-align:center;cursor:pointer;-webkit-tap-highlight-color:transparent"><span style="position:absolute;left:9px;top:50%;transform:translateY(-50%);font-size:15px;line-height:1;color:#8296B0">‹</span><b style="font-size:20px">${mv.length}</b><div class=sm style="font-size:11px">إجمالي الحركات</div></div>
     </div>
     <div class=card><div class=hd><b>أصناف المخزن الخارجي</b><span class=sm>${its.length} صنف</span></div><div class=sm>${its.length ? 'دول أصنافك في الخارجي بس. مفيش حاجة منهم في المخزن الأساسي.' : 'لسه مفيش أصناف. ضيف أول صنف بالصورة والاسم.'}</div><div class=row style="margin-top:10px"><button class=btn onclick="A.go('#/ext/new')">ضيف</button><button class="btn sec" onclick="A.go('#/ext/list')">اعرض</button></div></div>
-    <div class=card><div class=hd><b>${ok ? 'جاهز على الموبايل' : 'تشغيل مرة واحدة'}</b><span class=sm>${ok ? 'بيشتغل بدون نت' : 'محتاج نت أول مرة'}</span></div><div class=sm>${ok ? `متجهز ${c.ready} صنف من ${c.items}، وفيه ${c.field} صورة سجلتها انت.` : 'هننزّل موديل صغير مرة واحدة، وبعد كده كل حاجة على الموبايل بدون نت.'}</div><div class=row style="margin-top:10px">${ok ? `<button class="btn sec" onclick="A.exSync()">جهّز الأصناف</button>` : `<button class=btn onclick="A.exLoad()">نزّل الموديل</button>`}</div><div class=sm id=idmsg style="margin-top:8px"></div></div>
+    <div class=card><div class=hd><b>${ok ? 'جاهز على الموبايل' : 'تشغيل مرة واحدة'}</b><span class=sm>${ok ? 'بيشتغل بدون نت' : 'محتاج نت أول مرة'}</span></div><div class=sm>${ok ? `متجهز ${c.ready} صنف من ${c.items}، وفيه ${c.field} صورة سجلتها انت.` : 'هننزّل موديل صغير مرة واحدة، وبعد كده كل حاجة على الموبايل بدون نت.'}</div><div class=row style="margin-top:10px">${ok ? `<button class="btn sec" onclick="A.exSync()">جهّز الأصناف</button>` : `<button class=btn id=exldbtn onclick="A.exLoad()">نزّل الموديل</button>`}</div><div class=sm id=idmsg style="margin-top:8px"></div></div>
     <div class=card><div class=hd style="cursor:pointer" onclick="A.exPerm()"><b>عمل إذن</b><span class=sm>${exDir() === 'delivery' ? 'إذن خروج' : 'إذن دخول'} ${X.exPermOpen ? '▲' : '‹'}</span></div><div class=sm style="margin-top:2px">اختار نوع الإذن الأول، وبعدها صوّر البنود.</div>${X.exPermOpen ? `<div class=row style="margin-top:10px"><button class="btn ${exDir() === 'entry' ? '' : 'sec'}" onclick="A.exDir('entry')">إذن دخول</button><button class="btn ${exDir() === 'delivery' ? '' : 'sec'}" onclick="A.exDir('delivery')">إذن خروج</button></div>` : ''}</div>
     <div class=card><b style="font-size:14px">صوّر القطعة</b><div class=sm style="margin:2px 0 8px">صوّرها، يعرفها من أصناف الخارجي بس، وتضيفها على الإذن اللي اخترته.</div><div class=sm style="margin-bottom:8px">البنود اللي هتأكدها هتتنزل على <b>${exDir() === 'entry' ? 'إذن دخول' : 'إذن خروج'}</b>.</div><div class=row style="margin-top:10px"><label class=btn style="display:block;text-align:center;margin:0">صوّر<input type=file accept="image/*" capture=environment hidden onchange="A.exShoot(this)"></label><label class="btn sec" style="display:block;text-align:center;margin:0">من المعرض<input type=file accept="image/*" hidden onchange="A.exShoot(this)"></label></div></div>
     <div id=idr>${idResHTML()}</div>
@@ -691,7 +709,7 @@ ${jardPaper(false)}
     if (!exItems().length) return H().toast('ضيف أصناف للخارجي الأول');
     A.idShoot(inp);
   });
-  A.exLoad = () => H().guard(async () => { if (window.Local) window.Local.ns('ext'); await exLoadItems(); idMsg('بنزّل الموديل… 0%'); await window.Local.load(p => idMsg('بنزّل الموديل… ' + (p.pct || 0) + '%  (' + (p.mb || 0) + '/' + (p.total || 0) + ' ميجا)')); idMsg('الموديل جاهز ✓'); extPage(); });
+  A.exLoad = () => H().guard(async () => { if (window.Local) window.Local.ns('ext'); await exLoadItems(); idMsg(''); btnMsg('exldbtn', 'بنزّل الموديل… 0%'); await window.Local.load(p => btnMsg('exldbtn', 'بنزّل الموديل… ' + (p.pct || 0) + '%')); btnMsg('exldbtn', 'الموديل جاهز ✓'); setTimeout(() => extPage(), 900); });
   A.exSync = () => H().guard(async () => { if (window.Local) window.Local.ns('ext'); await exLoadItems(); await window.Local.load(); await window.Local.sync(p => idMsg('بجهّز الأصناف… ' + p.done + '/' + p.total)); const c = window.Local.count(); idMsg('اتجهز ' + c.ready + ' صنف ✓'); extPage(); });
   A.exItemPhoto = inp => H().guard(async () => {
     const f = inp.files[0]; if (!f) return;
@@ -765,14 +783,21 @@ ${jardPaper(false)}
   });
   A.exItemDel = id => H().guard(async () => {
     if (!confirm('تشيل الصنف ده من الخارجي؟')) return;
-    if (CLOUD()) { try { await DB.remove('ext_items', id); } catch (x) { return H().toast('مش قادر يحذف من السيرفر'); } }
-    else { lsSet(EXI, lsGet(EXI).filter(x => x.id !== id)); }
+    const y = window.scrollY || 0;
     EXC.items = (EXC.items || []).filter(x => x.id !== id); EXC.hydrated = true;
-    if (window.Local) { window.Local.ns('ext'); window.Local.sync().catch(() => { }); }
+    try { localStorage.removeItem('sg_lm_ok'); } catch (x) { }
     exListPage();
+    const back = () => { try { window.scrollTo(0, y); } catch (x) { } };
+    requestAnimationFrame(back); setTimeout(back, 60); setTimeout(back, 200);
+    if (window.Local) { window.Local.ns('ext'); setTimeout(() => { try { window.Local.sync().catch(() => { }); } catch (x) { } }, 500); }
+    if (CLOUD()) {
+      DB.remove('ext_items', id).catch(() => { H().toast('مش قادر يحذف من السيرفر'); exLoadItems().then(() => exListPage()).catch(() => { }); });
+    } else {
+      lsSet(EXI, lsGet(EXI).filter(x => x.id !== id));
+    }
   });
   X.ext = extPage;
 
   X.has = k => ['overdue', 'report', 'label', 'qr', 'pscan', 'jard', 'shapes', 'shelves', 'shelf', 'ident', 'ext'].includes(k);
-  X.go = h => { stopCam(); if (h[0] === 'overdue') return overdue(); if (h[0] === 'report') return report(); if (h[0] === 'label') return label(h[1]); if (h[0] === 'qr') return qr(); if (h[0] === 'pscan') return pscan(); if (h[0] === 'jard') return jard(); if (h[0] === 'shapes') return shapes(); if (h[0] === 'ident') return ident(); if (h[0] === 'ext') { if (h[1] === 'new') return exNewPage(); if (h[1] === 'list') return exListPage(); return extPage(); } if (h[0] === 'shelves') return shelves(); if (h[0] === 'shelf') return shelf(decodeURIComponent(h[1])); };
+  X.go = h => { stopCam(); if (h[0] === 'overdue') return overdue(); if (h[0] === 'report') return report(); if (h[0] === 'label') return label(h[1]); if (h[0] === 'qr') return qr(); if (h[0] === 'pscan') return pscan(); if (h[0] === 'jard') return jard(); if (h[0] === 'shapes') return shapes(); if (h[0] === 'ident') return ident(); if (h[0] === 'ext') { if (h[1] === 'new') return exNewPage(); if (h[1] === 'list') return exListPage(); if (h[1] === 'moves') return exMovesPage(h[2] || 'all'); return extPage(); } if (h[0] === 'shelves') return shelves(); if (h[0] === 'shelf') return shelf(decodeURIComponent(h[1])); };
 })();

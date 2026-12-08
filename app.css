@@ -594,3 +594,6 @@ input,textarea,select,[contenteditable="true"]{-webkit-user-select:text;user-sel
 .row>.btn,.row>button,.acts2 .btn{font-size:15px;padding-left:10px;padding-right:10px;min-width:0}
 .row>label.btn{font-size:15px;padding-left:10px;padding-right:10px}
 .line .row>div>label{min-height:26px;margin:8px 0 5px}
+
+/* الزرار الدايري (تحميل الصور) في الهيدر: نحجزله مكانه عشان الكلام ما يعديش تحته */
+/*pad-off*/
