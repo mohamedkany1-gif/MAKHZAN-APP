@@ -134,14 +134,14 @@
     try { if (!MQ && !SEC && html.length < 300000) localStorage.setItem(SNAP, html); } catch (x) { }
   };
 
-  const img = (r, th) => (th ? '' : (r.img_full || '')) || r.img_inline
-    ? `<img class=eqi loading=lazy decoding=async src="${e(th && r.img_thumb ? r.img_thumb : r.img_inline)}" data-full="1">`
-    : !IMGS_ON()
-      ? '<div class="eqi eqn"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" style="opacity:.45"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="8.5" cy="9.5" r="1.6"/><path d="M4 17l4.5-4.5 3.5 3.5 3-3L20 17"/></svg></div>'
-      : r.pend ? '<div class="eqi eqn">بتتحمّل</div>'
-      : r.image_path
-        ? `<img class="eqi ph" data-p="${e(r.image_path)}">`
-        : '<div class="eqi eqn">لا توجد صورة</div>';
+  const img = (r, th) => {
+    // الصورة اللي المستخدم رفعها بتغلب الصورة الأصلية المدمجة في الكود
+    if (r.image_path) return `<img class="eqi ph" data-p="${e(r.image_path)}">`;
+    if (!th && r.img_full) return `<img class=eqi loading=lazy decoding=async src="${e(r.img_full)}" data-full="1">`;
+    if (r.img_inline) return `<img class=eqi loading=lazy decoding=async src="${e(r.img_inline)}" data-full="1">`;
+    if (!IMGS_ON()) return '<div class="eqi eqn"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" style="opacity:.45"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="8.5" cy="9.5" r="1.6"/><path d="M4 17l4.5-4.5 3.5 3.5 3-3L20 17"/></svg></div>';
+    return r.pend ? '<div class="eqi eqn">بتتحمّل</div>' : '<div class="eqi eqn">لا توجد صورة</div>';
+  };
 
   const seedRow = (s, i) => ({
     seed_key: s.key,
