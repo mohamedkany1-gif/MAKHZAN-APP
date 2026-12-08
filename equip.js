@@ -136,11 +136,11 @@
 
   const img = (r, th) => (th ? '' : (r.img_full || '')) || r.img_inline
     ? `<img class=eqi loading=lazy decoding=async src="${e(th && r.img_thumb ? r.img_thumb : r.img_inline)}" data-full="1">`
-    : r.pend ? '<div class="eqi eqn">بتتحمّل</div>'
-    : r.image_path
-      ? `<img class="eqi ph" data-p="${e(r.image_path)}">`
-      : !IMGS_ON()
-        ? '<div class="eqi eqn"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" style="opacity:.45"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="8.5" cy="9.5" r="1.6"/><path d="M4 17l4.5-4.5 3.5 3.5 3-3L20 17"/></svg></div>'
+    : !IMGS_ON()
+      ? '<div class="eqi eqn"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" style="opacity:.45"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="8.5" cy="9.5" r="1.6"/><path d="M4 17l4.5-4.5 3.5 3.5 3-3L20 17"/></svg></div>'
+      : r.pend ? '<div class="eqi eqn">بتتحمّل</div>'
+      : r.image_path
+        ? `<img class="eqi ph" data-p="${e(r.image_path)}">`
         : '<div class="eqi eqn">لا توجد صورة</div>';
 
   const seedRow = (s, i) => ({
@@ -315,7 +315,7 @@
 
   // ---- download pill: a ring that fills as the catalog photos come down ----
   const DL = (function () {
-    let el = null, box = null, tx = null, t0 = 0, timer = 0, hideT = 0, got = 0, tot = 0;
+    let el = null, box = null, tx = null, t0 = 0, timer = 0, hideT = 0, got = 0, tot = 0, FIXED = false, MUTE = false, HOOK = null;
     const ring = (pct, col) => {
       const r = 12, c = 2 * Math.PI * r, off = c * (1 - Math.max(0, Math.min(1, pct / 100)));
       return '<svg viewBox="0 0 30 30" style="position:absolute;inset:0;width:100%;height:100%;transform:rotate(-90deg)"><circle cx="15" cy="15" r="12" fill="none" stroke="rgba(255,255,255,.22)" stroke-width="3"/><circle cx="15" cy="15" r="12" fill="none" stroke="' + (col || '#F5B942') + '" stroke-width="3" stroke-linecap="round" stroke-dasharray="' + c.toFixed(1) + '" stroke-dashoffset="' + off.toFixed(1) + '" style="transition:stroke-dashoffset .18s linear"/></svg>';
@@ -325,8 +325,8 @@
       el = document.createElement('div');
       el.id = 'dlpill';
       el.setAttribute('dir', 'rtl');
-      el.style.cssText = 'position:fixed;left:24px;top:calc(16px + var(--sbh,0px));z-index:9999;display:none;width:56px;height:56px;background:#0F1B2D;color:#fff;border-radius:50%;box-shadow:0 10px 24px rgba(15,27,45,.34);font-family:system-ui,-apple-system,"Segoe UI",sans-serif;transform:scale(.82);opacity:0;transition:transform .2s ease,opacity .2s ease';
-      el.innerHTML = '<span style="position:absolute;inset:4px"></span><span style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;line-height:1"><b style="font-size:13px;font-weight:800"></b><i style="font-style:normal;font-size:8.5px;opacity:.7;margin-top:2px"></i></span>';
+      el.style.cssText = 'position:fixed;left:18px;top:calc(32px + var(--sbh,0px));z-index:9999;display:none;width:44px;height:44px;background:#0F1B2D;color:#fff;border-radius:50%;box-shadow:0 10px 24px rgba(15,27,45,.34);font-family:system-ui,-apple-system,"Segoe UI",sans-serif;transform:scale(.82);opacity:0;transition:transform .2s ease,opacity .2s ease';
+      el.innerHTML = '<span style="position:absolute;inset:4px"></span><span style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;line-height:1"><b style="font-size:11px;font-weight:800"></b><i style="font-style:normal;font-size:7px;opacity:.7;margin-top:1px"></i></span>';
       box = el.firstChild; tx = el.lastChild;
       document.body.appendChild(el);
       return el;
@@ -334,15 +334,22 @@
     const paint = () => {
       const pct = tot ? Math.min(99, Math.round(got / tot * 100)) : 0;
       const mb = (got / 1048576).toFixed(1), mt = tot ? (tot / 1048576).toFixed(1) : '?';
-      box.innerHTML = ring(pct);
-      tx.firstChild.textContent = tot ? pct + '%' : '…';
-      tx.lastChild.textContent = tot ? mb + '/' + mt : mb;
+      if (box && tx) {
+        box.innerHTML = ring(pct);
+        tx.firstChild.textContent = tot ? pct + '%' : '…';
+        tx.lastChild.textContent = tot ? mb + '/' + mt : mb;
+      }
+      if (HOOK) { try { HOOK(pct); } catch (x) { } }
     };
     return {
-      start() { got = 0; tot = 0; clearTimeout(hideT); if (el) { el.style.background = '#0F1B2D'; tx.firstChild.style.color = '#fff'; tx.firstChild.style.fontSize = '13px'; } if (!t0) t0 = Date.now(); clearTimeout(timer); timer = setTimeout(() => { const e = mk(); e.style.display = 'block'; paint(); requestAnimationFrame(() => { e.style.transform = 'scale(1)'; e.style.opacity = '1'; }); }, 350); },
-      add(g, t) { got += (g || 0); if (t) tot += t; if (el && el.style.display === 'block') paint(); },
-      done() { clearTimeout(timer); if (t0 && Date.now() - t0 > 350) { if (el) { el.style.background = '#0E7A44'; box.innerHTML = ring(100, '#22C55E'); tx.firstChild.textContent = '✓'; tx.firstChild.style.color = '#B8F5CF'; tx.firstChild.style.fontSize = '17px'; tx.lastChild.textContent = ''; hideT = setTimeout(() => { if (el) { el.style.opacity = '0'; el.style.transform = 'scale(.82)'; setTimeout(() => { if (el) { el.style.display = 'none'; el.style.background = '#0F1B2D'; tx.firstChild.style.color = '#fff'; tx.firstChild.style.fontSize = '13px'; } }, 240); } t0 = 0; }, 1400); } } else { if (el) el.style.display = 'none'; t0 = 0; } },
-      reset(total) { got = 0; tot = total || 0; if (el) { el.style.background = '#0F1B2D'; tx.firstChild.style.color = '#fff'; tx.firstChild.style.fontSize = '13px'; } paint(); },
+      start() { got = 0; tot = 0; clearTimeout(hideT); if (el) { el.style.background = '#0F1B2D'; tx.firstChild.style.color = '#fff'; tx.firstChild.style.fontSize = '11px'; } if (!t0) t0 = Date.now(); clearTimeout(timer); timer = setTimeout(() => { if (MUTE) return; const e = mk(); e.style.display = 'block'; paint(); requestAnimationFrame(() => { e.style.transform = 'scale(1)'; e.style.opacity = '1'; }); }, 350); },
+      add(g, t) { got += (g || 0); if (t && !FIXED) tot += t; if (HOOK || (el && el.style.display === 'block')) paint(); },
+      done() { clearTimeout(timer); if (MUTE) { t0 = 0; if (HOOK) { try { HOOK(100); } catch (x) { } } return; } if (t0 && Date.now() - t0 > 350) { if (el) { el.style.background = '#0E7A44'; box.innerHTML = ring(100, '#22C55E'); tx.firstChild.textContent = '✓'; tx.firstChild.style.color = '#B8F5CF'; tx.firstChild.style.fontSize = '15px'; tx.lastChild.textContent = ''; hideT = setTimeout(() => { if (el) { el.style.opacity = '0'; el.style.transform = 'scale(.82)'; setTimeout(() => { if (el) { el.style.display = 'none'; el.style.background = '#0F1B2D'; tx.firstChild.style.color = '#fff'; tx.firstChild.style.fontSize = '11px'; } }, 240); } t0 = 0; }, 1400); } } else { if (el) el.style.display = 'none'; t0 = 0; } },
+      reset(total) { got = 0; tot = total || 0; if (el) { el.style.background = '#0F1B2D'; tx.firstChild.style.color = '#fff'; tx.firstChild.style.fontSize = '11px'; } paint(); },
+      setTotal(n) { tot = n || 0; paint(); },
+      mute(v) { MUTE = !!v; if (MUTE && el) el.style.display = 'none'; },
+      fixed(v) { FIXED = !!v; },
+      hook(f) { HOOK = f || null; },
       demo(p, mb, mt) { const e = mk(); e.style.display = 'block'; got = mb * 1048576; tot = mt * 1048576; paint(); requestAnimationFrame(() => { e.style.transform = 'scale(1)'; e.style.opacity = '1'; }); }
     };
   })();
@@ -426,22 +433,78 @@
     document.head.appendChild(sc);
   });
 
+  const DL_ICON = '<svg width=18 height=18 viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11"/><path d="M7 11l5 5 5-5"/><path d="M5 20h14"/></svg>';
+  // الزرار نفسه بيبقى شريط تقدّم: دايره بتتلوّن + النسبة في النص (20% 21% ...)
+  const dlBtn = pct => {
+    const b = document.getElementById('dlbtn'); if (!b) return;
+    if (pct == null) { b.innerHTML = DL_ICON; b.style.background = '#0F1B2D'; return; }
+    const p = Math.max(0, Math.min(100, pct | 0));
+    b.style.background = 'conic-gradient(#F5B942 ' + p + '%, #0F1B2D 0)';
+    b.innerHTML = '<b style="font:800 11px/1 system-ui,-apple-system,sans-serif;letter-spacing:-.3px">' + p + '%</b>';
+  };
+  // خلص تحميل: علامة صح، وبعدها الزرار يختفي بحركة ناعمة
+  const dlDone = id => {
+    const b = document.getElementById(id); if (!b) return;
+    b.style.background = '#0E7A44';
+    b.innerHTML = '<b style="font:800 15px/1 system-ui,-apple-system,sans-serif">✓</b>';
+    setTimeout(() => {
+      b.style.transition = 'transform .42s cubic-bezier(.4,0,.2,1),opacity .42s ease';
+      b.style.transform = 'scale(.35)'; b.style.opacity = '0';
+      setTimeout(() => { b.style.display = 'none'; }, 430);
+    }, 800);
+  };
+  // تحميل ملف كبير مع متابعة البايتات اللي نزلت (عشان النسبة تتحرك من أول لحظة)
+  const dlLoadScript = url => new Promise(res => {
+    (async () => {
+      try {
+        const r = await fetch(url, { cache: 'force-cache' });
+        if (!r.ok) throw new Error('http ' + r.status);
+        const chunks = [];
+        if (r.body && r.body.getReader) {
+          const rd = r.body.getReader();
+          for (; ;) { const x = await rd.read(); if (x.done) break; chunks.push(x.value); DL.add(x.value.length, 0); }
+        } else { const b = await r.arrayBuffer(); chunks.push(new Uint8Array(b)); DL.add(b.byteLength, 0); }
+        const u = URL.createObjectURL(new Blob(chunks, { type: 'text/javascript' }));
+        await new Promise(r2 => { const sc = document.createElement('script'); sc.src = u; sc.onload = r2; sc.onerror = r2; document.head.appendChild(sc); });
+        setTimeout(() => URL.revokeObjectURL(u), 2000);
+        res(true);
+      } catch (e) { res(false); }
+    })();
+  });
+
   let DLALL = false;
   A.eqDlAll = () => H().guard(async () => {
     if (DLALL) return;
     DLALL = true;
     try {
-      H().toast('بننزّل صور المخزن…', 2500);
+      H().toast('بننزّل صور المخزن…', 2000);
       Q._force = true;
-      try { await media0(); } catch (e) { }              // المصغّرات + الرسم
-      try { await loadScript(IMG_BASE + 'equip_media.js'); } catch (e) { }
-      try { applyMedia(window.EQUIP_MEDIA, true); } catch (e) { }
-      try { await Q.loadAllImgs(); } catch (e) { }        // صور الأصناف (بالنسبة المئوية)
+      dlBtn(0); DL.mute(true); DL.fixed(true); DL.hook(dlBtn);
+      // 1) إجمالي حجم اللي هننزّله (من ليستة الملفات على سوبابيز) عشان النسبة تطلع صح من أولها لآخرها
+      let tot = 0;
+      const needT = !window.EQUIP_THUMB, needM = !window.EQUIP_MEDIA;
+      try {
+        const C = window.ERP_CONFIG || {}, K = C.SUPABASE_ANON_KEY, SB = C.SUPABASE_URL;
+        const r = await fetch(SB + '/storage/v1/object/list/equip-img', { method: 'POST', headers: { apikey: K, Authorization: 'Bearer ' + K, 'Content-Type': 'application/json' }, body: JSON.stringify({ prefix: '', limit: 200 }) });
+        const j = await r.json(), sz = {};
+        (j || []).forEach(o => { sz[o.name] = ((o.metadata || {}).size) || 0; });
+        if (needT) tot += sz['equip_thumb.js'] || 0;
+        if (needM) tot += sz['equip_media.js'] || 0;
+        for (let k = 0; k < IMG_SECS.length; k++) if (!IMG_P[k]) tot += sz['cat_img_' + k + '.js'] || 0;
+      } catch (e) { }
+      DL.start(); DL.setTotal(tot);
+      // 2) المصغّرات، وبعدها الصور الكاملة
+      if (needT) { if (await dlLoadScript(IMG_BASE + 'equip_thumb.js')) { try { applyMedia(TH(), false); } catch (e) { } } }
+      if (needM) { if (await dlLoadScript(IMG_BASE + 'equip_media.js')) { try { applyMedia(window.EQUIP_MEDIA, true); } catch (e) { } } }
+      // 3) صور الأصناف
+      for (let k = 0; k < IMG_SECS.length; k++) { try { await Q.loadImg(k, true); } catch (e) { } }
       try { Q.patchImgs(); } catch (e) { }
       try { if (/^#\/equip\/[^/]+$/.test(location.hash)) view(location.hash.split('/')[2]); } catch (e) { }
       IMGS_SET(1);
+      DL.done();
+      dlDone('dlbtn');
       H().toast('الصور نزلت وظهرت ✓', 4000);
-    } finally { DLALL = false; Q._force = false; }
+    } finally { DLALL = false; Q._force = false; DL.hook(null); DL.fixed(false); DL.mute(false); dlBtn(null); }
   });
 
   // photos (3MB) are a separate file: loaded in the background, then patched into the rows and the drawn cards in place
@@ -609,7 +672,7 @@
     page(
       'المخزن',
       `${eq.length + its.length} معدة في المخزن`,
-      `<div style="padding:10px 14px 0"><div class=sm style="line-height:1.7;margin-bottom:8px">كل اللي في المخزن في مكان واحد، مقسوم أقسام: الصورة والشرح، والرصيد والـ SN/PN والرف. أي معدة هنا بتتعامل كأنها في المخزن، وبتقارن بيها الصورة لما تصوّر.</div>${Extras.qrBtn()}<div id=dlbtn onclick="A.eqDlAll()" title="نزّل كل الصور" style="position:fixed;left:24px;top:calc(16px + var(--sbh,0px));z-index:9998;width:52px;height:52px;border-radius:50%;background:#0F1B2D;color:#fff;display:flex;align-items:center;justify-content:center;box-shadow:0 10px 24px rgba(15,27,45,.34);cursor:pointer;-webkit-tap-highlight-color:transparent"><svg width=22 height=22 viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11"/><path d="M7 11l5 5 5-5"/><path d="M5 20h14"/></svg></div><input placeholder="ابحث: اسم، SN، PN، مقاس..." value="${e(MQ)}" oninput="A.eqM(this.value)">${chips}</div><div class=eqg id=eql style="margin-top:8px">${body}</div>${Q._more ? '<div id=eqsent style="height:1px"></div>' : ''}<button class=btn onclick="A.eqNew()">+ إضافة معدة${secName ? ' (' + e(SEC) + ')' : ''}</button><button class="btn sec" onclick="A.itNew()">+ صنف مخزون (بـ SN/PN)</button>`
+      `<div style="padding:10px 14px 0"><div class=sm style="line-height:1.7;margin-bottom:8px">كل اللي في المخزن في مكان واحد، مقسوم أقسام: الصورة والشرح، والرصيد والـ SN/PN والرف. أي معدة هنا بتتعامل كأنها في المخزن، وبتقارن بيها الصورة لما تصوّر.</div>${Extras.qrBtn()}${IMGS_ON() ? '' : '<div id=dlbtn onclick="A.eqDlAll()" title="نزّل كل الصور" style="position:fixed;left:18px;top:calc(32px + var(--sbh,0px));z-index:9998;width:44px;height:44px;border-radius:50%;background:#0F1B2D;color:#fff;display:flex;align-items:center;justify-content:center;box-shadow:0 10px 24px rgba(15,27,45,.34);cursor:pointer;-webkit-tap-highlight-color:transparent"><svg width=18 height=18 viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11"/><path d="M7 11l5 5 5-5"/><path d="M5 20h14"/></svg></div>'}<input placeholder="ابحث: اسم، SN، PN، مقاس..." value="${e(MQ)}" oninput="A.eqM(this.value)">${chips}</div><div class=eqg id=eql style="margin-top:8px">${body}</div>${Q._more ? '<div id=eqsent style="height:1px"></div>' : ''}<button class=btn onclick="A.eqNew()">+ إضافة معدة${secName ? ' (' + e(SEC) + ')' : ''}</button><button class="btn sec" onclick="A.itNew()">+ صنف مخزون (بـ SN/PN)</button>`
     );
     Q.progressive();
   };

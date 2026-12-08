@@ -512,7 +512,7 @@ input,select,textarea{background:#fff;color:var(--tx);border:1px solid #CBD3DF;b
 .dv-del{text-align:center;color:#d92d3a;font-size:13px;font-weight:700;margin:16px 0 0;cursor:pointer}
 
 /* item description: fixed, compact */
-textarea.ldesc{resize:none;height:56px;min-height:56px;max-height:56px;padding:8px 12px;line-height:1.4;overflow-y:auto}
+textarea.ldesc{resize:none;height:72px;min-height:72px;max-height:72px;padding:8px 12px;line-height:1.4;overflow-y:auto}
 
 .snrow>div>label{display:flex;align-items:flex-end;min-height:2.5em;line-height:1.25;margin-bottom:4px}
 .snrow>div>input{margin-top:auto}
@@ -593,3 +593,4 @@ input,textarea,select,[contenteditable="true"]{-webkit-user-select:text;user-sel
 .btn{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;box-sizing:border-box}
 .row>.btn,.row>button,.acts2 .btn{font-size:15px;padding-left:10px;padding-right:10px;min-width:0}
 .row>label.btn{font-size:15px;padding-left:10px;padding-right:10px}
+.line .row>div>label{min-height:26px;margin:8px 0 5px}

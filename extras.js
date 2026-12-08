@@ -264,12 +264,12 @@ ${reportTable()}`, 'home');
       const nm = jn(r.i), sn = jardSns(r.i);
       const act = print ? (r.act == null ? '—' : r.act) : `<input inputmode="numeric" value="${r.act == null ? '' : r.act}" placeholder="—" oninput="A.jardSet('${r.i.id}',this.value)" style="width:100%;border:0;background:transparent;font:inherit;text-align:center;color:inherit;padding:0">`;
       const ar = r.i.name_ar || r.i.name_en || r.i.name || '', en = r.i.name_en || '';
-      return `<tr><td style="${JT};text-align:right;font-weight:600;font-size:11.5px"><bdi dir="ltr" style="font-size:11.5px;font-weight:700">${e(en || ar)}</bdi>${en && ar && en !== ar ? `<span style="display:block;font-size:10px;color:#556070;font-weight:400">${e(ar)}</span>` : ''}</td><td dir="ltr" style="${JT};font-size:10px;color:#556070">${sn.length ? sn.map(x => `<span style="white-space:nowrap">${e(x)}</span>`).join(' · ') : '—'}</td><td style="${JT}">${r.sys}</td><td style="${JT}">${act}</td><td id="jd-${r.i.id}" style="${JT}">${jdDiff(r)}</td></tr>`;
+      return `<tr><td style="${JT};text-align:right;padding-right:4mm;font-weight:600;font-size:11.5px"><bdi dir="ltr" style="font-size:11.5px;font-weight:700">${e(en || ar)}</bdi>${en && ar && en !== ar ? `<span style="display:block;font-size:10px;color:#556070;font-weight:400">${e(ar)}</span>` : ''}</td><td dir="ltr" style="${JT};font-size:10px;color:#556070">${sn.length ? sn.map(x => `<span style="white-space:nowrap">${e(x)}</span>`).join(' · ') : '—'}</td><td style="${JT}">${r.sys}</td><td style="${JT}">${act}</td><td id="jd-${r.i.id}" style="${JT}">${jdDiff(r)}</td></tr>`;
     }).join('');
-    return `<div style="background:#fff;border:1px solid #E1E6EE;border-radius:6px;padding:16px">
-<div style="display:flex;justify-content:space-between;font-size:11px;color:#556070;border-bottom:2px solid #0F1B2D;padding-bottom:8px;margin-bottom:10px"><span>SIGMA</span><span>جرد المخزن · ${e(JY())}</span></div>
-<h2 style="font-size:15px;margin:0;text-align:center">تقرير جرد المخزن</h2>
-<table style="width:100%;border-collapse:collapse;font-size:12px"><thead><tr><th style="${JH};text-align:right;width:34%">الصنف</th><th style="${JH};width:24%">السيريال</th><th style="${JH};width:14%">النظام</th><th style="${JH};width:14%">الفعلي</th><th style="${JH};width:14%">الفرق</th></tr></thead><tbody>${body || `<tr><td colspan=5 style="${JT};color:#556070">مفيش أصناف في المخزن لسه.</td></tr>`}</tbody></table>
+    return `<div dir="rtl" style="background:#fff;border:1px solid #E1E6EE;border-radius:6px;padding:16px">
+<div style="display:flex;justify-content:space-between;font-size:11px;color:#556070;border-bottom:2px solid #0F1B2D;padding-bottom:8px;margin-bottom:2px"><span>SIGMA</span><span>جرد المخزن · ${e(JY())}</span></div>
+<h2 style="font-size:15px;margin:0;text-align:center">تقرير جرد المخزن 2026</h2>
+<table style="width:100%;border-collapse:collapse;font-size:12px"><thead><tr><th style="${JH};text-align:right;padding-right:4mm;width:34%">الصنف</th><th style="${JH};width:24%">السيريال</th><th style="${JH};width:14%">النظام</th><th style="${JH};width:14%">الفعلي</th><th style="${JH};width:14%">الفرق</th></tr></thead><tbody>${body || `<tr><td colspan=5 style="${JT};color:#556070">مفيش أصناف في المخزن لسه.</td></tr>`}</tbody></table>
 <div style="display:flex;justify-content:space-between;margin-top:10px;font-size:12px;font-weight:700"><span>إجمالي الأصناف: ${rows.length}</span><span id=jdt>فيها فرق: ${diffs.length}</span></div>
 <div style="display:flex;justify-content:space-between;margin-top:22px;font-size:11px;color:#556070"><div style="text-align:center"><span style="display:block;width:90px;border-top:1px dashed #9aa4b6;margin-bottom:5px;height:26px"></span>أمين المخزن</div><div style="text-align:center"><span style="display:block;width:90px;border-top:1px dashed #9aa4b6;margin-bottom:5px;height:26px"></span>المراجع</div><div style="text-align:center"><span style="display:block;width:90px;border-top:1px dashed #9aa4b6;margin-bottom:5px;height:26px"></span>المدير</div></div>
 </div>`;
@@ -524,7 +524,8 @@ ${jardPaper(false)}
   const EXDIRK = 'sg_ext_dir';
   const exDir = () => (localStorage.getItem(EXDIRK) === 'delivery' ? 'delivery' : 'entry');
   const exDirSet = t => { try { localStorage.setItem(EXDIRK, t === 'delivery' ? 'delivery' : 'entry'); } catch (x) { } };
-  A.exDir = t => { exDirSet(t); H().toast(t === 'delivery' ? 'الإذن: خروج' : 'الإذن: دخول'); extPage(); };
+  A.exDir = t => { exDirSet(t); X.exPermOpen = false; H().toast(t === 'delivery' ? 'الإذن: خروج' : 'الإذن: دخول'); extPage(); };
+  A.exPerm = () => { X.exPermOpen = !X.exPermOpen; const y = window.scrollY || 0; extPage(); const back = () => { try { window.scrollTo(0, y); } catch (x) { } }; requestAnimationFrame(back); setTimeout(back, 60); };
   async function exLoadItems() {
     if (CLOUD()) { try { EXC.items = await DB.list('ext_items'); } catch (x) { } }
     if (!EXC.items) EXC.items = lsGet(EXI);
@@ -592,10 +593,17 @@ ${jardPaper(false)}
     const open = mv.find(m => m.id === X.exMvOpen);
     return mv.slice(0, 40).map(m => {
       const out = m.type === 'delivery', on = m.id === X.exMvOpen, sn = exMvSerial(m);
-      return `<div class=ln onclick="A.exMv('${m.id}')" style="display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line);cursor:pointer;${on ? 'background:#F5F8FC;border-radius:10px;padding:10px 8px' : ''}"><div style="flex:1;min-width:0"><b style="font-size:14px">${e(m.name || '')}</b><div class=sm style="font-size:11px">كمية ${e(String(m.qty))} · ${e(exMvDate(m))}${sn ? ' · سريال ' + e(sn) : ''}</div></div><span style="font-size:12px;font-weight:800;line-height:1;padding:7px 12px;border-radius:10px;font-family:inherit;background:${out ? '#FFF1E0' : '#EAF9F0'};color:${out ? '#8A5A00' : '#1B7A45'}">${out ? 'صرف' : 'استلام'}</span><span style="font-size:16px;color:#9AA6B2;line-height:1">‹</span></div>`;
-    }).join('') + (open ? exMvCard(open) : '');
+      const line = `<div class=ln onclick="A.exMv('${m.id}')" style="display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line);cursor:pointer;${on ? 'background:#F5F8FC;border-radius:10px;padding:10px 8px' : ''}"><div style="flex:1;min-width:0"><b style="font-size:14px">${e(m.name || '')}</b><div class=sm style="font-size:11px">كمية ${e(String(m.qty))} · ${e(exMvDate(m))}${sn ? ' · سريال ' + e(sn) : ''}</div></div><span style="font-size:12px;font-weight:800;line-height:1;padding:7px 12px;border-radius:10px;font-family:inherit;background:${out ? '#FFF1E0' : '#EAF9F0'};color:${out ? '#8A5A00' : '#1B7A45'}">${out ? 'صرف' : 'استلام'}</span><span style="font-size:16px;color:#9AA6B2;line-height:1">‹</span></div>`;
+      return on ? line + exMvCard(m) : line;
+    }).join('');
   }
-  A.exMv = id => { X.exMvOpen = id || ''; extPage(); };
+  A.exMv = id => {
+    X.exMvOpen = id || '';
+    const y = window.scrollY || 0;
+    extPage();
+    const back = () => { try { window.scrollTo(0, y); } catch (x) { } };
+    requestAnimationFrame(back); setTimeout(back, 60); setTimeout(back, 200);
+  };
   A.exImg = src => {
     if (!src) return;
     const d = document.createElement('div');
@@ -648,14 +656,15 @@ ${jardPaper(false)}
       const mv = exMoves(), its = exItems(), td = U.today();
       const nOut = mv.filter(m => m.type === 'delivery' && m.moved_on === td).length;
       const nIn = mv.filter(m => m.type === 'entry' && m.moved_on === td).length;
-      page('المخازن الخارجية', 'مستقل تمامًا: أصنافه وحدة وحركاته وحدة، مش بيتخلط مع المخزن الأساسي', `<div class=card style="display:flex;gap:10px;padding:14px">
+      page('المخازن الخارجية', 'مستقل تمامًا: أصنافه وحدة وحركاته وحدة، مش بيتخلط مع المخزن الأساسي', `${EXT_IMGS() ? '' : '<div id=exdlbtn onclick="A.exPhotos()" title="زامن صور الخارجي" style="position:fixed;left:18px;top:calc(32px + var(--sbh,0px));z-index:9998;width:44px;height:44px;border-radius:50%;background:#0F1B2D;color:#fff;display:flex;align-items:center;justify-content:center;box-shadow:0 10px 24px rgba(15,27,45,.34);cursor:pointer;-webkit-tap-highlight-color:transparent"><svg width=18 height=18 viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11"/><path d="M7 11l5 5 5-5"/><path d="M5 20h14"/></svg></div>'}<div class=card style="display:flex;gap:10px;padding:14px">
       <div style="flex:1;background:#FFF1E0;border-radius:14px;padding:12px;text-align:center"><b style="font-size:20px;color:#8A5A00">${nOut}</b><div class=sm style="font-size:11px">صرف النهاردة</div></div>
       <div style="flex:1;background:#EAF9F0;border-radius:14px;padding:12px;text-align:center"><b style="font-size:20px;color:#1B7A45">${nIn}</b><div class=sm style="font-size:11px">استلام النهاردة</div></div>
       <div style="flex:1;background:#EEF2F8;border-radius:14px;padding:12px;text-align:center"><b style="font-size:20px">${mv.length}</b><div class=sm style="font-size:11px">إجمالي الحركات</div></div>
     </div>
     <div class=card><div class=hd><b>أصناف المخزن الخارجي</b><span class=sm>${its.length} صنف</span></div><div class=sm>${its.length ? 'دول أصنافك في الخارجي بس. مفيش حاجة منهم في المخزن الأساسي.' : 'لسه مفيش أصناف. ضيف أول صنف بالصورة والاسم.'}</div><div class=row style="margin-top:10px"><button class=btn onclick="A.go('#/ext/new')">ضيف</button><button class="btn sec" onclick="A.go('#/ext/list')">اعرض</button></div></div>
     <div class=card><div class=hd><b>${ok ? 'جاهز على الموبايل' : 'تشغيل مرة واحدة'}</b><span class=sm>${ok ? 'بيشتغل بدون نت' : 'محتاج نت أول مرة'}</span></div><div class=sm>${ok ? `متجهز ${c.ready} صنف من ${c.items}، وفيه ${c.field} صورة سجلتها انت.` : 'هننزّل موديل صغير مرة واحدة، وبعد كده كل حاجة على الموبايل بدون نت.'}</div><div class=row style="margin-top:10px">${ok ? `<button class="btn sec" onclick="A.exSync()">جهّز الأصناف</button>` : `<button class=btn onclick="A.exLoad()">نزّل الموديل</button>`}</div><div class=sm id=idmsg style="margin-top:8px"></div></div>
-    <div class=card><b style="font-size:14px">صوّر القطعة</b><div class=sm style="margin:2px 0 8px">صوّرها، يعرفها من أصناف الخارجي بس، وتضيفها على الإذن اللي اخترته.</div><div class=row style="margin:10px 0 4px"><button class="btn ${exDir() === 'entry' ? '' : 'sec'}" onclick="A.exDir('entry')">إذن دخول</button><button class="btn ${exDir() === 'delivery' ? '' : 'sec'}" onclick="A.exDir('delivery')">إذن خروج</button></div><div class=sm style="margin-bottom:8px">البنود اللي هتأكدها هتتنزل على <b>${exDir() === 'entry' ? 'إذن دخول' : 'إذن خروج'}</b>.</div><div class=row style="margin-top:10px"><label class=btn style="display:block;text-align:center;margin:0">صوّر<input type=file accept="image/*" capture=environment hidden onchange="A.exShoot(this)"></label><label class="btn sec" style="display:block;text-align:center;margin:0">من المعرض<input type=file accept="image/*" hidden onchange="A.exShoot(this)"></label></div></div>
+    <div class=card><div class=hd style="cursor:pointer" onclick="A.exPerm()"><b>عمل إذن</b><span class=sm>${exDir() === 'delivery' ? 'إذن خروج' : 'إذن دخول'} ${X.exPermOpen ? '▲' : '‹'}</span></div><div class=sm style="margin-top:2px">اختار نوع الإذن الأول، وبعدها صوّر البنود.</div>${X.exPermOpen ? `<div class=row style="margin-top:10px"><button class="btn ${exDir() === 'entry' ? '' : 'sec'}" onclick="A.exDir('entry')">إذن دخول</button><button class="btn ${exDir() === 'delivery' ? '' : 'sec'}" onclick="A.exDir('delivery')">إذن خروج</button></div>` : ''}</div>
+    <div class=card><b style="font-size:14px">صوّر القطعة</b><div class=sm style="margin:2px 0 8px">صوّرها، يعرفها من أصناف الخارجي بس، وتضيفها على الإذن اللي اخترته.</div><div class=sm style="margin-bottom:8px">البنود اللي هتأكدها هتتنزل على <b>${exDir() === 'entry' ? 'إذن دخول' : 'إذن خروج'}</b>.</div><div class=row style="margin-top:10px"><label class=btn style="display:block;text-align:center;margin:0">صوّر<input type=file accept="image/*" capture=environment hidden onchange="A.exShoot(this)"></label><label class="btn sec" style="display:block;text-align:center;margin:0">من المعرض<input type=file accept="image/*" hidden onchange="A.exShoot(this)"></label></div></div>
     <div id=idr>${idResHTML()}</div>
     ${exCartCard()}
     <div class=card><div class=hd><b>سجل حركات المخزن الخارجي</b><span class=sm>${mv.length} حركة</span></div>${exRows()}</div>`, 'ext');
@@ -672,8 +681,8 @@ ${jardPaper(false)}
   function exListPage() {
     const first = !EXC.hydrated; EXC.hydrated = true;
     const its = exItems();
-      const rows2 = its.length ? its.map(r => `<div class=ln style="display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line)"><img src="${e(r.img_thumb || '')}" style="width:52px;height:52px;object-fit:cover;border-radius:10px;border:1px solid var(--line)"><div style="flex:1;min-width:0"><b style="font-size:14px">${e(r.name_ar || '')}</b>${r.category ? `<div class=sm style="font-size:11px">${e(r.category)}</div>` : ''}</div><button style="margin:0;border:0;cursor:pointer;font-size:12px;font-weight:800;line-height:1;padding:7px 12px;border-radius:10px;font-family:inherit;color:#D32F2F;background:#FDECEC" onclick="A.exItemDel('${r.id}')">حذف</button></div>`).join('') : `<div class=sm style="padding:10px 0">مفيش أصناف لسه.</div>`;
-      page('أصناف الخارجي', its.length + ' صنف مستقل عن المخزن الأساسي', `<div class=card>${rows2}</div><div class=card><button class=btn onclick="A.go('#/ext/new')">ضيف صنف</button><button class="btn sec" style="margin-top:8px" onclick="A.go('#/ext')">رجوع</button></div>`, 'ext');
+      const cards2 = its.length ? its.map(r => `<div class=eqc style="cursor:default;display:flex;flex-direction:column">${r.img_thumb ? `<img class=eqi loading=lazy decoding=async src="${e(r.img_thumb)}" style="height:140px;object-fit:cover;flex:0 0 auto">` : '<div class="eqi eqn" style="height:140px;flex:0 0 auto">لا توجد صورة</div>'}<div style="flex:1 1 auto;min-height:46px"><b style="font-size:13px">${e(r.name_ar || '')}</b>${r.category ? `<span class=sm style="display:block;font-size:11px;color:#6b7790">${e(r.category)}</span>` : ''}</div><button style="flex:0 0 auto;margin:0;width:100%;border:1px solid #F6D6D6;cursor:pointer;font-size:11px;font-weight:800;line-height:1;padding:7px;border-radius:10px;font-family:inherit;color:#D32F2F;background:#FEF6F6" onclick="A.exItemDel('${r.id}')">حذف</button></div>`).join('') : `<div class=sm style="padding:24px 10px;text-align:center;grid-column:1/-1">مفيش أصناف لسه.</div>`;
+      page('أصناف الخارجي', its.length + ' صنف مستقل عن المخزن الأساسي', `${EXT_IMGS() ? '' : '<div id=exdlbtn onclick="A.exPhotos()" title="زامن صور الخارجي" style="position:fixed;left:18px;top:calc(32px + var(--sbh,0px));z-index:9998;width:44px;height:44px;border-radius:50%;background:#0F1B2D;color:#fff;display:flex;align-items:center;justify-content:center;box-shadow:0 10px 24px rgba(15,27,45,.34);cursor:pointer;-webkit-tap-highlight-color:transparent"><svg width=18 height=18 viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11"/><path d="M7 11l5 5 5-5"/><path d="M5 20h14"/></svg></div>'}<div id=exg class=eqg style="padding:0 14px 8px">${cards2}</div><div class=card><button class=btn onclick="A.go('#/ext/new')">ضيف صنف</button><button class="btn sec" style="margin-top:8px" onclick="A.go('#/ext')">رجوع</button></div>`, 'ext');
     if (first && CLOUD()) exLoadItems().then(() => { if ((location.hash || '').indexOf('#/ext') === 0) exListPage(); });
   }
   A.exShoot = inp => H().guard(async () => {
@@ -697,12 +706,62 @@ ${jardPaper(false)}
     if (!EXF.img) return H().toast('صوّر الصنف الأول');
     const cat = (document.getElementById('excat').value || '').trim();
     const row = { id: DB.uid(), name_ar: nm, name_en: '', category: cat, img_thumb: EXF.img };
+    // الصورة بتترفع كمان على سوبابيز (باسكت photos) عشان تتنزّل على أي جهاز تاني
+    try { row.photo_path = await extUpload(EXF.img); } catch (x) { }
     if (CLOUD()) { try { await DB.save('ext_items', row); } catch (x) { return H().toast('مش قادر يحفظ على السيرفر، اتأكد من النت'); } }
     else { const a = lsGet(EXI); a.unshift(row); lsSet(EXI, a); }
     EXC.items = [row].concat(EXC.items || []); EXC.hydrated = true;
     EXF.img = '';
     H().toast('اتحفظ ✓');
     extPage();
+  });
+  // صور الخارجي بتترفع على باسكت equip-img (اللي شغال ومفتوح للكتابة) وترجع لينك عام كامل
+  const extUpload = async dataUrl => {
+    const C = window.ERP_CONFIG || {}, K = C.SUPABASE_ANON_KEY, SB = C.SUPABASE_URL;
+    if (!K || !SB) throw new Error('no config');
+    const bl = await (await fetch(dataUrl)).blob();
+    const nm = 'photos/ext/' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8) + '.jpg';
+    const r = await fetch(SB + '/storage/v1/object/equip-img/' + nm, { method: 'POST', headers: { Authorization: 'Bearer ' + K, 'Content-Type': 'image/jpeg', 'x-upsert': 'true' }, body: bl });
+    if (!r.ok) throw new Error('upload ' + r.status);
+    return SB + '/storage/v1/object/public/equip-img/' + nm;
+  };
+  const EXT_IMGS = () => { try { return localStorage.getItem('ex_imgs') === '1'; } catch (x) { return false; } };
+  const EXI_SET = v => { try { v ? localStorage.setItem('ex_imgs', '1') : localStorage.removeItem('ex_imgs'); } catch (x) { } };
+  const exDone = () => {
+    const b = document.getElementById('exdlbtn'); if (!b) return;
+    b.style.background = '#0E7A44';
+    b.innerHTML = '<b style="font:800 15px/1 system-ui,-apple-system,sans-serif">✓</b>';
+    setTimeout(() => {
+      b.style.transition = 'transform .42s cubic-bezier(.4,0,.2,1),opacity .42s ease';
+      b.style.transform = 'scale(.35)'; b.style.opacity = '0';
+      setTimeout(() => { b.style.display = 'none'; }, 430);
+    }, 800);
+  };
+  let EXDL = false;
+  A.exPhotos = () => H().guard(async () => {
+    if (EXDL) return; EXDL = true;
+    try {
+      const its = (exItems() || []).slice();
+      let up = 0, dn = 0;
+      for (const it of its) {
+        if (it.photo_path || !it.img_thumb) continue;
+        try {
+          it.photo_path = await extUpload(it.img_thumb);
+          if (CLOUD()) { try { await DB.save('ext_items', it); } catch (x) { } }
+          up++;
+        } catch (x) { }
+      }
+      for (const it of its) {
+        if (!it.photo_path || it.img_thumb) continue;
+        if (/^https?:/.test(it.photo_path)) { it.img_thumb = it.photo_path; dn++; }
+        else { try { const u = await DB.photoUrl(it.photo_path); if (u) { it.img_thumb = u; dn++; } } catch (x) { } }
+      }
+      if (!CLOUD() && (up || dn)) lsSet(EXI, its);
+      EXC.items = its;
+      EXI_SET(1);
+      exDone();
+      H().toast(up || dn ? 'اتزامن ' + (up + dn) + ' صورة ✓' : 'كل صور الخارجي موجودة ✓', 3500);
+    } finally { EXDL = false; }
   });
   A.exItemDel = id => H().guard(async () => {
     if (!confirm('تشيل الصنف ده من الخارجي؟')) return;
