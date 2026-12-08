@@ -342,7 +342,7 @@
     }
     const r = await sb.storage.from('photos').upload(name, blob, { contentType: 'image/jpeg' });
     if (r.error) throw new Error(r.error.message);
-    try { KV.put('pb:' + name, blob); } catch (x) { }
+    try { KV.put('pb2:' + name, blob); } catch (x) { }
     return name;
   };
   // Delete a stored photo/file with the signed-in session (not the public key).
@@ -351,7 +351,7 @@
       if (!path || !cloud || !sb) return false;
       const name = String(path).replace(/^\/+/, '');
       const r = await sb.storage.from(bucket).remove([name]);
-      try { KV.put('pb:' + name, null); } catch (x) { }
+      try { KV.put('pb2:' + name, null); } catch (x) { }
       return !(r && r.error);
     } catch (x) { return false; }
   };
@@ -377,7 +377,7 @@
     const worker = async () => {
       while (i < list.length) {
         const p = list[i++];
-        try { const b = await KV.get('pb:' + p); if (b) continue; await DB.photoLocal(p); } catch (x) { }
+        try { const b = await KV.get('pb2:' + p); if (b) continue; await DB.photoLocal(p); } catch (x) { }
       }
     };
     try { await Promise.all([worker(), worker(), worker(), worker(), worker(), worker()]); } catch (x) { }
@@ -392,11 +392,11 @@
     WARM_ALL_N = list.length;
     let i = 0;
     const one = async p => {
-      try { const b = await KV.get('pb:' + p); if (b) return; } catch (x) { }
+      try { const b = await KV.get('pb2:' + p); if (b) return; } catch (x) { }
       try {
         const u = await DB.photoUrl(p); if (!u) return;
         const r = await fetch(u);
-        if (r && r.ok) { try { KV.put('pb:' + p, await r.blob()); } catch (x) { } }
+        if (r && r.ok) { try { KV.put('pb2:' + p, await r.blob()); } catch (x) { } }
       } catch (x) { }
     };
     const worker = async () => { while (i < list.length) { await one(list[i++]); } };
@@ -405,18 +405,19 @@
   // الصورة اللي المستخدم رفعها بتتحفظ على الموبايل أول ما تفتح مرة، فبتشتغل أوفلاين زي صور الكتالوج
   DB.photoLocal = async function (path) {
     if (!path) return '';
-    try { const b = await KV.get('pb:' + path); if (b) return URL.createObjectURL(b); } catch (x) { }
+    try { const b = await KV.get('pb2:' + path); if (b) return URL.createObjectURL(b); } catch (x) { }
     try {
       const u = await DB.photoUrl(path);
       if (!u) return '';
       const r = await fetch(u);
-      if (r && r.ok) { try { KV.put('pb:' + path, await r.blob()); } catch (x) { } }
+      if (r && r.ok) { try { KV.put('pb2:' + path, await r.blob()); } catch (x) { } }
       return u;
     } catch (x) { return ''; }
   };
 
   // حفظ نسخة محلية من أي صورة اترفعت، عشان تفتح من غير نت من أول لحظة
-  DB.pbSave = function (key, blob) { try { return KV.put('pb:' + key, blob); } catch (x) { } };
+  DB.pbSave = function (key, blob) { try { return KV.put('pb2:' + key, blob); } catch (x) { } };
+  DB.pbDel = function (key) { try { return KV.put('pb2:' + key, null); } catch (x) { } };
   DB.resetDemo = function () { localStorage.removeItem(KEY); location.reload(); };
   DB._demoData = () => D;
   // fast boot: the app opens from the saved copy while sign-in and sync run in the background; any data call waits for that (DB._gate)

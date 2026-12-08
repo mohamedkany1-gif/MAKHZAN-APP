@@ -1,5 +1,5 @@
 (function () {
-  window.APP_VER = 'v167';
+  window.APP_VER = 'v168';
   const e = U.e, app = document.getElementById('app');
   const S = { items: [], ids: [], docs: [], lines: [], settings: {}, F: null, filter: 'all', q: '', iq: '', itype: '', sq: '', tplOpen: false };
   const A = window.A = window.A || {};
@@ -173,6 +173,18 @@
     } catch (x) { }
   };
   const netSet = ok => { try { SRV = ok !== false; netTint(); } catch (x) { } };
+  // لو الصورة فشلت: جرّب النسخة الاحتياطية، وبعدين امسح الكاش وجيبها تاني مرة واحدة
+  A.phFail = function (el) {
+    try {
+      if (!el) return;
+      if (el.dataset.fb) { el.src = el.dataset.fb; el.removeAttribute('data-fb'); el.removeAttribute('data-p'); return; }
+      if (el.dataset.rt) return;
+      el.dataset.rt = '1';
+      const p = el.dataset.p; if (!p) return;
+      try { if (window.DB && DB.pbDel) DB.pbDel(p); } catch (x) { }
+      try { DB.photoUrl(p).then(u => { if (u) el.src = u; }).catch(() => { }); } catch (x) { }
+    } catch (x) { }
+  };
   // الضغط على حرف الـ ك في الرئيسية: يقلب بين أونلاين وأوفلاين
   let OFF_T = 0;
   A.netTgl = () => guard(async () => {

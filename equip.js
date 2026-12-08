@@ -83,7 +83,7 @@
       : (k.shelf ? 'رف ' + e(k.shelf) : 'صنف مخزون');
   };
 
-  const itCard = i => `<div class=eqc onclick="A.go('#/item/${i.id}')">${i.photo_path ? `<img class="eqi ph" data-p="${e(i.photo_path)}">` : '<div class="eqi eqn">لا توجد صورة</div>'}<b>${e(i.name)}</b><small style="direction:rtl">${e([i.item_type, i.model, i.size].filter(Boolean).join(' · '))}</small><p>${stLine(i)}</p><div style="margin-top:6px"><span class="stb none">مخزون</span></div></div>`;
+  const itCard = i => `<div class=eqc onclick="A.go('#/item/${i.id}')">${i.photo_path ? `<img class="eqi ph" data-p="${e(i.photo_path)}" onerror="A.phFail(this)">` : '<div class="eqi eqn">لا توجد صورة</div>'}<b>${e(i.name)}</b><small style="direction:rtl">${e([i.item_type, i.model, i.size].filter(Boolean).join(' · '))}</small><p>${stLine(i)}</p><div style="margin-top:6px"><span class="stb none">مخزون</span></div></div>`;
 
   const qtyOf = r => {
     const st = Q.stockOf(r);
@@ -136,7 +136,7 @@
 
   const img = (r, th) => {
     // الصورة اللي المستخدم رفعها بتغلب الصورة الأصلية المدمجة في الكود
-    if (r.image_path) return `<img class="eqi ph" data-p="${e(r.image_path)}"${r.img_inline ? ` data-fb="${e(r.img_inline)}"` : ''} onerror="if(this.dataset.fb){this.src=this.dataset.fb;this.removeAttribute('data-p')}">`;
+    if (r.image_path) return `<img class="eqi ph" data-p="${e(r.image_path)}"${r.img_inline ? ` data-fb="${e(r.img_inline)}"` : ''} onerror="A.phFail(this)">`;
     if (!th && r.img_full) return `<img class=eqi loading=lazy decoding=async src="${e(r.img_full)}" data-full="1">`;
     if (r.img_inline) return `<img class=eqi loading=lazy decoding=async src="${e(th && r.img_thumb ? r.img_thumb : r.img_inline)}" data-full="1">`;
     if (!IMGS_ON()) return '<div class="eqi eqn"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" style="opacity:.45"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="8.5" cy="9.5" r="1.6"/><path d="M4 17l4.5-4.5 3.5 3.5 3-3L20 17"/></svg></div>';
@@ -919,7 +919,7 @@
 
     try {
       document.querySelectorAll('#eql img[data-p]').forEach(async i => {
-        i.src = await DB.photoUrl(i.dataset.p);
+        try { i.src = await (DB.photoLocal ? DB.photoLocal(i.dataset.p) : DB.photoUrl(i.dataset.p)); } catch (x) { }
       });
     } catch (x) {}
   };
@@ -1039,7 +1039,7 @@
 
     try {
       document.querySelectorAll('img[data-p]').forEach(async i => {
-        if (!i.src) i.src = await DB.photoUrl(i.dataset.p);
+        if (!i.src) { try { i.src = await (DB.photoLocal ? DB.photoLocal(i.dataset.p) : DB.photoUrl(i.dataset.p)); } catch (x) { } }
       });
     } catch (x) {}
   }
