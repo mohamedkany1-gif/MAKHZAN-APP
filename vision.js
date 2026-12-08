@@ -11,12 +11,19 @@
 
   const PROMPT = `You read a photo of oilfield/industrial equipment in a warehouse. Return ONLY JSON with these keys: item_type, name, brand, model, part_no, serial, shelf, size, pressure, material, mfg_date, batch. Each key is an object {"v": string, "c": number 0-100} where v is text you can ACTUALLY READ in the photo (nameplate, label, tape, shelf tag) and c is your confidence it is read correctly. Rules: copy characters exactly as printed. If a value is not clearly legible, use "" and c 0. NEVER guess size, pressure rating, SCH, material or part number from the shape or from what is typical. item_type and name may be a general description of what the object is (e.g. "ball valve", "cable gland") with an honest confidence. shelf is a shelf/bin tag number only if a tag is visible. Text on boxes or objects in the background that may belong to other items: do not use it unless it clearly labels the main object.`;
 
+  // Gemini spends seconds "thinking" before it answers; for reading text off a photo that is wasted time.
+  const THINK = () => (localStorage.getItem('sg_vthink') === '0' ? {} : { thinkingConfig: { thinkingBudget: 0 } });
+  const noThink = () => { try { localStorage.setItem('sg_vthink', '0'); } catch (x) { } };
+  const gpost = async function (mk) {
+    const u = 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(V.model()) + ':generateContent';
+    const h = { 'Content-Type': 'application/json', 'x-goog-api-key': V.key() };
+    let r = await fetch(u, { method: 'POST', headers: h, body: JSON.stringify(mk(THINK())) });
+    if (r.status === 400 && localStorage.getItem('sg_vthink') !== '0') { noThink(); r = await fetch(u, { method: 'POST', headers: h, body: JSON.stringify(mk({})) }); }
+    return r;
+  };
   V.askGemini = async function (dataUrl) {
     const b64 = dataUrl.split(',')[1];
-    const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(V.model()) + ':generateContent', {
-      method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': V.key() },
-      body: JSON.stringify({ contents: [{ parts: [{ text: PROMPT + FOCUS[ST.focus || 'full'] }, { inline_data: { mime_type: 'image/jpeg', data: b64 } }] }], generationConfig: { temperature: 0, responseMimeType: 'application/json' } })
-    });
+    const r = await gpost(extra => ({ contents: [{ parts: [{ text: PROMPT + FOCUS[ST.focus || 'full'] }, { inline_data: { mime_type: 'image/jpeg', data: b64 } }] }], generationConfig: Object.assign({ temperature: 0, responseMimeType: 'application/json' }, extra) }));
     if (!r.ok) { let m = ''; try { m = (await r.json()).error.message; } catch (x) { } throw new Error('الخدمة رجّعت خطأ ' + r.status + (m ? ': ' + m : '')); }
     const j = await r.json(); const t = (((j.candidates || [])[0] || {}).content || {}).parts; if (!t || !t[0]) throw new Error('الرد فاضي');
     return V.parse(t[0].text);
@@ -232,6 +239,7 @@
     h.setPage(h.top('صوّر وعرّف', 'صوّر الصنف وهو يقولك ده إيه وبيستخدم في إيه') + `
 <div class=scn><div class=camd><div class=chs>${FL.map(([k, l]) => `<span class="ch${(ST.focus || 'full') === k ? ' on' : ''}" onclick="Vision.focus('${k}')">${l}</span>`).join('')}</div>${ST.img ? `<div class=pxB-prev><img src="${ST.img}"></div>` : ''}<div class=pxB-lead>اختار طريقة الصورة</div><label class="pxB-act pxB-cam"><input type=file id=vcam accept="image/*" capture=environment hidden onchange="Vision.pick(this)"><span class=pxB-ic><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg></span><span class=pxB-tx><b>صوّر الصنف</b><i>الكاميرا بتفتح على طول</i></span></label><label class="pxB-act pxB-gal"><input type=file id=vgal accept="image/*" hidden onchange="Vision.pick(this)"><span class=pxB-ic><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="8.5" cy="9.5" r="1.6"/><path d="M4 17l5-5 4 4 3-3 4 4"/></svg></span><span class=pxB-tx><b>اختار صورة من المعرض</b><i>لو الصورة متصوّرة قبل كده</i></span></label><div class=pxB-steps><span class=pxB-st><em>١</em>صوّر</span><span class=pxB-st><em>٢</em>راجع الأرقام</span><span class=pxB-st><em>٣</em>طابق مع المخزن</span></div></div></div>
 ${ST.busy ? '<div class=msg>... ' + (ST.busyMsg || 'بقرا الصورة') + '</div>' : ''}
+${!ST.busy && ST.readMs ? '<div class=sm style="text-align:center;margin:6px 0">القراءة خدت ' + ST.readMs + ' ثانية</div>' : ''}
 ${noKey ? '<div class=msg>مفيش مفتاح قراءة. اكتب الأرقام بإيدك، أو سجّل المفتاح من <a href="#/settings">الإعدادات</a>.</div>' : ''}
 ${ST.err ? `<div class="msg bad">${e(ST.err)}</div>` : ''}
 <div id=vres>${ST.res ? V.resHtml() : ''}</div>
@@ -251,7 +259,7 @@ ${V.webHtml()}${V.actHtml()}${V.listHtml()}</div>`, 'home');
   V.clearList = () => { V.list = []; V.render(); };
   V.mkDoc = t => { const h = H(), y = new Date().getFullYear(); if (!V.list.length) return; window.Extras.flags = null; h.S.F = { doc: { id: DB.uid(), isNew: true, doc_type: t, doc_year: y, doc_no: '', sys_no: '', doc_date: U.today(), revision: 1, customer: '', eq_description: '', maintenance_name: '', warehouse_name: '', confirm_name: '', receiver: '', vehicle_no: '', driver: '', vehicle_note: '' }, lines: V.list.map(x => Object.assign(h.blankLine(), { description: x.description, qty: x.qty, sn: x.sn, pn: x.pn })), orig: [], keep: true }; V.list = []; ST = null; const hs = '#/doc/new/' + t; if (location.hash === hs) h.route(); else location.hash = hs; };
   V.set = (k, v) => { const rd = (ST.read || {})[k]; ST.fixes = ST.fixes || {}; if (rd && rd.v) ST.fixes[k] = { from: rd.v, to: v.trim() }; ST.f[k] = { v, c: v.trim() ? 100 : 0, manual: true }; };
-  V.pick = inp => H().guard(async () => { const f = inp.files[0]; if (!f) return; const b = await U.resizeImage(f, 1024); ST.img = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(b); }); ST.res = null; ST.lib = null; ST.libErr = ''; ST.rate = false; ST.web = null; ST.ex = null; ST.read = null; ST.fixes = {}; FIELDS.forEach(([k]) => ST.f[k] = { v: '', c: 0 }); ST.err = ''; inp.value = ''; V.render(); if (V.key() || (window.Local && Local.downloaded() && Local.mode() !== 'online')) await V.read(); });
+  V.pick = inp => H().guard(async () => { const f = inp.files[0]; if (!f) return; const b = await U.resizeImage(f, 768); ST.img = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(b); }); ST.res = null; ST.lib = null; ST.libErr = ''; ST.rate = false; ST.web = null; ST.ex = null; ST.read = null; ST.fixes = {}; FIELDS.forEach(([k]) => ST.f[k] = { v: '', c: 0 }); ST.err = ''; inp.value = ''; V.render(); if (V.key() || (window.Local && Local.downloaded() && Local.mode() !== 'online')) await V.read(); });
   // ---------- ONE request per photo: text read + what-is-it + library match in a single call; cached; 429-safe ----------
   const CK = 'sg_vcache', hash = s => { let h = 2166136261, n = s.length; for (let i = 0; i < n; i += 7) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36) + n.toString(36); };
   V.cacheGet = k => { try { return (JSON.parse(localStorage.getItem(CK) || '{}')[k] || {}).d || null; } catch (x) { return null; } };
@@ -260,10 +268,7 @@ ${V.webHtml()}${V.actHtml()}${V.listHtml()}</div>`, 'home');
   V.allPrompt = c => PROMPT + (FOCUS[ST.focus || 'full'] || '') + '\n\nIn the SAME answer also give: "what" and "used_for" (this is general knowledge about the KIND of object, not text read from the photo; simple Egyptian Arabic; v "" and c 0 if you cannot tell): {"what":{"v":"short Arabic name, max 10 words","c":0-100},"used_for":{"v":"1-2 short Arabic sentences","c":0-100}}. ' + (c.length ? 'And decide which ONE entry of this equipment library the object is (the field photo may look different from catalog pictures). Library (id | Arabic | English | category):\n' + c.map(x => x.id + ' | ' + x.ar + ' | ' + x.en + ' | ' + x.cat).join('\n') + '\nAdd "best":{"id":"<id from the list or empty string>","c":0-100}, "alts":[up to 2 of {"id","c"}], "seen":"what you see, 6 words max, English". Empty id if not in the library or unsure. Never invent an id.' : '') + '\nFinal JSON = the text-read keys listed first (each {"v","c"}) plus what, used_for' + (c.length ? ', best, alts, seen' : '') + '. Return ONLY JSON.';
   V.askAll = async function (dataUrl) {
     const cands = await V.libCands();
-    const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(V.model()) + ':generateContent', {
-      method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': V.key() },
-      body: JSON.stringify({ contents: [{ parts: [{ text: V.allPrompt(cands) }, { inline_data: { mime_type: 'image/jpeg', data: dataUrl.split(',')[1] } }] }], generationConfig: { temperature: 0, responseMimeType: 'application/json' } })
-    });
+    const r = await gpost(extra => ({ contents: [{ parts: [{ text: V.allPrompt(cands) }, { inline_data: { mime_type: 'image/jpeg', data: dataUrl.split(',')[1] } }] }], generationConfig: Object.assign({ temperature: 0, responseMimeType: 'application/json' }, extra) }));
     if (!r.ok) {
       let m = '', body = null; try { body = await r.json(); m = body.error.message; } catch (x) { }
       if (r.status === 429) {
@@ -282,7 +287,7 @@ ${V.webHtml()}${V.actHtml()}${V.listHtml()}</div>`, 'home');
     return out;
   };
   V.read = async function () {
-    if (ST.busy || !ST.img) return; ST.busy = true; ST.err = ''; ST.libErr = ''; ST.lib = null; ST.local = null; ST.vec = null; ST.rate = false; V.render();
+    if (ST.busy || !ST.img) return; const T0 = performance.now(); ST.readMs = 0; ST.busy = true; ST.err = ''; ST.libErr = ''; ST.lib = null; ST.local = null; ST.vec = null; ST.rate = false; V.render();
     const mode = Local.mode(), useLocal = mode !== 'online' && Local.downloaded();
     try {
       let confident = false;
@@ -308,7 +313,7 @@ ${V.webHtml()}${V.actHtml()}${V.listHtml()}</div>`, 'home');
         }
       } else if (!useLocal && !V.key()) ST.err = ST.err || 'مفيش موديل داخلي ولا مفتاح. نزّل الموديل أو سجّل المفتاح من الإعدادات.';
     } catch (x) { ST.err = 'القراءة فشلت: ' + (x.message || x); }
-    ST.busyMsg = ''; ST.busy = false; V.render(); setTimeout(() => { const r = document.getElementById('vres') || document.getElementById('vloc'); if (r) r.scrollIntoView(); }, 50);
+    ST.readMs = Math.round((performance.now() - T0) / 100) / 10; ST.busyMsg = ''; ST.busy = false; V.render(); setTimeout(() => { const r = document.getElementById('vres') || document.getElementById('vloc'); if (r) r.scrollIntoView(); }, 50);
   };
   V.doMatch = function () {
     const S = H().S; ST.res = V.match(ST.f, S.items, S.ids); V.render(); setTimeout(() => { const r = document.getElementById('vres'); if (r) r.scrollIntoView(); }, 50);

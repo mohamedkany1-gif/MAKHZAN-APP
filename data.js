@@ -147,12 +147,77 @@
     p.then(clr, clr);
     return p;
   };
+
+  // ---------- وضع الأوفلاين (offline mode) ----------
+  // The home avatar toggles it. Reads come from the last copy saved on the phone,
+  // writes go to the phone and wait in a queue that is pushed when the connection is back.
+  const OFFK = 'sg_off', QK = 'sg_q', CK = 'sg_cache';
+  const lsJ = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k) || 'null'); return v == null ? d : v; } catch (e) { return d; } };
+  const lsW = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } };
+  DB.offline = () => lsJ(OFFK, false) === true;
+  DB.pending = () => lsJ(QK, []).length;
+  const qGet = () => lsJ(QK, []);
+  // الطابور بيتكتب في مكانين: localStorage (سريع) و IndexedDB (بيتسجل على القرص فورًا لو الموبايل اتطفي)
+  const qSet = a => { const ok = lsW(QK, a); try { KV.put('offq', JSON.stringify(a)); } catch (e) { } return ok; };
+  try { KV.get('offq').then(v => { if (v && !qGet().length) { try { const a = JSON.parse(v); if (Array.isArray(a) && a.length) lsW(QK, a); } catch (e) { } } }); } catch (e) { }
+  const cGet = () => lsJ(CK, {}), cSet = o => lsW(CK, o);
+  const cRows = (t, rows) => { const c = cGet(); c[t] = rows; cSet(c); };
+  const cRow = (t, row) => { const c = cGet(); const a = c[t] || []; const i = a.findIndex(r => r.id === row.id); if (i >= 0) a[i] = Object.assign({}, a[i], row); else { row.created_at = row.created_at || now(); a.push(row); } c[t] = a; cSet(c); };
+  const phPut = (name, data) => { try { KV.put('ph:' + name, data); } catch (e) { } };
+  const phGetOne = async name => { try { return await KV.get('ph:' + name); } catch (e) { return null; } };
+  const enq = op => { const a = qGet().filter(x => !(x.t === op.t && x.id === op.id && x.op === op.op)); a.push(op); qSet(a); };
+  const offFire = () => { try { window.dispatchEvent(new CustomEvent('offsave')); } catch (e) { } };
+  DB.flush = async function () {
+    if (!cloud || DB.offline()) return 0;
+    const a = qGet(); if (!a.length) return 0;
+    let done = 0;
+    for (const op of a) {
+      let r;
+      try {
+        if (op.op === 'up') r = await sb.from(op.t).upsert(op.rows || op.row);
+        else if (op.op === 'del') r = await sb.from(op.t).update({ deleted_at: op.val }).eq('id', op.id).eq('workspace_id', DB.ws);
+        else if (op.op === 'delwhere') r = await sb.from(op.t).update({ deleted_at: now() }).eq(op.col, op.val).eq('workspace_id', DB.ws).is('deleted_at', null);
+        else if (op.op === 'settings') r = await sb.from('settings').upsert({ workspace_id: DB.ws, data: op.data, updated_at: now() });
+        else if (op.op === 'photo') { const src = op.data || (await phGetOne(op.name)); const bl = await (await fetch(src)).blob(); r = await sb.storage.from('photos').upload(op.name, bl, { contentType: 'image/jpeg' }); if (r && !r.error) { try { KV.put('ph:' + op.name, ''); } catch (e) { } } }
+        else { qSet(qGet().filter(x => x !== op)); continue; }
+      } catch (e) { break; }
+      if (r && r.error) break;
+      done++;
+      qSet(qGet().filter(x => !(x.t === op.t && x.id === op.id && x.op === op.op)));
+    }
+    if (done) { try { Object.keys(INF).forEach(k => delete INF[k]); } catch (e) { } }
+    try { window.dispatchEvent(new CustomEvent('offflush', { detail: { done: done, left: qGet().length } })); } catch (e) { }
+    return done;
+  };
+  // نسخة طازة من السيرفر تتخزن على الموبايل (بتتنادى في الخلفية لما يتقفل الأوفلاين)
+  DB.warm = async function () {
+    if (!cloud) return 0;
+    let n = 0;
+    for (const t of TABLES) { try { const rows = await cloudAll(t, false); cRows(t, rows); n += rows.length; } catch (e) { } }
+    try { const d = await sb.from('settings').select('data').eq('workspace_id', DB.ws).maybeSingle(); if (d && !d.error) { const c = cGet(); c._settings = (d.data && d.data.data) || {}; cSet(c); } } catch (e) { }
+    return n;
+  };
+  DB.setOffline = on => {
+    lsW(OFFK, !!on);
+    if (!on) setTimeout(() => { DB.flush().catch(() => { }); }, 60);
+    offFire();
+  };
+  try { setInterval(() => { if (cloud && !DB.offline() && DB.pending()) DB.flush().catch(() => { }); }, 25000); } catch (e) { }
+
   DB.list = async function (t) {
     if (!cloud) return D.t[t].filter(r => !r.deleted_at);
-    return once('L:' + t, () => cloudAll(t, false));
+    if (DB.offline()) return (cGet()[t] || []).filter(r => !r.deleted_at);
+    const rows = await once('L:' + t, () => cloudAll(t, false));
+    cRows(t, rows);
+    const p = qGet().filter(x => x.t === t && x.op === 'up' && x.row);
+    if (!p.length) return rows;
+    const m = rows.slice();
+    p.forEach(x => { const i = m.findIndex(r => r.id === x.id); if (i >= 0) m[i] = Object.assign({}, m[i], x.row); else m.push(x.row); });
+    return m;
   };
   DB.listDeleted = async function (t) {
     if (!cloud) return D.t[t].filter(r => r.deleted_at);
+    if (DB.offline()) return (cGet()[t] || []).filter(r => r.deleted_at);
     const all = await once('LD:' + t, () => cloudAll(t, true));
     return all.filter(r => r.deleted_at);
   };
@@ -166,24 +231,28 @@
       if (i >= 0) D.t[t][i] = Object.assign({}, D.t[t][i], row); else { row.created_at = now(); D.t[t].push(row); }
       persist(); return row;
     }
+    if (DB.offline()) { cRow(t, row); enq({ t, id: row.id, op: 'up', row }); offFire(); return row; }
     return chk(await sb.from(t).upsert(row).select().single());
   };
   DB.saveMany = async function (t, rows) {
     if (!rows.length) return [];
     rows = rows.map(r => Object.assign({}, r, { id: r.id || uid(), workspace_id: DB.ws, updated_at: now() }));
     if (!cloud) { rows.forEach(r => { const i = D.t[t].findIndex(x => x.id === r.id); if (i >= 0) D.t[t][i] = Object.assign({}, D.t[t][i], r); else { r.created_at = now(); D.t[t].push(r); } }); persist(); return rows; }
+    if (DB.offline()) { rows.forEach(r => cRow(t, r)); enq({ t, id: 'batch:' + uid(), op: 'up', rows }); offFire(); return rows; }
     for (let i = 0; i < rows.length; i += 400) chk(await sb.from(t).upsert(rows.slice(i, i + 400)));
     return rows;
   };
   DB.setDeleted = async function (t, id, on) {
     const val = on ? now() : null;
     if (!cloud) { const r = D.t[t].find(x => x.id === id); if (r) r.deleted_at = val; persist(); return; }
+    if (DB.offline()) { cRow(t, { id, deleted_at: val }); enq({ t, id, op: 'del', val }); offFire(); return; }
     chk(await sb.from(t).update({ deleted_at: val }).eq('id', id).eq('workspace_id', DB.ws));
   };
   DB.remove = async function (t, id) { return DB.setDeleted(t, id, true); };
   DB.restore = async function (t, id) { return DB.setDeleted(t, id, false); };
   DB.removeWhere = async function (t, col, val) {
     if (!cloud) { D.t[t].forEach(r => { if (r[col] === val && !r.deleted_at) r.deleted_at = now(); }); persist(); return; }
+    if (DB.offline()) { const c = cGet(); (c[t] || []).forEach(r => { if (r[col] === val && !r.deleted_at) r.deleted_at = val; }); cSet(c); enq({ t, id: 'where:' + col + ':' + val, op: 'delwhere', col, val }); offFire(); return; }
     chk(await sb.from(t).update({ deleted_at: now() }).eq(col, val).eq('workspace_id', DB.ws).is('deleted_at', null));
   };
   DB.restoreWhere = async function (t, col, val) {
@@ -194,13 +263,17 @@
   // ---------- settings ----------
   DB.getSettings = async function () {
     if (!cloud) return D.settings || {};
+    if (DB.offline()) return cGet()._settings || {};
     return once('SET', async () => {
       const d = chk(await sb.from('settings').select('data').eq('workspace_id', DB.ws).maybeSingle());
-      return (d && d.data) || {};
+      const v = (d && d.data) || {};
+      const c = cGet(); c._settings = v; cSet(c);
+      return v;
     });
   };
   DB.saveSettings = async function (obj) {
     if (!cloud) { D.settings = obj; persist(); return; }
+    if (DB.offline()) { const c = cGet(); c._settings = obj; cSet(c); enq({ t: 'settings', id: 'settings', op: 'settings', data: obj }); offFire(); return; }
     chk(await sb.from('settings').upsert({ workspace_id: DB.ws, data: obj, updated_at: now() }));
   };
 
@@ -255,6 +328,12 @@
   DB.uploadPhoto = async function (blob) {
     const name = DB.ws + '/' + uid() + '.jpg';
     if (!cloud) { const url = await new Promise(r => { const f = new FileReader(); f.onload = () => r(f.result); f.readAsDataURL(blob); }); D.photos[name] = url; persist(); return name; }
+    if (DB.offline()) {
+      const url = await new Promise(r => { const f = new FileReader(); f.onload = () => r(f.result); f.readAsDataURL(blob); });
+      phPut(name, url);
+      enq({ t: 'photos', id: name, op: 'photo', name, data: url }); offFire();
+      return name;
+    }
     const r = await sb.storage.from('photos').upload(name, blob, { contentType: 'image/jpeg' });
     if (r.error) throw new Error(r.error.message);
     return name;
@@ -263,6 +342,7 @@
   DB.photoUrl = async function (path) {
     if (!path) return '';
     if (!cloud) return D.photos[path] || '';
+    { const v = await phGetOne(path); if (v) return v; }
     if (urlCache[path] && urlCache[path].exp > Date.now()) return urlCache[path].url;
     const r = await sb.storage.from('photos').createSignedUrl(path, 3600);
     if (r.error) return '';

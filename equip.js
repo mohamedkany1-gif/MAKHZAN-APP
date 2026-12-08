@@ -304,16 +304,71 @@
 
   const IMG_P = {};
 
-  Q.loadImg = n => IMG_P[n] || (IMG_P[n] = new Promise(res => {
-    const s = document.createElement('script');
-    s.src = 'cat_img_' + n + '.js';
-    s.onload = () => { try { Q.patchImgs(); } catch (x) { } res(true); };
-    s.onerror = () => {
-      delete IMG_P[n];
-      res(false);
+  // ---- download pill: a ring that fills as the catalog photos come down ----
+  const DL = (function () {
+    let el = null, box = null, tx = null, t0 = 0, timer = 0, hideT = 0, got = 0, tot = 0;
+    const ring = pct => {
+      const r = 12, c = 2 * Math.PI * r, off = c * (1 - Math.max(0, Math.min(1, pct / 100)));
+      return '<svg viewBox="0 0 30 30" style="position:absolute;inset:0;width:100%;height:100%;transform:rotate(-90deg)"><circle cx="15" cy="15" r="12" fill="none" stroke="rgba(255,255,255,.22)" stroke-width="3"/><circle cx="15" cy="15" r="12" fill="none" stroke="#F5B942" stroke-width="3" stroke-linecap="round" stroke-dasharray="' + c.toFixed(1) + '" stroke-dashoffset="' + off.toFixed(1) + '" style="transition:stroke-dashoffset .18s linear"/></svg>';
     };
-    document.head.appendChild(s);
-  }));
+    const mk = () => {
+      if (el) return el;
+      el = document.createElement('div');
+      el.id = 'dlpill';
+      el.setAttribute('dir', 'rtl');
+      el.style.cssText = 'position:fixed;left:24px;top:calc(16px + var(--sbh,0px));z-index:9999;display:none;width:56px;height:56px;background:#0F1B2D;color:#fff;border-radius:50%;box-shadow:0 10px 24px rgba(15,27,45,.34);font-family:system-ui,-apple-system,"Segoe UI",sans-serif;transform:scale(.82);opacity:0;transition:transform .2s ease,opacity .2s ease';
+      el.innerHTML = '<span style="position:absolute;inset:4px"></span><span style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;line-height:1"><b style="font-size:13px;font-weight:800"></b><i style="font-style:normal;font-size:8.5px;opacity:.7;margin-top:2px"></i></span>';
+      box = el.firstChild; tx = el.lastChild;
+      document.body.appendChild(el);
+      return el;
+    };
+    const paint = () => {
+      const pct = tot ? Math.min(99, Math.round(got / tot * 100)) : 0;
+      const mb = (got / 1048576).toFixed(1), mt = tot ? (tot / 1048576).toFixed(1) : '?';
+      box.innerHTML = ring(pct);
+      tx.firstChild.textContent = tot ? pct + '%' : '…';
+      tx.lastChild.textContent = tot ? mb + '/' + mt : mb;
+    };
+    return {
+      start() { got = 0; tot = 0; clearTimeout(hideT); if (!t0) t0 = Date.now(); clearTimeout(timer); timer = setTimeout(() => { const e = mk(); e.style.display = 'block'; paint(); requestAnimationFrame(() => { e.style.transform = 'scale(1)'; e.style.opacity = '1'; }); }, 350); },
+      add(g, t) { got += (g || 0); if (t) tot += t; if (el && el.style.display === 'flex') paint(); },
+      done() { clearTimeout(timer); if (t0 && Date.now() - t0 > 350) { if (el) { box.innerHTML = ring(100); tx.firstChild.textContent = '✓'; tx.lastChild.textContent = ''; hideT = setTimeout(() => { if (el) { el.style.opacity = '0'; el.style.transform = 'scale(.82)'; setTimeout(() => { if (el) el.style.display = 'none'; }, 240); } t0 = 0; }, 1200); } } else { if (el) el.style.display = 'none'; t0 = 0; } },
+      demo(p, mb, mt) { const e = mk(); e.style.display = 'block'; got = mb * 1048576; tot = mt * 1048576; paint(); requestAnimationFrame(() => { e.style.transform = 'scale(1)'; e.style.opacity = '1'; }); }
+    };
+  })();
+  Q.dlDemo = (p, mb, mt) => DL.demo(p, mb, mt);
+
+  Q.loadImg = n => {
+    if (IMG_P[n]) return IMG_P[n];
+    const url = 'cat_img_' + n + '.js';
+    IMG_P[n] = (async () => {
+      let ok = false;
+      try {
+        DL.start();
+        const r = await fetch(url, { cache: 'force-cache' });
+        if (!r.ok) throw new Error('http ' + r.status);
+        const total = +(r.headers.get('content-length') || 0);
+        if (total) DL.add(0, total);
+        const chunks = []; let got = 0;
+        if (r.body && r.body.getReader) {
+          const rd = r.body.getReader();
+          for (; ;) { const s = await rd.read(); if (s.done) break; chunks.push(s.value); got += s.value.length; DL.add(s.value.length, 0); }
+        } else { const b = await r.arrayBuffer(); chunks.push(new Uint8Array(b)); got = b.byteLength; }
+        if (total) { got = total; }
+        const u = URL.createObjectURL(new Blob(chunks, { type: 'text/javascript' }));
+        await new Promise(res => { const sc = document.createElement('script'); sc.src = u; sc.onload = res; sc.onerror = res; document.head.appendChild(sc); });
+        setTimeout(() => URL.revokeObjectURL(u), 2000);
+        try { Q.patchImgs(); } catch (x) { }
+        ok = true;
+      } catch (e) {
+        ok = await new Promise(res => { const sc = document.createElement('script'); sc.src = url; sc.onload = () => { try { Q.patchImgs(); } catch (x) { } res(true); }; sc.onerror = () => res(false); document.head.appendChild(sc); });
+        if (!ok) delete IMG_P[n];
+      }
+      DL.done();
+      return ok;
+    })();
+    return IMG_P[n];
+  };
 
   // photos of catalog items come from cat_img_N.js: put them onto the rows and the drawn cards in place (no re-render)
   let PT = 0;

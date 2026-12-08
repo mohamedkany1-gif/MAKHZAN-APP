@@ -392,12 +392,13 @@ ${jardPaper(false)}
     if (!m.length) return '<div class=card><div class=sm>مفيش أصناف متجهزة. دوس «جهّز الأصناف» الأول.</div></div>';
     const mf = m.filter(x => !(ID.rej || []).includes(x.id));
     if (!mf.length) return '<div class=card><div class=sm>مفيش أصناف مطابقة. دوس «مش موجود» ونضيفه صنف جديد.</div></div>';
-    return `<div class=card><div class=hd><b>أقرب أصناف لصورتك</b><span class=sm>دوس «مقارنة» وشوف الصورتين</span></div>${mf.slice(0, 5).map((x, k) => `<div class=ln style="display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line)"><img src="${e(imgOf(x.row))}" style="width:56px;height:56px;object-fit:contain;background:#fff;border-radius:10px;border:1px solid var(--line)"><div style="flex:1;min-width:0"><b style="font-size:14px">${e(x.row.name_ar || x.row.name_en || '')}</b><div class=sm style="font-size:11px">ثقة ${x.conf}% · ${e(x.why)}</div></div><button class="btn ${k === 0 ? '' : 'sec'} sm" style="margin:0;padding:8px 12px" onclick="A.idCmp('${x.id}',${x.conf},'${e(String(x.why || '').replace(/'/g, ' '))}')">مقارنة</button></div>`).join('')}<div class=sm style="margin-top:8px">لو مفيش حاجة صح، دوس «مش موجود» ونضيفه صنف جديد.</div><button class="btn sec" style="margin-top:8px" onclick="A.go('#/equip')">مش موجود</button></div>`;
+    return `<div class=card><div class=hd><b>أقرب أصناف لصورتك</b><span class=sm>دوس «مقارنة» وشوف الصورتين</span></div>${mf.slice(0, 5).map((x, k) => `<div class=ln style="display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line)"><img src="${e(imgOf(x.row))}" style="width:56px;height:56px;object-fit:contain;background:#fff;border-radius:10px;border:1px solid var(--line)"><div style="flex:1;min-width:0"><b style="font-size:14px">${e(x.row.name_ar || x.row.name_en || '')}</b><div class=sm style="font-size:11px">ثقة ${x.conf}% · ${e(x.why)}</div></div><button class="btn ${k === 0 ? '' : 'sec'} sm" style="margin:0;padding:8px 12px" onclick="A.idCmp('${x.id}',${x.conf},'${e(String(x.why || '').replace(/'/g, ' '))}')">مقارنة</button></div>`).join('')}<div class=sm style="margin-top:8px">لو مفيش حاجة صح، دوس «مش موجود» ونضيفه صنف جديد.</div><button class="btn sec" style="margin-top:8px" onclick="A.go('#/equip')">مش موجود</button>${ID.ms ? '<div class="sm" style="margin-top:8px">الحساب خد ' + ID.ms + ' ثانية على الموبايل</div>' : ''}</div>`;
   }
   function ident() {
     const L = window.Local; if (L) L.ns('main');
     const c = L ? L.count() : { items: 0, ready: 0, field: 0 }, ok = L && L.downloaded();
     page('المخزن الخارجي', 'صوّر القطعة واصرف أو استلم على طول', `<div class=card><div class=hd><b>${ok ? 'جاهز على الموبايل' : 'تشغيل مرة واحدة'}</b><span class=sm>${ok ? 'بيشتغل بدون نت' : 'محتاج نت أول مرة'}</span></div><div class=sm>${ok ? `متجهز ${c.ready} صنف من ${c.items}، وفيه ${c.field} صورة سجلتها انت.` : 'هننزّل موديل صغير مرة واحدة، وبعد كده كل حاجة على الموبايل بدون نت.'}</div><div class=row style="margin-top:10px">${ok ? `<button class="btn sec" onclick="A.idSync()">جهّز الأصناف</button>` : `<button class=btn onclick="A.idLoad()">نزّل الموديل</button>`}</div><div class=sm id=idmsg style="margin-top:8px"></div></div><div class=card><b style="font-size:14px">صوّر القطعة</b><div class=sm style="margin:2px 0 8px">يطلّع أقرب أصناف ونسبة الثقة، وانت تأكد.</div><label class="btn" style="display:block;text-align:center;margin:0">صوّر أو اختار صورة<input type=file accept="image/*" capture=environment hidden onchange="A.idShoot(this)"></label></div><div id=idr>${idResHTML()}</div>`, 'items');
+    if (L && L.downloaded()) setTimeout(() => { try { L.load().then(() => { const c2 = L.count(); return c2.ready < c2.items ? L.sync() : null; }).catch(() => { }); } catch (x) { } }, 500);
   }
   A.idLoad = () => H().guard(async () => { idMsg('بنزّل الموديل… 0%'); await window.Local.load(p => idMsg('بنزّل الموديل… ' + (p.pct || 0) + '%  (' + (p.mb || 0) + '/' + (p.total || 0) + ' ميجا)')); idMsg('الموديل جاهز ✓'); ident(); });
   A.idSync = () => H().guard(async () => { await window.Local.load(); await window.Local.sync(p => idMsg('بجهّز الأصناف… ' + p.done + '/' + p.total)); const c = window.Local.count(); idMsg('اتجهز ' + c.ready + ' صنف ✓'); ident(); });
@@ -405,12 +406,13 @@ ${jardPaper(false)}
     const f = inp.files[0]; if (!f) return;
     if (window.Local) window.Local.ns(X.exMode ? 'ext' : 'main');
     idMsg('بقرا الصورة…');
-    const b = await U.resizeImage(f, 900);
+    const b = await U.resizeImage(f, 336);
     const url = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(b); });
     await window.Local.load();
     const c0 = window.Local.count(); if (c0.ready < c0.items) await window.Local.sync(p => idMsg('بجهّز الأصناف… ' + p.done + '/' + p.total));
+    const t0 = performance.now();
     const q = await window.Local.embedImage(url);
-    ID.photo = url; ID.res = window.Local.match(q); ID.done = null; ID.cmp = null; ID.rej = [];
+    ID.photo = url; ID.res = window.Local.match(q); ID.ms = Math.round((performance.now() - t0) / 100) / 10; ID.done = null; ID.cmp = null; ID.rej = [];
     const r = document.getElementById('idr'); if (r) r.innerHTML = idResHTML();
     idMsg('');
     if (r) r.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -558,14 +560,51 @@ ${jardPaper(false)}
     H().toast('اتضاف للإذن ✓ (' + cart.length + ' بند)');
     extPage();
   }
+  const exMvDate = m => { const d = String(m.moved_on || ''); const p = d.split('-'); return (p.length === 3 && p[0].length === 4) ? (p[2] + '-' + p[1] + '-' + p[0]) : d; };
+  const exMvTime = m => { try { const d = new Date(m.ts || 0); if (!isFinite(d) || !m.ts) return ''; const p2 = n => (n < 10 ? '0' + n : '' + n), hh = d.getHours() % 12 || 12; return hh + ':' + p2(d.getMinutes()) + (d.getHours() < 12 ? ' ص' : ' م'); } catch (x) { return ''; } };
+  const exMvSerial = m => {
+    if (m.serial) return String(m.serial);
+    const it = (exItems() || []).find(x => x.id === m.item_id);
+    return it && (it.serial || it.sn) ? String(it.serial || it.sn) : '';
+  };
+  function exMvCard(m) {
+    const it = (exItems() || []).find(x => x.id === m.item_id) || {};
+    const out = m.type === 'delivery', sn = exMvSerial(m), tm = exMvTime(m);
+    const row = (k, v) => v ? `<div class=ln style="display:flex;justify-content:space-between;gap:10px;padding:9px 0;border-bottom:1px solid var(--line)"><span class=sm style="font-size:12px">${k}</span><b style="font-size:13px;text-align:left" dir=auto>${e(String(v))}</b></div>` : '';
+    return `<div class=card style="margin-top:10px;border-color:#0F1B2D">
+      <div class=hd><b>حركة ${out ? 'خروج' : 'دخول'}</b><span class=sm style="cursor:pointer" onclick="A.exMv('')">إغلاق ✕</span></div>
+      <div style="display:flex;gap:12px;align-items:center;margin:6px 0 4px">
+        ${it.img_thumb ? `<img src="${e(it.img_thumb)}" onclick="A.exImg(this.src)" style="width:64px;height:64px;object-fit:contain;background:#fff;border-radius:12px;border:1px solid var(--line);cursor:zoom-in">` : ''}
+        <div style="flex:1;min-width:0"><b style="font-size:15px">${e(m.name || it.name_ar || '')}</b>
+        <div class=sm style="font-size:12px;margin-top:2px">${out ? 'صرف من المخزن الخارجي' : 'استلام في المخزن الخارجي'}${it.category ? ' · ' + e(it.category) : ''}</div></div>
+      </div>
+      ${row('الكمية', m.qty)}
+      ${row('السريال', sn)}
+      ${row('التاريخ', exMvDate(m))}
+      ${row('الساعة', tm)}
+      ${row('رقم الحركة', String(m.id || '').slice(-6))}
+      ${sn ? '' : '<div class=sm style="margin-top:8px">الصنف ده مش مسجّل عليه سريال. لو عايز السريال يتسجل مع كل حركة، قولي وأعمله.</div>'}
+    </div>`;
+  }
   function exRows() {
     const mv = exMoves();
     if (!mv.length) return `<div class=sm style="padding:10px 0">مفيش حركات لسه. أول ما تصرف أو تستلم حاجة من المخزن الخارجي هتظهر هنا.</div>`;
+    const open = mv.find(m => m.id === X.exMvOpen);
     return mv.slice(0, 40).map(m => {
-      const out = m.type === 'delivery';
-      return `<div class=ln style="display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line)"><div style="flex:1;min-width:0"><b style="font-size:14px">${e(m.name || '')}</b><div class=sm style="font-size:11px">كمية ${e(String(m.qty))} · ${e(m.moved_on || '')}</div></div><span style="font-size:12px;font-weight:800;line-height:1;padding:7px 12px;border-radius:10px;font-family:inherit;background:${out ? '#FFF1E0' : '#EAF9F0'};color:${out ? '#8A5A00' : '#1B7A45'}">${out ? 'صرف' : 'استلام'}</span></div>`;
-    }).join('');
+      const out = m.type === 'delivery', on = m.id === X.exMvOpen, sn = exMvSerial(m);
+      return `<div class=ln onclick="A.exMv('${m.id}')" style="display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line);cursor:pointer;${on ? 'background:#F5F8FC;border-radius:10px;padding:10px 8px' : ''}"><div style="flex:1;min-width:0"><b style="font-size:14px">${e(m.name || '')}</b><div class=sm style="font-size:11px">كمية ${e(String(m.qty))} · ${e(exMvDate(m))}${sn ? ' · سريال ' + e(sn) : ''}</div></div><span style="font-size:12px;font-weight:800;line-height:1;padding:7px 12px;border-radius:10px;font-family:inherit;background:${out ? '#FFF1E0' : '#EAF9F0'};color:${out ? '#8A5A00' : '#1B7A45'}">${out ? 'صرف' : 'استلام'}</span><span style="font-size:16px;color:#9AA6B2;line-height:1">‹</span></div>`;
+    }).join('') + (open ? exMvCard(open) : '');
   }
+  A.exMv = id => { X.exMvOpen = id || ''; extPage(); };
+  A.exImg = src => {
+    if (!src) return;
+    const d = document.createElement('div');
+    d.style.cssText = 'position:fixed;inset:0;z-index:2147483600;background:rgba(15,27,45,.94);display:flex;align-items:center;justify-content:center;padding:14px';
+    d.innerHTML = `<img src="${src}" style="max-width:100%;max-height:100%;object-fit:contain;border-radius:14px;background:#fff">
+      <div style="position:absolute;top:calc(14px + var(--sbh,0px));left:50%;transform:translateX(-50%);color:#fff;font:600 13px/1 inherit;background:rgba(255,255,255,.14);padding:9px 16px;border-radius:12px">إغلاق ✕</div>`;
+    d.onclick = () => d.remove();
+    document.body.appendChild(d);
+  };
   function exCartCard() {
     const cart = exCart();
     if (!cart.length) return `<div class=card><div class=hd><b>سلة ${exDir() === 'delivery' ? 'إذن خروج' : 'إذن دخول'}</b><span class=sm>فاضية</span></div><div class=sm>كل بند تأكده بيتضاف هنا، ولما تخلص دوس «عمل إذن» فيطلع إذن واحد بكل البنود.</div></div>`;
