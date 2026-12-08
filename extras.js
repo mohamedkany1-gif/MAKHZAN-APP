@@ -670,11 +670,11 @@ ${jardPaper(false)}
     X.exMvKind = '';
     const first = !EXC.hydrated; EXC.hydrated = true;
     const L = window.Local; if (L) L.ns('ext');
-      const c = L ? L.count() : { items: 0, ready: 0, field: 0 }, ok = L && L.downloaded() && c.items > 0;
+      const c = L ? L.count() : { items: 0, ready: 0, field: 0 }, ok = L && L.downloaded();
       const mv = exMoves(), its = exItems(), td = U.today();
       const nOut = mv.filter(m => m.type === 'delivery' && m.moved_on === td).length;
       const nIn = mv.filter(m => m.type === 'entry' && m.moved_on === td).length;
-      page('المخازن الخارجية', 'مستقل تمامًا: مش بيتخلط مع المخزن الرئيسي', `${EXT_IMGS() ? '' : '<div id=exdlbtn onclick="A.exPhotos()" title="زامن صور الخارجي" style="position:fixed;left:18px;top:calc(32px + var(--sbh,0px));z-index:9998;width:44px;height:44px;border-radius:50%;background:#0F1B2D;color:#fff;display:flex;align-items:center;justify-content:center;box-shadow:0 10px 24px rgba(15,27,45,.34);cursor:pointer;-webkit-tap-highlight-color:transparent"><svg width=18 height=18 viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11"/><path d="M7 11l5 5 5-5"/><path d="M5 20h14"/></svg></div>'}<div class=card style="display:flex;gap:10px;padding:14px">
+      page('المخازن الخارجية', 'مستقل تمامًا: مش بيتخلط مع المخزن الرئيسي', `${'<div id=exdlbtn onclick="A.exPhotos()" title="زامن صور الخارجي" style="position:fixed;left:18px;top:calc(32px + var(--sbh,0px));z-index:9998;width:44px;height:44px;border-radius:50%;background:#0F1B2D;color:#fff;display:flex;align-items:center;justify-content:center;box-shadow:0 10px 24px rgba(15,27,45,.34);cursor:pointer;-webkit-tap-highlight-color:transparent"><svg width=18 height=18 viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11"/><path d="M7 11l5 5 5-5"/><path d="M5 20h14"/></svg></div>'}<div class=card style="display:flex;gap:10px;padding:14px">
       <div id=exstat_out onclick="A.go('#/ext/moves/out')" style="position:relative;flex:1;background:#FFF1E0;border-radius:14px;padding:12px;text-align:center;cursor:pointer;-webkit-tap-highlight-color:transparent"><span style="position:absolute;left:9px;top:50%;transform:translateY(-50%);font-size:15px;line-height:1;color:#B08A3E">‹</span><b style="font-size:20px;color:#8A5A00">${nOut}</b><div class=sm style="font-size:11px">صرف النهاردة</div></div>
       <div id=exstat_in onclick="A.go('#/ext/moves/in')" style="position:relative;flex:1;background:#EAF9F0;border-radius:14px;padding:12px;text-align:center;cursor:pointer;-webkit-tap-highlight-color:transparent"><span style="position:absolute;left:9px;top:50%;transform:translateY(-50%);font-size:15px;line-height:1;color:#4E9A72">‹</span><b style="font-size:20px;color:#1B7A45">${nIn}</b><div class=sm style="font-size:11px">استلام النهاردة</div></div>
       <div id=exstat_all onclick="A.go('#/ext/moves/all')" style="position:relative;flex:1;background:#EEF2F8;border-radius:14px;padding:12px;text-align:center;cursor:pointer;-webkit-tap-highlight-color:transparent"><span style="position:absolute;left:9px;top:50%;transform:translateY(-50%);font-size:15px;line-height:1;color:#8296B0">‹</span><b style="font-size:20px">${mv.length}</b><div class=sm style="font-size:11px">إجمالي الحركات</div></div>
@@ -700,7 +700,7 @@ ${jardPaper(false)}
     const first = !EXC.hydrated; EXC.hydrated = true;
     const its = exItems();
       const cards2 = its.length ? its.map(r => `<div class=eqc style="cursor:default;display:flex;flex-direction:column">${r.img_thumb ? `<img class=eqi loading=lazy decoding=async src="${e(r.img_thumb)}" style="height:140px;object-fit:cover;flex:0 0 auto">` : '<div class="eqi eqn" style="height:140px;flex:0 0 auto">لا توجد صورة</div>'}<div style="flex:1 1 auto;min-height:46px"><b style="font-size:13px">${e(r.name_ar || '')}</b>${r.category ? `<span class=sm style="display:block;font-size:11px;color:#6b7790">${e(r.category)}</span>` : ''}</div><button style="flex:0 0 auto;margin:0;width:100%;border:1px solid #F6D6D6;cursor:pointer;font-size:11px;font-weight:800;line-height:1;padding:7px;border-radius:10px;font-family:inherit;color:#D32F2F;background:#FEF6F6" onclick="A.exItemDel('${r.id}')">حذف</button></div>`).join('') : `<div class=sm style="padding:24px 10px;text-align:center;grid-column:1/-1">مفيش أصناف لسه.</div>`;
-      page('أصناف الخارجي', its.length + ' صنف مستقل عن المخزن الأساسي', `${EXT_IMGS() ? '' : '<div id=exdlbtn onclick="A.exPhotos()" title="زامن صور الخارجي" style="position:fixed;left:18px;top:calc(32px + var(--sbh,0px));z-index:9998;width:44px;height:44px;border-radius:50%;background:#0F1B2D;color:#fff;display:flex;align-items:center;justify-content:center;box-shadow:0 10px 24px rgba(15,27,45,.34);cursor:pointer;-webkit-tap-highlight-color:transparent"><svg width=18 height=18 viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11"/><path d="M7 11l5 5 5-5"/><path d="M5 20h14"/></svg></div>'}<div id=exg class=eqg style="padding:0 14px 8px">${cards2}</div><div class=card><button class=btn onclick="A.go('#/ext/new')">ضيف صنف</button><button class="btn sec" style="margin-top:8px" onclick="A.go('#/ext')">رجوع</button></div>`, 'ext');
+      page('أصناف الخارجي', its.length + ' صنف مستقل عن المخزن الأساسي', `${'<div id=exdlbtn onclick="A.exPhotos()" title="زامن صور الخارجي" style="position:fixed;left:18px;top:calc(32px + var(--sbh,0px));z-index:9998;width:44px;height:44px;border-radius:50%;background:#0F1B2D;color:#fff;display:flex;align-items:center;justify-content:center;box-shadow:0 10px 24px rgba(15,27,45,.34);cursor:pointer;-webkit-tap-highlight-color:transparent"><svg width=18 height=18 viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11"/><path d="M7 11l5 5 5-5"/><path d="M5 20h14"/></svg></div>'}<div id=exg class=eqg style="padding:0 14px 8px">${cards2}</div><div class=card><button class=btn onclick="A.go('#/ext/new')">ضيف صنف</button><button class="btn sec" style="margin-top:8px" onclick="A.go('#/ext')">رجوع</button></div>`, 'ext');
     if (first && CLOUD()) exLoadItems().then(() => { if ((location.hash || '').indexOf('#/ext') === 0) exListPage(); });
   }
   A.exShoot = inp => H().guard(async () => {
@@ -734,6 +734,15 @@ ${jardPaper(false)}
     extPage();
   });
   // صور الخارجي بتترفع على باسكت equip-img (اللي شغال ومفتوح للكتابة) وترجع لينك عام كامل
+  const extDelFile = async url => {
+    try {
+      const C = window.ERP_CONFIG || {}, K = C.SUPABASE_ANON_KEY, SB = C.SUPABASE_URL;
+      if (!K || !SB || !url) return;
+      const m = String(url).match(/object\/(?:public\/)?equip-img\/(.+)$/);
+      if (!m) return;
+      await fetch(SB + '/storage/v1/object/equip-img/' + m[1], { method: 'DELETE', headers: { apikey: K, Authorization: 'Bearer ' + K } });
+    } catch (x) { }
+  };
   const extUpload = async dataUrl => {
     const C = window.ERP_CONFIG || {}, K = C.SUPABASE_ANON_KEY, SB = C.SUPABASE_URL;
     if (!K || !SB) throw new Error('no config');
@@ -782,9 +791,11 @@ ${jardPaper(false)}
     } finally { EXDL = false; }
   });
   A.exItemDel = id => H().guard(async () => {
-    if (!confirm('تشيل الصنف ده من الخارجي؟')) return;
+    if (!confirm('تشيل الصنف ده من الخارجي؟ هيتمسح من السيرفر كمان.')) return;
+    const victim = (EXC.items || []).find(x => x.id === id) || {};
     const y = window.scrollY || 0;
     EXC.items = (EXC.items || []).filter(x => x.id !== id); EXC.hydrated = true;
+    if (victim.photo_path) setTimeout(() => extDelFile(victim.photo_path), 200);
     try { localStorage.removeItem('sg_lm_ok'); } catch (x) { }
     exListPage();
     const back = () => { try { window.scrollTo(0, y); } catch (x) { } };
