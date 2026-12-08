@@ -167,6 +167,12 @@
   const phGetOne = async name => { try { return await KV.get('ph:' + name); } catch (e) { return null; } };
   const enq = op => { const a = qGet().filter(x => !(x.t === op.t && x.id === op.id && x.op === op.op)); a.push(op); qSet(a); };
   const offFire = () => { try { window.dispatchEvent(new CustomEvent('offsave')); } catch (e) { } };
+  const cleanRow = r => {
+    const o = Object.assign({}, r);
+    delete o.img_inline; delete o.img_thumb; delete o.gallery; delete o.pend;
+    delete o._oldPhoto; delete o.isNew;
+    return o;
+  };
   DB.flush = async function () {
     if (!cloud || DB.offline()) return 0;
     const a = qGet(); if (!a.length) return 0;
@@ -174,7 +180,7 @@
     for (const op of a) {
       let r;
       try {
-        if (op.op === 'up') r = await sb.from(op.t).upsert(op.rows || op.row);
+        if (op.op === 'up') r = await sb.from(op.t).upsert(op.rows ? op.rows.map(cleanRow) : cleanRow(op.row));
         else if (op.op === 'del') r = await sb.from(op.t).update({ deleted_at: op.val }).eq('id', op.id).eq('workspace_id', DB.ws);
         else if (op.op === 'delwhere') r = await sb.from(op.t).update({ deleted_at: now() }).eq(op.col, op.val).eq('workspace_id', DB.ws).is('deleted_at', null);
         else if (op.op === 'settings') r = await sb.from('settings').upsert({ workspace_id: DB.ws, data: op.data, updated_at: now() });

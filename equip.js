@@ -1085,11 +1085,7 @@
     delete row.pend;
     delete row.gallery;
     delete row.img_thumb;
-
-    if (row.is_builtin && !EF.image_path) {
-      delete row.img_inline;
-      delete row.img_thumb;
-    }
+    delete row.img_inline;
 
     await DB.save(TB, row);
     if (EF._oldPhoto && EF._oldPhoto !== row.image_path) { photoDel(EF._oldPhoto); EF._oldPhoto = null; }
