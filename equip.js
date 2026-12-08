@@ -138,7 +138,7 @@
     // الصورة اللي المستخدم رفعها بتغلب الصورة الأصلية المدمجة في الكود
     if (r.image_path) return `<img class="eqi ph" data-p="${e(r.image_path)}">`;
     if (!th && r.img_full) return `<img class=eqi loading=lazy decoding=async src="${e(r.img_full)}" data-full="1">`;
-    if (r.img_inline) return `<img class=eqi loading=lazy decoding=async src="${e(r.img_inline)}" data-full="1">`;
+    if (r.img_inline) return `<img class=eqi loading=lazy decoding=async src="${e(th && r.img_thumb ? r.img_thumb : r.img_inline)}" data-full="1">`;
     if (!IMGS_ON()) return '<div class="eqi eqn"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" style="opacity:.45"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="8.5" cy="9.5" r="1.6"/><path d="M4 17l4.5-4.5 3.5 3.5 3-3L20 17"/></svg></div>';
     return r.pend ? '<div class="eqi eqn">بتتحمّل</div>' : '<div class="eqi eqn">لا توجد صورة</div>';
   };
@@ -498,6 +498,8 @@
       if (needM) { if (await dlLoadScript(IMG_BASE + 'equip_media.js')) { try { applyMedia(window.EQUIP_MEDIA, true); } catch (e) { } } }
       // 3) صور الأصناف
       for (let k = 0; k < IMG_SECS.length; k++) { try { await Q.loadImg(k, true); } catch (e) { } }
+      // 4) الصور اللي المستخدم رفعها بنفسه: بتتحفظ على الموبايل كمان عشان تفتح أوفلاين
+      try { for (const r of (S().equip || [])) { if (r.image_path) { try { await DB.photoLocal(r.image_path); } catch (e) { } } } } catch (e) { }
       try { Q.patchImgs(); } catch (e) { }
       try { if (/^#\/equip\/[^/]+$/.test(location.hash)) view(location.hash.split('/')[2]); } catch (e) { }
       IMGS_SET(1);

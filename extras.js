@@ -577,7 +577,7 @@ ${jardPaper(false)}
     return `<div class=card style="margin-top:10px;border-color:#0F1B2D">
       <div class=hd><b>حركة ${out ? 'خروج' : 'دخول'}</b><span class=sm style="cursor:pointer" onclick="A.exMv('')">إغلاق ✕</span></div>
       <div style="display:flex;gap:12px;align-items:center;margin:6px 0 4px">
-        ${it.img_thumb ? `<img src="${e(it.img_thumb)}" onclick="A.exImg(this.src)" style="width:64px;height:64px;object-fit:contain;background:#fff;border-radius:12px;border:1px solid var(--line);cursor:zoom-in">` : ''}
+        ${it.photo_path ? `<img class=ph data-p="${e(it.photo_path)}" onclick="A.exImg(this.src)" style="width:64px;height:64px;object-fit:contain;background:#fff;border-radius:12px;border:1px solid var(--line);cursor:zoom-in">` : it.img_thumb ? `<img src="${e(it.img_thumb)}" onclick="A.exImg(this.src)" style="width:64px;height:64px;object-fit:contain;background:#fff;border-radius:12px;border:1px solid var(--line);cursor:zoom-in">` : ''}
         <div style="flex:1;min-width:0"><b style="font-size:15px">${e(m.name || it.name_ar || '')}</b>
         <div class=sm style="font-size:12px;margin-top:2px">${out ? 'صرف من المخزن الخارجي' : 'استلام في المخزن الخارجي'}${it.category ? ' · ' + e(it.category) : ''}</div></div>
       </div>
@@ -699,7 +699,7 @@ ${jardPaper(false)}
   function exListPage() {
     const first = !EXC.hydrated; EXC.hydrated = true;
     const its = exItems();
-      const cards2 = its.length ? its.map(r => `<div class=eqc style="cursor:default;display:flex;flex-direction:column">${r.img_thumb ? `<img class=eqi loading=lazy decoding=async src="${e(r.img_thumb)}" style="height:140px;object-fit:cover;flex:0 0 auto">` : '<div class="eqi eqn" style="height:140px;flex:0 0 auto">لا توجد صورة</div>'}<div style="flex:1 1 auto;min-height:46px"><b style="font-size:13px">${e(r.name_ar || '')}</b>${r.category ? `<span class=sm style="display:block;font-size:11px;color:#6b7790">${e(r.category)}</span>` : ''}</div><button style="flex:0 0 auto;margin:0;width:100%;border:1px solid #F6D6D6;cursor:pointer;font-size:11px;font-weight:800;line-height:1;padding:7px;border-radius:10px;font-family:inherit;color:#D32F2F;background:#FEF6F6" onclick="A.exItemDel('${r.id}')">حذف</button></div>`).join('') : `<div class=sm style="padding:24px 10px;text-align:center;grid-column:1/-1">مفيش أصناف لسه.</div>`;
+      const cards2 = its.length ? its.map(r => `<div class=eqc style="cursor:default;display:flex;flex-direction:column">${r.photo_path ? `<img class="eqi ph" data-p="${e(r.photo_path)}" style="height:140px;object-fit:cover;flex:0 0 auto">` : r.img_thumb ? `<img class=eqi loading=lazy decoding=async src="${e(r.img_thumb)}" style="height:140px;object-fit:cover;flex:0 0 auto">` : '<div class="eqi eqn" style="height:140px;flex:0 0 auto">لا توجد صورة</div>'}<div style="flex:1 1 auto;min-height:46px"><b style="font-size:13px">${e(r.name_ar || '')}</b>${r.category ? `<span class=sm style="display:block;font-size:11px;color:#6b7790">${e(r.category)}</span>` : ''}</div><button style="flex:0 0 auto;margin:0;width:100%;border:1px solid #F6D6D6;cursor:pointer;font-size:11px;font-weight:800;line-height:1;padding:7px;border-radius:10px;font-family:inherit;color:#D32F2F;background:#FEF6F6" onclick="A.exItemDel('${r.id}')">حذف</button></div>`).join('') : `<div class=sm style="padding:24px 10px;text-align:center;grid-column:1/-1">مفيش أصناف لسه.</div>`;
       page('أصناف الخارجي', its.length + ' صنف مستقل عن المخزن الأساسي', `${'<div id=exdlbtn onclick="A.exPhotos()" title="زامن صور الخارجي" style="position:fixed;left:18px;top:calc(32px + var(--sbh,0px));z-index:9998;width:44px;height:44px;border-radius:50%;background:#0F1B2D;color:#fff;display:flex;align-items:center;justify-content:center;box-shadow:0 10px 24px rgba(15,27,45,.34);cursor:pointer;-webkit-tap-highlight-color:transparent"><svg width=18 height=18 viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11"/><path d="M7 11l5 5 5-5"/><path d="M5 20h14"/></svg></div>'}<div id=exg class=eqg style="padding:0 14px 8px">${cards2}</div><div class=card><button class=btn onclick="A.go('#/ext/new')">ضيف صنف</button><button class="btn sec" style="margin-top:8px" onclick="A.go('#/ext')">رجوع</button></div>`, 'ext');
     if (first && CLOUD()) exLoadItems().then(() => { if ((location.hash || '').indexOf('#/ext') === 0) exListPage(); });
   }
@@ -778,9 +778,9 @@ ${jardPaper(false)}
         } catch (x) { }
       }
       for (const it of its) {
-        if (!it.photo_path || it.img_thumb) continue;
-        if (/^https?:/.test(it.photo_path)) { it.img_thumb = it.photo_path; dn++; }
-        else { try { const u = await DB.photoUrl(it.photo_path); if (u) { it.img_thumb = u; dn++; } } catch (x) { } }
+        if (!it.photo_path) continue;
+        if (/^https?:/.test(it.photo_path)) { if (!it.img_thumb) { it.img_thumb = it.photo_path; dn++; } continue; }
+        try { const u = await DB.photoLocal(it.photo_path); if (u && !it.img_thumb) { it.img_thumb = u; dn++; } } catch (x) { }
       }
       if (!CLOUD() && (up || dn)) lsSet(EXI, its);
       EXC.items = its;

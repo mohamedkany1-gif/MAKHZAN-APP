@@ -103,7 +103,7 @@
         const cached = PERF.photoUrls.get(path);
         if (cached) { im.src = cached; im.dataset.loaded = '1'; return; }
         // العلامة بتتحط بعد ما الصورة توصل فعلاً، عشان اللي يفشل يتجرّب تاني في الرسمة اللي بعدها
-        if (!PERF.photoJobs.has(path)) PERF.photoJobs.set(path, Promise.resolve(DB.photoUrl(path)).then(u => { if (u) PERF.photoUrls.set(path, u); return u || ''; }).catch(() => '').finally(() => { PERF.photoJobs.delete(path); }));
+        if (!PERF.photoJobs.has(path)) PERF.photoJobs.set(path, Promise.resolve(DB.photoLocal ? DB.photoLocal(path) : DB.photoUrl(path)).then(u => { if (u) PERF.photoUrls.set(path, u); return u || ''; }).catch(() => '').finally(() => { PERF.photoJobs.delete(path); }));
         PERF.photoJobs.get(path).then(u => { if (u && im.isConnected) { im.src = u; im.dataset.loaded = '1'; } });
       });
     }

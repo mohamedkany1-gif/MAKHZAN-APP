@@ -1,5 +1,5 @@
 // caches the app shell so it opens fast; data always comes live from the server
-const V='sigma-store-v159';
+const V='sigma-store-v162';
 const FILES=['index.html','app.css','config.js','logo.png','iso.png','icon-192.png','icon-512.png','icon-maskable-512.png','apple-touch-icon.png','manifest.json','logo.js','fittings.js','util.js','data.js','sheet.js','forms.js','app.js','vision.js','local.js','equip.js','extras.js','cairo.woff2','cat_meta.js','sig.png'];
 const IMGS=[0,1,2,3,4,5,6,7,8].map(n=>'cat_img_'+n+'.js');
 // heavy files (excel, scan, QR, cloud client, catalog data, pictures) are warmed in the background after the first paint so the first open stays light
@@ -9,7 +9,19 @@ function warm(){if(warmed)return;warmed=true;(async()=>{const c=await caches.ope
 self.addEventListener('install',e=>{e.waitUntil(caches.open(V).then(c=>c.addAll(FILES.map(f=>new Request(f,{cache:'reload'})))).then(()=>self.skipWaiting()))});
 self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x!==V&&x!=='sigma-models').map(x=>caches.delete(x)))));self.clients.claim()});
 // app files open from the local cache at once and refresh quietly in the background; a new release (new V) replaces everything, and server data never passes through here
-self.addEventListener('fetch',e=>{const u=new URL(e.request.url);if(u.origin!==location.origin||e.request.method!=='GET')return;e.respondWith(caches.open(V).then(c=>c.match(e.request).then(m=>{const net=fetch(e.request).then(r=>{if(r&&r.ok){const cp=r.clone();c.put(e.request,cp).catch(()=>{});}warm();return r}).catch(()=>null);return m||net.then(r=>r||new Response('offline',{status:504}));})))});
+// ملفات صور الكتالوج (cat_img_N.js / equip_thumb.js / equip_media.js) بتيجي من Supabase،
+// فبتتخزن في نفس الكاش أول ما تنزل، وبعد كده بتفتح من الكاش ولو مفيش نت
+const MEDIA_RE=/\/equip-img\/(cat_img_\d+|equip_thumb|equip_media)\.js$/;
+self.addEventListener('fetch',e=>{
+  const u=new URL(e.request.url);
+  if(e.request.method!=='GET')return;
+  const media=u.origin!==location.origin&&MEDIA_RE.test(u.pathname);
+  if(u.origin!==location.origin&&!media)return;
+  e.respondWith(caches.open(V).then(c=>c.match(e.request,{ignoreSearch:media}).then(m=>{
+    const net=fetch(e.request).then(r=>{if(r&&r.ok){const cp=r.clone();c.put(e.request,cp).catch(()=>{});}if(!media)warm();return r}).catch(()=>null);
+    return m||net.then(r=>r||new Response('offline',{status:504}));
+  })));
+});
 
 // model files (CLIP, ~150MB) and the library that runs them: cache-first so identification keeps working offline
 const MH=['cdn.jsdelivr.net','huggingface.co','cdn-lfs.huggingface.co','cas-bridge.xethub.hf.co'];

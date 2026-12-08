@@ -350,6 +350,7 @@
       if (!path || !cloud || !sb) return false;
       const name = String(path).replace(/^\/+/, '');
       const r = await sb.storage.from(bucket).remove([name]);
+      try { KV.put('pb:' + name, null); } catch (x) { }
       return !(r && r.error);
     } catch (x) { return false; }
   };
@@ -364,6 +365,19 @@
     if (r.error) return '';
     urlCache[path] = { url: r.data.signedUrl, exp: Date.now() + 3000 * 1000 };
     return r.data.signedUrl;
+  };
+
+  // الصورة اللي المستخدم رفعها بتتحفظ على الموبايل أول ما تفتح مرة، فبتشتغل أوفلاين زي صور الكتالوج
+  DB.photoLocal = async function (path) {
+    if (!path) return '';
+    try { const b = await KV.get('pb:' + path); if (b) return URL.createObjectURL(b); } catch (x) { }
+    try {
+      const u = await DB.photoUrl(path);
+      if (!u) return '';
+      const r = await fetch(u);
+      if (r && r.ok) { try { KV.put('pb:' + path, await r.blob()); } catch (x) { } }
+      return u;
+    } catch (x) { return ''; }
   };
 
   DB.resetDemo = function () { localStorage.removeItem(KEY); location.reload(); };
