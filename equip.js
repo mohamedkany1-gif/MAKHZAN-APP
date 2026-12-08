@@ -950,7 +950,7 @@
     page(
       r.name_ar,
       e(r.name_en || ''),
-      `<div class="card eqd"><div class=eqz onclick="A.eqZoom(this)">${img(big)}${(big.img_inline || r.image_path) ? '<span class=eqh>اضغط للتكبير</span>' : ''}</div>${g && g.length > 1 ? `<div class=eqt>${g.map((x, i) => `<span class="chip ${i === GI ? 'on' : ''}" onclick="A.eqG(${i})">${e(x.label)}</span>`).join('')}</div>` : ''}${c.credit ? `<div class=eqcr>صورة: ${e(c.credit)}${c.license ? ' · ' + e(c.license) : ''}${c.source_url ? ` · <a href="${e(c.source_url)}" target=_blank rel=noopener>المصدر</a>` : ''}</div>` : ''}<h3>${e(r.name_ar)}${r.name_en ? ` - <bdi dir=ltr style="color:#6b7790;display:inline-block;max-width:100%">${e(r.name_en)}</bdi>` : ''}</h3>${typeLn(r)}<label>الوظيفة</label><p>${e(r.function_text || '—')}</p><label>شرح مختصر</label><p>${e(r.explanation || '—')}</p>${parts.length ? `<label>الأجزاء</label><div>${parts.map(p => `<span class=chip>${e(p)}</span>`).join('')}</div>` : ''}</div>${stockBlock(r)}<label class="btn sec" style="display:block;text-align:center;margin:0">تعديل الصورة<input type=file accept="image/*" capture=environment hidden onchange="A.eqQuickPhoto(this,'${r.id}')"></label><button class=btn style="margin-top:8px" onclick="A.go('#/equip/${r.id}/edit')">تعديل</button><button class="btn sec" onclick="A.go('#/items')">رجوع للمخزن</button>`
+      `<div class="card eqd"><div class=eqz onclick="A.eqZoom(this)">${img(big)}${(big.img_inline || r.image_path) ? '<span class=eqh>اضغط للتكبير</span>' : ''}</div>${g && g.length > 1 ? `<div class=eqt>${g.map((x, i) => `<span class="chip ${i === GI ? 'on' : ''}" onclick="A.eqG(${i})">${e(x.label)}</span>`).join('')}</div>` : ''}${c.credit ? `<div class=eqcr>صورة: ${e(c.credit)}${c.license ? ' · ' + e(c.license) : ''}${c.source_url ? ` · <a href="${e(c.source_url)}" target=_blank rel=noopener>المصدر</a>` : ''}</div>` : ''}<h3>${e(r.name_ar)}${r.name_en ? ` - <bdi dir=ltr style="color:#6b7790;display:inline-block;max-width:100%">${e(r.name_en)}</bdi>` : ''}</h3>${typeLn(r)}<label>الوظيفة</label><p>${e(r.function_text || '—')}</p><label>شرح مختصر</label><p>${e(r.explanation || '—')}</p>${parts.length ? `<label>الأجزاء</label><div>${parts.map(p => `<span class=chip>${e(p)}</span>`).join('')}</div>` : ''}</div>${stockBlock(r)}<button class=btn onclick="A.go('#/equip/${r.id}/edit')">تعديل</button><button class="btn sec" onclick="A.go('#/items')">رجوع للمخزن</button>`
     );
   }
 
@@ -1030,7 +1030,7 @@
     page(
       r.isNew ? 'إضافة معدة' : 'تعديل معدة',
       'صورة المعدة لوحدها على خلفية بيضاء',
-      `<div class=card>${img(r)}<label>صورة المعدة</label><input type=file accept="image/*" onchange="A.eqPhoto(this)"><label>القسم</label><select onchange="EQF('category',this.value)">${SECS.map(x => `<option${Q.secOfEq(r) === x[0] ? ' selected' : ''}>${x[0]}</option>`).join('')}</select><label>الاسم بالعربي</label><input value="${e(r.name_ar)}" oninput="EQF('name_ar',this.value)"><label>الاسم بالإنجليزي</label><input dir=ltr value="${e(r.name_en)}" oninput="EQF('name_en',this.value)"><label>الوظيفة</label><textarea oninput="EQF('function_text',this.value)">${e(r.function_text)}</textarea><label>شرح مختصر</label><textarea oninput="EQF('explanation',this.value)">${e(r.explanation)}</textarea><label>الأجزاء (افصل بفاصلة)</label><input value="${e(r.parts)}" oninput="EQF('parts',this.value)"></div><button class=btn onclick="A.eqSave()">حفظ</button>${r.isNew ? '' : '<button class="btn red" onclick="A.eqDel()">حذف</button>'}<button class="btn sec" onclick="history.back()">إلغاء</button>`
+      `<div class=card>${img(r)}<label>صورة المعدة</label><input type=file accept="image/*" onchange="A.eqPhoto(this)">${(r.image_path || r.img_inline) ? `<button class="btn red" style="margin-top:8px" onclick="A.eqPhotoDel()">امسح الصورة</button>` : ''}<label>القسم</label><select onchange="EQF('category',this.value)">${SECS.map(x => `<option${Q.secOfEq(r) === x[0] ? ' selected' : ''}>${x[0]}</option>`).join('')}</select><label>الاسم بالعربي</label><input value="${e(r.name_ar)}" oninput="EQF('name_ar',this.value)"><label>الاسم بالإنجليزي</label><input dir=ltr value="${e(r.name_en)}" oninput="EQF('name_en',this.value)"><label>الوظيفة</label><textarea oninput="EQF('function_text',this.value)">${e(r.function_text)}</textarea><label>شرح مختصر</label><textarea oninput="EQF('explanation',this.value)">${e(r.explanation)}</textarea><label>الأجزاء (افصل بفاصلة)</label><input value="${e(r.parts)}" oninput="EQF('parts',this.value)"></div><button class=btn onclick="A.eqSave()">حفظ</button>${r.isNew ? '' : '<button class="btn red" onclick="A.eqDel()">حذف</button>'}<button class="btn sec" onclick="history.back()">إلغاء</button>`
     );
 
     try {
@@ -1044,26 +1044,31 @@
     EF[k] = v;
   };
 
+  const photoDel = async path => {
+    try {
+      const C = window.ERP_CONFIG || {}, K = C.SUPABASE_ANON_KEY, SB = C.SUPABASE_URL;
+      if (!K || !SB || !path) return;
+      await fetch(SB + '/storage/v1/object/photos/' + String(path).replace(/^\/+/, ''), { method: 'DELETE', headers: { apikey: K, Authorization: 'Bearer ' + K } });
+    } catch (x) { }
+  };
+
   A.eqPhoto = inp => H().guard(async () => {
     const f = inp.files[0];
     if (!f) return;
-
+    const prev = EF.image_path || EF._oldPhoto || null;
     EF.image_path = await DB.uploadPhoto(await U.resizeImage(f, 900));
+    if (prev && prev !== EF.image_path) EF._oldPhoto = prev;
     EF.img_inline = null;
     draw();
   });
 
-  A.eqQuickPhoto = (inp, id) => H().guard(async () => {
-    const f = inp.files[0];
-    if (!f) return;
-    const list = (S().equip || []);
-    const row = Object.assign({}, list.find(x => x.id === id) || { id });
-    row.image_path = await DB.uploadPhoto(await U.resizeImage(f, 900));
-    delete row.img_inline; delete row.img_thumb; delete row.gallery; delete row.pend;
-    await DB.save(TB, row);
-    Q.invalidate();
-    H().toast('الصورة اتغيرت ✓');
-    A.go('#/equip/' + id);
+  A.eqPhotoDel = () => H().guard(async () => {
+    if (!EF.image_path && !EF.img_inline) return H().toast('مفيش صورة');
+    if (!confirm('تشيل صورة المعدة؟')) return;
+    if (EF.image_path) EF._oldPhoto = EF.image_path;
+    EF.image_path = null;
+    EF.img_inline = null;
+    draw();
   });
 
   A.eqSave = () => H().guard(async () => {
@@ -1080,6 +1085,7 @@
     }
 
     delete row.isNew;
+    delete row._oldPhoto;
     delete row.pend;
     delete row.gallery;
     delete row.img_thumb;
@@ -1090,6 +1096,7 @@
     }
 
     await DB.save(TB, row);
+    if (EF._oldPhoto && EF._oldPhoto !== row.image_path) { photoDel(EF._oldPhoto); EF._oldPhoto = null; }
     Q.invalidate();
 
     if (Q.pendingPhoto && window.Local && Local.downloaded()) {
