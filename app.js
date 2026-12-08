@@ -1,5 +1,5 @@
 (function () {
-  window.APP_VER = 'v169';
+  window.APP_VER = 'v170';
   const e = U.e, app = document.getElementById('app');
   const S = { items: [], ids: [], docs: [], lines: [], settings: {}, F: null, filter: 'all', q: '', iq: '', itype: '', sq: '', tplOpen: false };
   const A = window.A = window.A || {};
@@ -185,6 +185,20 @@
       try { DB.photoUrl(p).then(u => { if (u) el.src = u; }).catch(() => { }); } catch (x) { }
     } catch (x) { }
   };
+  // تحديث ذاتي: لو نزلت نسخة جديدة في الخلفية، الصفحة تتحدث لوحدها مرة واحدة بدل ما تقفل وتفتح مرتين
+  try {
+    if ('serviceWorker' in navigator) {
+      const flag = 'sg_reloaded';
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        try {
+          if (sessionStorage.getItem(flag)) return;
+          sessionStorage.setItem(flag, '1');
+          location.reload();
+        } catch (x) { }
+      });
+      navigator.serviceWorker.getRegistration().then(r => { if (r) { try { r.update(); } catch (x) { } } }).catch(() => { });
+    }
+  } catch (x) { }
   // الضغط على حرف الـ ك في الرئيسية: يقلب بين أونلاين وأوفلاين
   let OFF_T = 0;
   A.netTgl = () => guard(async () => {
