@@ -139,7 +139,9 @@
     : r.pend ? '<div class="eqi eqn">بتتحمّل</div>'
     : r.image_path
       ? `<img class="eqi ph" data-p="${e(r.image_path)}">`
-      : '<div class="eqi eqn">لا توجد صورة</div>';
+      : !IMGS_ON()
+        ? '<div class="eqi eqn"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" style="opacity:.45"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="8.5" cy="9.5" r="1.6"/><path d="M4 17l4.5-4.5 3.5 3.5 3-3L20 17"/></svg></div>'
+        : '<div class="eqi eqn">لا توجد صورة</div>';
 
   const seedRow = (s, i) => ({
     seed_key: s.key,
@@ -304,12 +306,19 @@
 
   const IMG_P = {};
 
+  // الصور مش جوّه التطبيق: مفيش صورة بتتحمّل غير لما المستخدم يدوس زرار التحميل
+  // صور المخزن بتتقرا من الباسكت بتاع سوبابيز (مش من جوه التطبيق)
+  const IMG_BASE = 'https://zgxidkqkaaevuawchooc.supabase.co/storage/v1/object/public/equip-img/';
+  const IMGS_ON = () => { try { return localStorage.getItem('eq_imgs') === '1'; } catch (x) { return false; } };
+  const IMGS_SET = v => { try { v ? localStorage.setItem('eq_imgs', '1') : localStorage.removeItem('eq_imgs'); } catch (x) { } };
+
+
   // ---- download pill: a ring that fills as the catalog photos come down ----
   const DL = (function () {
     let el = null, box = null, tx = null, t0 = 0, timer = 0, hideT = 0, got = 0, tot = 0;
-    const ring = pct => {
+    const ring = (pct, col) => {
       const r = 12, c = 2 * Math.PI * r, off = c * (1 - Math.max(0, Math.min(1, pct / 100)));
-      return '<svg viewBox="0 0 30 30" style="position:absolute;inset:0;width:100%;height:100%;transform:rotate(-90deg)"><circle cx="15" cy="15" r="12" fill="none" stroke="rgba(255,255,255,.22)" stroke-width="3"/><circle cx="15" cy="15" r="12" fill="none" stroke="#F5B942" stroke-width="3" stroke-linecap="round" stroke-dasharray="' + c.toFixed(1) + '" stroke-dashoffset="' + off.toFixed(1) + '" style="transition:stroke-dashoffset .18s linear"/></svg>';
+      return '<svg viewBox="0 0 30 30" style="position:absolute;inset:0;width:100%;height:100%;transform:rotate(-90deg)"><circle cx="15" cy="15" r="12" fill="none" stroke="rgba(255,255,255,.22)" stroke-width="3"/><circle cx="15" cy="15" r="12" fill="none" stroke="' + (col || '#F5B942') + '" stroke-width="3" stroke-linecap="round" stroke-dasharray="' + c.toFixed(1) + '" stroke-dashoffset="' + off.toFixed(1) + '" style="transition:stroke-dashoffset .18s linear"/></svg>';
     };
     const mk = () => {
       if (el) return el;
@@ -330,21 +339,22 @@
       tx.lastChild.textContent = tot ? mb + '/' + mt : mb;
     };
     return {
-      start() { got = 0; tot = 0; clearTimeout(hideT); if (!t0) t0 = Date.now(); clearTimeout(timer); timer = setTimeout(() => { const e = mk(); e.style.display = 'block'; paint(); requestAnimationFrame(() => { e.style.transform = 'scale(1)'; e.style.opacity = '1'; }); }, 350); },
-      add(g, t) { got += (g || 0); if (t) tot += t; if (el && el.style.display === 'flex') paint(); },
-      done() { clearTimeout(timer); if (t0 && Date.now() - t0 > 350) { if (el) { box.innerHTML = ring(100); tx.firstChild.textContent = '✓'; tx.lastChild.textContent = ''; hideT = setTimeout(() => { if (el) { el.style.opacity = '0'; el.style.transform = 'scale(.82)'; setTimeout(() => { if (el) el.style.display = 'none'; }, 240); } t0 = 0; }, 1200); } } else { if (el) el.style.display = 'none'; t0 = 0; } },
+      start() { got = 0; tot = 0; clearTimeout(hideT); if (el) { el.style.background = '#0F1B2D'; tx.firstChild.style.color = '#fff'; tx.firstChild.style.fontSize = '13px'; } if (!t0) t0 = Date.now(); clearTimeout(timer); timer = setTimeout(() => { const e = mk(); e.style.display = 'block'; paint(); requestAnimationFrame(() => { e.style.transform = 'scale(1)'; e.style.opacity = '1'; }); }, 350); },
+      add(g, t) { got += (g || 0); if (t) tot += t; if (el && el.style.display === 'block') paint(); },
+      done() { clearTimeout(timer); if (t0 && Date.now() - t0 > 350) { if (el) { el.style.background = '#0E7A44'; box.innerHTML = ring(100, '#22C55E'); tx.firstChild.textContent = '✓'; tx.firstChild.style.color = '#B8F5CF'; tx.firstChild.style.fontSize = '17px'; tx.lastChild.textContent = ''; hideT = setTimeout(() => { if (el) { el.style.opacity = '0'; el.style.transform = 'scale(.82)'; setTimeout(() => { if (el) { el.style.display = 'none'; el.style.background = '#0F1B2D'; tx.firstChild.style.color = '#fff'; tx.firstChild.style.fontSize = '13px'; } }, 240); } t0 = 0; }, 1400); } } else { if (el) el.style.display = 'none'; t0 = 0; } },
+      reset(total) { got = 0; tot = total || 0; if (el) { el.style.background = '#0F1B2D'; tx.firstChild.style.color = '#fff'; tx.firstChild.style.fontSize = '13px'; } paint(); },
       demo(p, mb, mt) { const e = mk(); e.style.display = 'block'; got = mb * 1048576; tot = mt * 1048576; paint(); requestAnimationFrame(() => { e.style.transform = 'scale(1)'; e.style.opacity = '1'; }); }
     };
   })();
   Q.dlDemo = (p, mb, mt) => DL.demo(p, mb, mt);
 
-  Q.loadImg = n => {
+  Q.loadImg = (n, quiet) => {
     if (IMG_P[n]) return IMG_P[n];
-    const url = 'cat_img_' + n + '.js';
+    const url = IMG_BASE + 'cat_img_' + n + '.js';
     IMG_P[n] = (async () => {
       let ok = false;
       try {
-        DL.start();
+        if (!quiet) DL.start();
         const r = await fetch(url, { cache: 'force-cache' });
         if (!r.ok) throw new Error('http ' + r.status);
         const total = +(r.headers.get('content-length') || 0);
@@ -364,7 +374,7 @@
         ok = await new Promise(res => { const sc = document.createElement('script'); sc.src = url; sc.onload = () => { try { Q.patchImgs(); } catch (x) { } res(true); }; sc.onerror = () => res(false); document.head.appendChild(sc); });
         if (!ok) delete IMG_P[n];
       }
-      DL.done();
+      if (!quiet) DL.done();
       return ok;
     })();
     return IMG_P[n];
@@ -402,8 +412,37 @@
 
   Q.loadAllImgs = async () => {
     if (!window.EQUIP_SEED2) return;
-    for (let n = 0; n < IMG_SECS.length; n++) await Q.loadImg(n);
+    const N = IMG_SECS.length;
+    let tot = 0;
+    for (let k = 0; k < N; k++) { try { const r = await fetch(IMG_BASE + 'cat_img_' + k + '.js', { method: 'HEAD', cache: 'force-cache' }); tot += +(r.headers.get('content-length') || 0); } catch (e) { } }
+    DL.start(); DL.reset(tot);
+    for (let k = 0; k < N; k++) await Q.loadImg(k, true);
+    DL.done();
   };
+  // تحميل ملف سكربت عادي (المصغّرات والصور الكاملة)
+  const loadScript = (url) => new Promise(res => {
+    const sc = document.createElement('script');
+    sc.src = url; sc.onload = () => res(true); sc.onerror = () => res(false);
+    document.head.appendChild(sc);
+  });
+
+  let DLALL = false;
+  A.eqDlAll = () => H().guard(async () => {
+    if (DLALL) return;
+    DLALL = true;
+    try {
+      H().toast('بننزّل صور المخزن…', 2500);
+      Q._force = true;
+      try { await media0(); } catch (e) { }              // المصغّرات + الرسم
+      try { await loadScript(IMG_BASE + 'equip_media.js'); } catch (e) { }
+      try { applyMedia(window.EQUIP_MEDIA, true); } catch (e) { }
+      try { await Q.loadAllImgs(); } catch (e) { }        // صور الأصناف (بالنسبة المئوية)
+      try { Q.patchImgs(); } catch (e) { }
+      try { if (/^#\/equip\/[^/]+$/.test(location.hash)) view(location.hash.split('/')[2]); } catch (e) { }
+      IMGS_SET(1);
+      H().toast('الصور نزلت وظهرت ✓', 4000);
+    } finally { DLALL = false; Q._force = false; }
+  });
 
   // photos (3MB) are a separate file: loaded in the background, then patched into the rows and the drawn cards in place
   const TH = () => window.EQUIP_THUMB || {};
@@ -435,7 +474,7 @@
     });
   };
 
-  Q.media = () => Q._mp || (Q._mp = (async () => {
+  const media0 = () => Q._mp || (Q._mp = (async () => {
     if (!(window.EQUIP_SEED || []).some(s => s.photo === 1 || s.photo === '1' || s.photo === true)) return;
     // المصغّرات (390 كيلو) بتوصل الأول وبتظهر على طول، والصورة الكاملة (3 ميجا) بتيجي بعدها في الخلفية
     const th = await new Promise(res => {
@@ -443,7 +482,7 @@
       if (window._THP) return window._THP.then(res);
       window._THP = new Promise(r => {
         const sc = document.createElement('script');
-        sc.src = 'equip_thumb.js';
+        sc.src = IMG_BASE + 'equip_thumb.js';
         sc.onload = () => r(true);
         sc.onerror = () => { window._THP = null; r(false); };
         document.head.appendChild(sc);
@@ -459,10 +498,13 @@
     if (/^#\/equip\/[^/]+$/.test(location.hash)) { try { view(location.hash.split('/')[2]); } catch (x) { } }
     else if (location.hash !== '#/items' && !Q._cur) { try { Q._dry = true; await Q._main(); } catch (x) { } finally { Q._dry = false; } }
   })());
+  // الصور بتتحمّل بس لو نزّلها قبل كده، أو لما يدوس الزرار
+  Q.media = () => (IMGS_ON() || Q._force) ? media0() : Promise.resolve(false);
 
   let BG = false;
 
   const bgImgs = async () => {
+    if (!IMGS_ON() && !Q._force) return;
     if (BG) return;
     BG = true;
     try { await Q.media(); } catch (x) { }
@@ -517,7 +559,7 @@
   };
 
   Q._main = async function () {
-    if (window.EQUIP_SEED2 && SEC) { Q.loadImg(IMG_SECS.indexOf(SEC)); }
+    if (window.EQUIP_SEED2 && SEC && (IMGS_ON() || Q._force)) { Q.loadImg(IMG_SECS.indexOf(SEC)); }
 
     if (!Q._dry) setTimeout(bgImgs, 300);
 
@@ -567,7 +609,7 @@
     page(
       'المخزن',
       `${eq.length + its.length} معدة في المخزن`,
-      `<div style="padding:10px 14px 0"><div class=sm style="line-height:1.7;margin-bottom:8px">كل اللي في المخزن في مكان واحد، مقسوم أقسام: الصورة والشرح، والرصيد والـ SN/PN والرف. أي معدة هنا بتتعامل كأنها في المخزن، وبتقارن بيها الصورة لما تصوّر.</div>${Extras.qrBtn()}<input placeholder="ابحث: اسم، SN، PN، مقاس..." value="${e(MQ)}" oninput="A.eqM(this.value)">${chips}</div><div class=eqg id=eql style="margin-top:8px">${body}</div>${Q._more ? '<div id=eqsent style="height:1px"></div>' : ''}<button class=btn onclick="A.eqNew()">+ إضافة معدة${secName ? ' (' + e(SEC) + ')' : ''}</button><button class="btn sec" onclick="A.itNew()">+ صنف مخزون (بـ SN/PN)</button>`
+      `<div style="padding:10px 14px 0"><div class=sm style="line-height:1.7;margin-bottom:8px">كل اللي في المخزن في مكان واحد، مقسوم أقسام: الصورة والشرح، والرصيد والـ SN/PN والرف. أي معدة هنا بتتعامل كأنها في المخزن، وبتقارن بيها الصورة لما تصوّر.</div>${Extras.qrBtn()}<div id=dlbtn onclick="A.eqDlAll()" title="نزّل كل الصور" style="position:fixed;left:24px;top:calc(16px + var(--sbh,0px));z-index:9998;width:52px;height:52px;border-radius:50%;background:#0F1B2D;color:#fff;display:flex;align-items:center;justify-content:center;box-shadow:0 10px 24px rgba(15,27,45,.34);cursor:pointer;-webkit-tap-highlight-color:transparent"><svg width=22 height=22 viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11"/><path d="M7 11l5 5 5-5"/><path d="M5 20h14"/></svg></div><input placeholder="ابحث: اسم، SN، PN، مقاس..." value="${e(MQ)}" oninput="A.eqM(this.value)">${chips}</div><div class=eqg id=eql style="margin-top:8px">${body}</div>${Q._more ? '<div id=eqsent style="height:1px"></div>' : ''}<button class=btn onclick="A.eqNew()">+ إضافة معدة${secName ? ' (' + e(SEC) + ')' : ''}</button><button class="btn sec" onclick="A.itNew()">+ صنف مخزون (بـ SN/PN)</button>`
     );
     Q.progressive();
   };

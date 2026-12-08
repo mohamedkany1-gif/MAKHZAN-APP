@@ -1,9 +1,9 @@
 // caches the app shell so it opens fast; data always comes live from the server
-const V='sigma-store-v131';
-const FILES=['index.html','app.css','config.js','logo.png','iso.png','icon-192.png','icon-512.png','icon-maskable-512.png','apple-touch-icon.png','manifest.json','logo.js','fittings.js','util.js','data.js','sheet.js','forms.js','app.js','vision.js','local.js','equip.js','extras.js','cairo.woff2','cat_meta.js','equip_thumb.js','sig.png'];
+const V='sigma-store-v135';
+const FILES=['index.html','app.css','config.js','logo.png','iso.png','icon-192.png','icon-512.png','icon-maskable-512.png','apple-touch-icon.png','manifest.json','logo.js','fittings.js','util.js','data.js','sheet.js','forms.js','app.js','vision.js','local.js','equip.js','extras.js','cairo.woff2','cat_meta.js','sig.png'];
 const IMGS=[0,1,2,3,4,5,6,7,8].map(n=>'cat_img_'+n+'.js');
 // heavy files (excel, scan, QR, cloud client, catalog data, pictures) are warmed in the background after the first paint so the first open stays light
-const HEAVY=['supabase.js','exceljs.js','jszip.js','qrcode.js','jsqr.js','html2canvas.js','equip_data.js','equip_media.js'].concat(IMGS);
+const HEAVY=['supabase.js','exceljs.js','jszip.js','qrcode.js','jsqr.js','html2canvas.js','equip_data.js'];
 let warmed=false;
 function warm(){if(warmed)return;warmed=true;(async()=>{const c=await caches.open(V);for(const f of HEAVY){try{if(!await c.match(f))await c.add(f);}catch(x){}}})()}
 self.addEventListener('install',e=>{e.waitUntil(caches.open(V).then(c=>c.addAll(FILES.map(f=>new Request(f,{cache:'reload'})))).then(()=>self.skipWaiting()))});
