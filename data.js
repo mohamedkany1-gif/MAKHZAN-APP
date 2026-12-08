@@ -343,6 +343,7 @@
     const r = await sb.storage.from('photos').upload(name, blob, { contentType: 'image/jpeg' });
     if (r.error) throw new Error(r.error.message);
     try { KV.put('pb2:' + name, blob); } catch (x) { }
+    try { if (blob && blob.size < 900000) DB.phSave(name, await toData(blob)); } catch (x) { }
     return name;
   };
   // Delete a stored photo/file with the signed-in session (not the public key).
@@ -410,7 +411,13 @@
       const u = await DB.photoUrl(path);
       if (!u) return '';
       const r = await fetch(u);
-      if (r && r.ok) { try { KV.put('pb2:' + path, await r.blob()); } catch (x) { } }
+      if (r && r.ok) {
+        try {
+          const bl = await r.blob();
+          try { KV.put('pb2:' + path, bl); } catch (x) { }
+          if (bl && bl.size < 900000 && !DB.phGet(path)) { try { DB.phSave(path, await toData(bl)); } catch (x) { } }
+        } catch (x) { }
+      }
       return u;
     } catch (x) { return ''; }
   };
@@ -418,11 +425,26 @@
   // حفظ نسخة محلية من أي صورة اترفعت، عشان تفتح من غير نت من أول لحظة
   DB.pbSave = function (key, blob) { try { return KV.put('pb2:' + key, blob); } catch (x) { } };
   DB.pbDel = function (key) { try { return KV.put('pb2:' + key, null); } catch (x) { } };
+  // نسخة من الصورة تتكتب جوه الصفحة نفسها، فتظهر من غير أي طلب للسيرفر
+  DB.phGet = function (path) { try { return localStorage.getItem('ph:' + path) || ''; } catch (x) { return ''; } };
+  DB.phTrim = function () {
+    try {
+      const ks = [];
+      for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.indexOf('ph:') === 0) ks.push(k); }
+      ks.slice(0, Math.max(1, Math.floor(ks.length / 2))).forEach(k => { try { localStorage.removeItem(k); } catch (e) { } });
+    } catch (x) { }
+  };
+  DB.phSave = function (path, dataUrl) {
+    if (!path || !dataUrl || String(dataUrl).length < 40) return;
+    try { localStorage.setItem('ph:' + path, dataUrl); }
+    catch (x) { try { DB.phTrim(); localStorage.setItem('ph:' + path, dataUrl); } catch (e) { } }
+  };
+  const toData = blob => new Promise(res => { try { const f = new FileReader(); f.onload = () => res(f.result); f.onerror = () => res(''); f.readAsDataURL(blob); } catch (x) { res(''); } });
   DB.resetDemo = function () { localStorage.removeItem(KEY); location.reload(); };
   DB._demoData = () => D;
   // fast boot: the app opens from the saved copy while sign-in and sync run in the background; any data call waits for that (DB._gate)
   DB.raw = { list: DB.list, getSettings: DB.getSettings };
-  const NOGATE = new Set(['init', 'login', 'logout', 'nameToEmail', 'kvPut', 'kvGet', 'step', 'raw', 'resetDemo', 'uid', 'now', 'pbSave']);
+  const NOGATE = new Set(['init', 'login', 'logout', 'nameToEmail', 'kvPut', 'kvGet', 'step', 'raw', 'resetDemo', 'uid', 'now', 'pbSave', 'pbDel', 'phGet', 'phSave', 'phTrim']);
   Object.keys(DB).forEach(k => {
     const f = DB[k]; if (typeof f !== 'function' || NOGATE.has(k)) return;
     DB[k] = function () { const a = arguments, g = DB._gate; return g ? g.then(() => f.apply(DB, a), () => f.apply(DB, a)) : f.apply(DB, a); };
