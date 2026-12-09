@@ -706,22 +706,43 @@ ${jardPaper(false)}
     X.exMvKind = '';
     const first = !EXC.hydrated; EXC.hydrated = true;
     const L = window.Local; if (L) L.ns('ext');
-      const c = L ? L.count() : { items: 0, ready: 0, field: 0 }, ok = L && L.downloaded();
-      const mv = exMoves(), its = exItems(), td = U.today();
-      const nOut = mv.filter(m => m.type === 'delivery' && m.moved_on === td).length;
-      const nIn = mv.filter(m => m.type === 'entry' && m.moved_on === td).length;
-      page('المخازن الخارجية', 'مستقل تمامًا: مش بيتخلط مع المخزن الرئيسي', `${'<div id=exdlbtn onclick="A.exPhotos()" title="زامن صور الخارجي" style="position:fixed;left:18px;top:calc(32px + var(--sbh,0px));z-index:9998;width:44px;height:44px;border-radius:50%;background:#0F1B2D;color:#fff;display:flex;align-items:center;justify-content:center;box-shadow:0 10px 24px rgba(15,27,45,.34);cursor:pointer;-webkit-tap-highlight-color:transparent"><svg width=18 height=18 viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11"/><path d="M7 11l5 5 5-5"/><path d="M5 20h14"/></svg></div>'}<div class=card style="display:flex;gap:10px;padding:14px">
-      <div id=exstat_out onclick="A.go('#/ext/moves/out')" style="position:relative;flex:1;background:#FFF1E0;border-radius:14px;padding:12px;text-align:center;cursor:pointer;-webkit-tap-highlight-color:transparent"><span style="position:absolute;left:9px;top:50%;transform:translateY(-50%);font-size:15px;line-height:1;color:#B08A3E">‹</span><b style="font-size:20px;color:#8A5A00">${nOut}</b><div class=sm style="font-size:11px">صرف النهاردة</div></div>
-      <div id=exstat_in onclick="A.go('#/ext/moves/in')" style="position:relative;flex:1;background:#EAF9F0;border-radius:14px;padding:12px;text-align:center;cursor:pointer;-webkit-tap-highlight-color:transparent"><span style="position:absolute;left:9px;top:50%;transform:translateY(-50%);font-size:15px;line-height:1;color:#4E9A72">‹</span><b style="font-size:20px;color:#1B7A45">${nIn}</b><div class=sm style="font-size:11px">استلام النهاردة</div></div>
-      <div id=exstat_all onclick="A.go('#/ext/moves/all')" style="position:relative;flex:1;background:#EEF2F8;border-radius:14px;padding:12px;text-align:center;cursor:pointer;-webkit-tap-highlight-color:transparent"><span style="position:absolute;left:9px;top:50%;transform:translateY(-50%);font-size:15px;line-height:1;color:#8296B0">‹</span><b style="font-size:20px">${mv.length}</b><div class=sm style="font-size:11px">إجمالي الحركات</div></div>
+    const c = L ? L.count() : { items: 0, ready: 0, field: 0 }, ok = L && L.downloaded();
+    const mv = exMoves(), its = exItems(), td = U.today();
+    const nOut = mv.filter(m => m.type === 'delivery' && m.moved_on === td).length;
+    const nIn = mv.filter(m => m.type === 'entry' && m.moved_on === td).length;
+    const dl = exDir() === 'delivery';
+    const nd = exDocs().length;
+    const CAM = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.4"/></svg>';
+    const PLUS = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>';
+    const st = (n, t, go, bg, col) => `<div onclick="A.go('${go}')" style="flex:1;text-align:center;padding:11px 4px;border-radius:15px;background:${bg};cursor:pointer;-webkit-tap-highlight-color:transparent"><b style="display:block;font-size:20px;line-height:1.05;color:${col}">${n}</b><span style="font-size:10.5px;font-weight:700;color:${col};opacity:.8">${t}</span></div>`;
+    const tile = (icn, ttl, sub, act, dark) => `<div onclick="${act}" style="flex:1;border-radius:18px;padding:15px 10px;text-align:center;cursor:pointer;-webkit-tap-highlight-color:transparent;background:${dark ? '#0F1B2D' : '#fff'};color:${dark ? '#fff' : '#0F1B2D'};border:${dark ? '0' : '1px solid var(--line)'};box-shadow:${dark ? '0 10px 22px rgba(15,27,45,.2)' : '0 2px 10px rgba(15,27,45,.05)'}"><div style="width:40px;height:40px;margin:0 auto 7px;border-radius:13px;display:flex;align-items:center;justify-content:center;background:${dark ? 'rgba(255,255,255,.14)' : '#F1F4F9'}">${icn}</div><b style="font-size:14.5px;display:block">${ttl}</b><span style="font-size:11px;display:block;margin-top:2px;opacity:.68">${sub}</span></div>`;
+    const seg = (on, t, lbl, ic) => `<div onclick="A.exDir('${t}')" style="flex:1;text-align:center;padding:11px 6px;border-radius:12px;cursor:pointer;-webkit-tap-highlight-color:transparent;font-size:13.5px;font-weight:800;background:${on ? (t === 'delivery' ? '#FFF1E0' : '#EAF9F0') : 'transparent'};color:${on ? (t === 'delivery' ? '#8A5A00' : '#1B7A45') : '#93A0B0'}">${ic} ${lbl}</div>`;
+    const CARD = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><rect x="2.5" y="5" width="19" height="14" rx="2.5"/><path d="M2.5 10h19"/></svg>';
+    const IN = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M12 4v10"/><path d="M8 10l4 4 4-4"/><path d="M5 19h14"/></svg>';
+    const OUT = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M12 15V5"/><path d="M8 9l4-4 4 4"/><path d="M5 19h14"/></svg>';
+    page('المخزن الخارجي', 'صرف واستلام قطع برّه المخزن', `
+    <div style="display:flex;gap:7px;padding:0 14px 10px">${st(its.length, 'صنف', '#/ext/list', '#EEF2F8', '#0F1B2D')}${st(nIn, 'استلام النهاردة', '#/ext/moves/in', '#EAF9F0', '#1B7A45')}${st(nOut, 'صرف النهاردة', '#/ext/moves/out', '#FFF1E0', '#8A5A00')}</div>
+    <div style="display:flex;gap:10px;padding:0 14px">${tile(CAM, 'صوّر القطعة', 'كاميرا · يعرفها', "document.getElementById('excam').click()", 1)}${tile(PLUS, 'صنف جديد', 'بالصورة والاسم', "A.go('#/ext/new')", 0)}</div>
+    <input type=file id=excam accept="image/*" capture=environment hidden onchange="A.exShoot(this)">
+    <div style="display:flex;gap:7px;padding:9px 14px 0">
+      <label style="flex:1;margin:0;text-align:center;padding:9px 4px;border-radius:12px;background:#fff;border:1px solid var(--line);font-size:12.5px;font-weight:800;cursor:pointer">من المعرض<input type=file accept="image/*" hidden onchange="A.exShoot(this)"></label>
+      <div onclick="A.exPhotos()" style="flex:1;text-align:center;padding:9px 4px;border-radius:12px;background:#fff;border:1px solid var(--line);font-size:12.5px;font-weight:800;cursor:pointer">زامن الصور</div>
     </div>
-    <div class=card><div class=hd><b>أصناف المخزن الخارجي</b><span class=sm>${its.length} صنف</span></div><div class=sm>${its.length ? 'دول أصنافك في الخارجي بس. مفيش حاجة منهم في المخزن الأساسي.' : 'لسه مفيش أصناف. ضيف أول صنف بالصورة والاسم.'}</div><div class=row style="margin-top:10px"><button class=btn onclick="A.go('#/ext/new')">ضيف</button><button class="btn sec" onclick="A.go('#/ext/list')">اعرض</button></div></div>
-    <div class=card><div class=hd><b>${ok ? 'جاهز على الموبايل' : 'تشغيل مرة واحدة'}</b><span class=sm>${ok ? 'بيشتغل بدون نت' : 'محتاج نت أول مرة'}</span></div><div class=sm>${ok ? `متجهز ${c.ready} صنف من ${c.items}، وفيه ${c.field} صورة سجلتها انت.` : 'هننزّل موديل صغير مرة واحدة، وبعد كده كل حاجة على الموبايل بدون نت.'}</div><div class=row style="margin-top:10px">${ok ? `<button class="btn sec" onclick="A.exSync()">جهّز الأصناف</button>` : `<button class=btn id=exldbtn onclick="A.exLoad()">نزّل الموديل</button>`}</div><div class=sm id=idmsg style="margin-top:8px"></div></div>
-    <div class=card><div class=hd style="cursor:pointer" onclick="A.exPerm()"><b>عمل إذن</b><span class=sm>${exDir() === 'delivery' ? 'إذن خروج' : 'إذن دخول'} ${X.exPermOpen ? '▲' : '‹'}</span></div><div class=sm style="margin-top:2px">اختار نوع الإذن الأول، وبعدها صوّر البنود.</div>${X.exPermOpen ? `<div class=row style="margin-top:10px"><button class="btn ${exDir() === 'entry' ? '' : 'sec'}" onclick="A.exDir('entry')">إذن دخول</button><button class="btn ${exDir() === 'delivery' ? '' : 'sec'}" onclick="A.exDir('delivery')">إذن خروج</button></div>` : ''}</div>
-    <div class=card><b style="font-size:14px">صوّر القطعة</b><div class=sm style="margin:2px 0 8px">صوّرها، يعرفها من أصناف الخارجي بس، وتضيفها على الإذن اللي اخترته.</div><div class=sm style="margin-bottom:8px">البنود اللي هتأكدها هتتنزل على <b>${exDir() === 'entry' ? 'إذن دخول' : 'إذن خروج'}</b>.</div><div class=row style="margin-top:10px"><label class=btn style="display:block;text-align:center;margin:0">صوّر<input type=file accept="image/*" capture=environment hidden onchange="A.exShoot(this)"></label><label class="btn sec" style="display:block;text-align:center;margin:0">من المعرض<input type=file accept="image/*" hidden onchange="A.exShoot(this)"></label></div></div>
+    <div style="padding:12px 14px 0"><div style="display:flex;gap:6px;background:#fff;border:1px solid var(--line);border-radius:14px;padding:5px">${seg(!dl, 'entry', 'إذن دخول', IN)}${seg(dl, 'delivery', 'إذن خروج', OUT)}</div></div>
+    <div style="padding:10px 14px 0"><div onclick="A.go('#/ext/docs')" style="display:flex;align-items:center;gap:8px;background:#fff;border:1px solid var(--line);border-radius:14px;padding:13px 14px;cursor:pointer;-webkit-tap-highlight-color:transparent"><span style="flex:1;font-size:13.5px;font-weight:800">أذون المخزن الخارجي</span><b style="font-size:13px;color:#0F1B2D">${nd} ‹</b></div></div>
     <div id=idr>${idResHTML()}</div>
-    ${exCartCard()}
-    <div class=card><div class=hd><b>سجل حركات المخزن الخارجي</b><span class=sm>${mv.length} حركة</span></div>${exRows()}</div>`, 'ext');
+    ${exCart().length ? exCartCard() : ''}
+    <div class=card>
+      <div class=hd><b>الأصناف</b><span class=sm onclick="A.go('#/ext/list')" style="cursor:pointer">${its.length} · الكل ‹</span></div>
+      <div class=eqg style="padding:0">${its.length ? its.slice(0, 6).map(exCard).join('') : '<div class=sm style="padding:18px 2px;text-align:center;grid-column:1/-1">مفيش أصناف لسه. اضغط «صنف جديد».</div>'}</div>
+    </div>
+    ${mv.length ? `<div class=card>
+      <div class=hd><b>آخر الحركات</b><span class=sm onclick="A.go('#/ext/moves/all')" style="cursor:pointer">${mv.length} · الكل ‹</span></div>
+      ${mv.slice(0, 4).map(exMvRow).join('')}
+    </div>` : ''}
+    ${ok ? `<div class=card style="display:flex;align-items:center;gap:8px"><span class=sm style="flex:1;margin:0">جاهز على الموبايل · ${c.ready} من ${c.items} صنف</span><span class=chip style="margin:0" onclick="A.exSync()">تجهيز</span></div>`
+      : `<div class=card style="text-align:center"><b style="font-size:13.5px">شغّل الكاميرا مرة واحدة</b><div class=sm style="margin:4px 0 10px">تنزيل صغير، وبعد كده الشغل كله بدون نت.</div><button class=btn id=exldbtn onclick="A.exLoad()">نزّل الموديل</button><div class=sm id=idmsg style="margin-top:8px"></div></div>`}
+    `, 'ext');
     if (first && CLOUD()) Promise.all([exLoadItems(), exLoadMoves()]).then(() => { if ((location.hash || '').indexOf('#/ext') === 0) extPage(); });
   }
   function exPhotoBox() {
@@ -771,6 +792,16 @@ ${jardPaper(false)}
       <div class=qbal><div class=qtop><span class=sm2>الرصيد في الخارجي</span><b class="${net < 0 ? 'neg' : ''}">${net}</b></div><div class=acts2 style="margin:0"><button class="btn sm" style="margin:0" onclick="A.exMoveId('${it.id}','entry')">استلام كمية</button><button class="btn sm sec" style="margin:0" onclick="A.exMoveId('${it.id}','delivery')">صرف كمية</button></div></div></div>
       ${dscLine}<div class=card><div class=hd><b>حركات الصنف</b><span class=sm>${mv.length}</span></div>${rows}</div>
       <div class=card><button class="btn red" style="margin:0;width:100%" onclick="A.exItemDel('${it.id}',1)">حذف الصنف</button></div>`, 'ext');
+  }
+  const exDocs = () => (S().docs || []).filter(d => String(d.warehouse_name || '').indexOf('خارجي') >= 0);
+  function exDocsPage() {
+    const ds = exDocs().slice().sort((a, b) => String(b.doc_date || '').localeCompare(String(a.doc_date || '')) || (parseInt(b.doc_no) || 0) - (parseInt(a.doc_no) || 0));
+    const row = d => {
+      const t = (U.DOC_TYPES[d.doc_type] || {}).ar || 'إذن';
+      const out = d.doc_type === 'delivery';
+      return `<div class=ln onclick="A.go('#/doc/${d.id}')" style="display:flex;align-items:center;gap:10px;padding:11px 0;border-bottom:1px solid var(--line);cursor:pointer"><div style="flex:1;min-width:0"><b style="font-size:14px">${e(t)} ${e(d.doc_no || '')}</b><div class=sm style="font-size:11px">${e(U.fmtDate(d.doc_date))}${d.receiver ? ' · ' + e(d.receiver) : ''}</div></div><span style="font-size:11px;font-weight:800;line-height:1;padding:6px 10px;border-radius:9px;background:${out ? '#FFF1E0' : '#EAF9F0'};color:${out ? '#8A5A00' : '#1B7A45'}">${out ? 'خروج' : 'دخول'}</span><span style="font-size:16px;color:#9AA6B2;line-height:1">‹</span></div>`;
+    };
+    page('أذون المخزن الخارجي', ds.length ? ds.length + ' إذن' : 'مفيش أذون لسه', `<div style="padding:2px 16px 6px"><span class=chip onclick="A.go('#/ext')">‹ رجوع</span></div><div class=card>${ds.length ? ds.slice(0, 200).map(row).join('') : '<div class=sm style="padding:10px 0">لسه مفيش أذون اتعملت من المخزن الخارجي.</div>'}</div><div style="height:110px"></div>`, 'ext');
   }
   function exListPage() {
     const first = !EXC.hydrated; EXC.hydrated = true;
@@ -917,5 +948,5 @@ ${jardPaper(false)}
   X.ext = extPage;
 
   X.has = k => ['overdue', 'report', 'label', 'qr', 'pscan', 'jard', 'shapes', 'shelves', 'shelf', 'ident', 'ext'].includes(k);
-  X.go = h => { stopCam(); if (h[0] === 'overdue') return overdue(); if (h[0] === 'report') return report(); if (h[0] === 'label') return label(h[1]); if (h[0] === 'qr') return qr(); if (h[0] === 'pscan') return pscan(); if (h[0] === 'jard') return jard(); if (h[0] === 'shapes') return shapes(); if (h[0] === 'ident') return ident(); if (h[0] === 'ext') { if (h[1] === 'new') return exNewPage(); if (h[1] === 'list') return exListPage(); if (h[1] === 'item') return exItemPage(decodeURIComponent(h[2] || '')); if (h[1] === 'moves') return exMovesPage(h[2] || 'all'); return extPage(); } if (h[0] === 'shelves') return shelves(); if (h[0] === 'shelf') return shelf(decodeURIComponent(h[1])); };
+  X.go = h => { stopCam(); if (h[0] === 'overdue') return overdue(); if (h[0] === 'report') return report(); if (h[0] === 'label') return label(h[1]); if (h[0] === 'qr') return qr(); if (h[0] === 'pscan') return pscan(); if (h[0] === 'jard') return jard(); if (h[0] === 'shapes') return shapes(); if (h[0] === 'ident') return ident(); if (h[0] === 'ext') { if (h[1] === 'new') return exNewPage(); if (h[1] === 'list') return exListPage(); if (h[1] === 'item') return exItemPage(decodeURIComponent(h[2] || '')); if (h[1] === 'moves') return exMovesPage(h[2] || 'all'); if (h[1] === 'docs') return exDocsPage(); return extPage(); } if (h[0] === 'shelves') return shelves(); if (h[0] === 'shelf') return shelf(decodeURIComponent(h[1])); };
 })();
