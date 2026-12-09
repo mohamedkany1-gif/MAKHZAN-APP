@@ -122,7 +122,17 @@
     const ar = (document.getElementById('tn').value || '').trim(), en = (document.getElementById('te').value || '').trim();
     if (!ar) return H().toast('اكتب الاسم الأول');
     if (window.Equip) { try { await Equip.load(); } catch (x) { } }
-    if (window.Equip && Equip.offline) return H().toast('جدول المعدات لسه متعملش في Supabase (شغّل خطوة SQL)');
+    if (window.Equip && Equip.offline) {
+      if (navigator.onLine === false) return H().toast('مفيش نت على الموبايل. وصّل النت وجرّب تاني.');
+      let ok = false;
+      try {
+        const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 6000);
+        const u = (window.ERP_CONFIG || {}).SUPABASE_URL || '';
+        const r = await fetch(u + '/rest/v1/', { method: 'GET', cache: 'no-store', signal: ctl.signal, headers: { apikey: (window.ERP_CONFIG || {}).SUPABASE_ANON_KEY || '' } });
+        clearTimeout(t); ok = r.status < 500;
+      } catch (x) { ok = false; }
+      return H().toast(ok ? 'النت شغال، بس السيرفر مش راضي يحمّل البيانات دلوقتي. جرّب تاني بعد شوية.' : 'فيه نت، بس الطلب ما وصلش للسيرفر. جرّب تاني.');
+    }
     const nk = s => String(s || '').trim().toLowerCase().replace(/\s+/g, ' ');
     const same = (H().S.equip || []).find(r => !r.deleted_at && (nk(r.name_ar) === nk(ar) || (en && nk(r.name_en) === nk(en))));
     if (same && !confirm('فيه معدة بنفس الاسم. تضيف واحدة جديدة برضه؟ (إلغاء = افتح الموجودة)')) { await V.isIt(same.id); return; }

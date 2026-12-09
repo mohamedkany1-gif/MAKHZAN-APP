@@ -600,3 +600,29 @@ input,textarea,select,[contenteditable="true"]{-webkit-user-select:text;user-sel
 
 .eqc{touch-action:manipulation;-webkit-tap-highlight-color:transparent;transition:transform .08s}
 .eqc.eqp{transform:scale(.97);background:#F3F5F8}
+
+/* external warehouse: balance row + quantity sheet */
+.xbal{display:flex;align-items:baseline;gap:6px;background:var(--bg2);border-radius:12px;padding:7px 10px;margin-top:8px}
+.xbal .sm2{font-size:11px;color:var(--mut)}
+.xbal b{font-size:16px;font-weight:800;margin-right:auto}
+.qbal{display:block;background:var(--bg2);border-radius:16px;padding:12px 14px;margin-top:12px}
+.qbal .qtop{display:flex;align-items:baseline;justify-content:space-between;margin-bottom:10px}
+.qbal .sm2{font-size:12px;color:var(--mut)}
+.qbal b{font-size:28px;font-weight:800;line-height:1}
+.exacts{gap:6px}
+.exacts .btn{font-size:12.5px;padding:0 4px;height:38px;line-height:38px;border-radius:12px;white-space:nowrap;overflow:hidden}
+.qbal b.neg,.xbal b.neg{color:#C0392B}
+.qsh{position:fixed;inset:0;background:rgba(15,27,45,.42);z-index:9998;display:flex;align-items:flex-end;justify-content:center}
+.qsh .qbox{width:100%;max-width:520px;background:var(--bg);border-radius:22px 22px 0 0;padding:16px 16px calc(18px + env(safe-area-inset-bottom,0px));box-shadow:0 -12px 40px rgba(15,27,45,.28)}
+.qsh .qhd{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
+.qsh .qhd b{font-size:17px;font-weight:800}
+.qsh .qx{border:0;background:var(--bg2);color:var(--tx);width:34px;height:34px;border-radius:50%;font-size:15px;line-height:34px;cursor:pointer;font-family:inherit}
+.qsh .qrow{display:flex;gap:10px;align-items:center;margin-bottom:12px}
+.qsh .qseg{display:flex;gap:6px;background:var(--bg2);border-radius:14px;padding:4px;margin-bottom:12px}
+.qsh .qseg button{flex:1;border:0;background:transparent;color:var(--mut);font-family:inherit;font-weight:800;font-size:14px;height:40px;border-radius:11px;cursor:pointer}
+.qsh .qseg button.on{background:var(--card);color:var(--tx);box-shadow:0 2px 8px rgba(15,27,45,.12)}
+.qsh .qstp{display:flex;align-items:center;gap:10px;justify-content:center}
+.qsh .qstp button{width:56px;height:56px;border-radius:18px;border:1px solid var(--line);background:var(--card);color:var(--tx);font-size:24px;font-weight:700;line-height:1;cursor:pointer;font-family:inherit}
+.qsh .qstp input{width:112px;height:56px;text-align:center;font-size:24px;font-weight:800;border:1px solid var(--line);border-radius:18px;background:var(--card);color:var(--tx);font-family:inherit}
+.qsh .qchips{display:flex;gap:8px;justify-content:center;margin:12px 0 0}
+.qsh .btn{width:100%;margin:16px 0 0}

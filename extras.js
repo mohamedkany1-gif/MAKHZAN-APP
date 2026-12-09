@@ -544,25 +544,61 @@ ${jardPaper(false)}
   X.exMode = false;
   let EXF = { img: '' };
 
-  async function exMove(id, type) {
-    const it = exItems().find(x => x.id === id); if (!it) return;
+  let QS = null;
+  // شيت الكمية: استلام أو صرف، برقم كبير وأزرار + و −
+  function exQtySheet(id, type) {
+    const it = (exItems() || []).find(x => x.id === id); if (!it) return;
+    QS = { id: id, type: (type === 'delivery' ? 'delivery' : 'entry'), q: 1 };
     const nm = it.name_ar || it.name_en || '';
-    type = exDir();
-    const v = prompt((type === 'delivery' ? 'كمية الخروج: ' : 'كمية الدخول: ') + nm, '1');
-    if (v === null) return;
-    const q = +String(v).replace(/[^\d.]/g, '');
+    const net = exStock(id);
+    const ph = it.photo_path ? `<img class=ph data-p="${e(it.photo_path)}" style="width:54px;height:54px;object-fit:contain;background:#fff;border-radius:12px;border:1px solid var(--line)">`
+      : it.img_thumb ? `<img src="${e(it.img_thumb)}" style="width:54px;height:54px;object-fit:contain;background:#fff;border-radius:12px;border:1px solid var(--line)">` : '';
+    const o = document.createElement('div'); o.className = 'qsh';
+    o.innerHTML = `<div class=qbox>
+      <div class=qhd><b id=exqt>${QS.type === 'delivery' ? 'صرف كمية' : 'استلام كمية'}</b><button class=qx type=button>✕</button></div>
+      <div class=qrow>${ph}<div style="flex:1;min-width:0"><b style="font-size:15px">${e(nm)}</b><div class=sm style="font-size:12px;margin-top:3px">الرصيد الحالي <b style="font-size:14px">${net}</b></div></div></div>
+      <div class=qseg id=exqseg><button type=button data-t=entry class="${QS.type === 'entry' ? 'on' : ''}">استلام +</button><button type=button data-t=delivery class="${QS.type === 'delivery' ? 'on' : ''}">صرف −</button></div>
+      <div class=qstp><button type=button id=exqminus>−</button><input id=exq inputmode=numeric enterkeyhint=done value="1"><button type=button id=exqplus>+</button></div>
+      <div class=qchips>${[1, 5, 10, 20].map(n => `<span class=chip data-n="${n}">${n}</span>`).join('')}</div>
+      <button class=btn type=button id=exqok>حفظ الاستلام</button>
+    </div>`;
+    o.addEventListener('click', ev => { if (ev.target === o) o.remove(); });
+    o.querySelector('.qx').onclick = () => o.remove();
+    const seg = o.querySelector('#exqseg'), inp = o.querySelector('#exq'), ok = o.querySelector('#exqok'), ttl = o.querySelector('#exqt');
+    const paint = () => {
+      seg.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.t === QS.type));
+      ttl.textContent = QS.type === 'delivery' ? 'صرف كمية' : 'استلام كمية';
+      ok.textContent = QS.type === 'delivery' ? 'حفظ الصرف' : 'حفظ الاستلام';
+      inp.value = QS.q;
+    };
+    seg.querySelectorAll('button').forEach(b => { b.onclick = () => { QS.type = b.dataset.t; paint(); }; });
+    o.querySelector('#exqminus').onclick = () => { QS.q = Math.max(1, (+QS.q || 1) - 1); paint(); };
+    o.querySelector('#exqplus').onclick = () => { QS.q = Math.min(99999, (+QS.q || 0) + 1); paint(); };
+    o.querySelectorAll('.qchips .chip').forEach(c => { c.onclick = () => { QS.q = +c.dataset.n; paint(); }; });
+    inp.oninput = () => { const v = +String(inp.value).replace(/[^\d.]/g, ''); QS.q = isFinite(v) ? v : 0; };
+    ok.onclick = () => { const i2 = QS.id, t2 = QS.type, q2 = QS.q; o.remove(); H().guard(() => exSaveQty(i2, t2, q2)); };
+    document.body.appendChild(o);
+    try { o.querySelectorAll('img[data-p]').forEach(async i => { try { i.src = await DB.photoLocal(i.dataset.p); } catch (x) { } }); } catch (x) { }
+    setTimeout(() => { try { inp.focus(); inp.select(); } catch (x) { } }, 80);
+  }
+  async function exSaveQty(id, type, q) {
+    const it = (exItems() || []).find(x => x.id === id); if (!it) return;
+    const nm = it.name_ar || it.name_en || '';
+    q = +q;
     if (!(q > 0)) return H().toast('اكتب كمية صحيحة');
-    const row = { id: DB.uid(), item_id: id, name: nm, type, qty: q, moved_on: U.today(), ts: Date.now() };
+    const row = { id: DB.uid(), item_id: id, name: nm, type: type, qty: q, moved_on: U.today(), ts: Date.now() };
     if (CLOUD()) { try { await DB.save('ext_moves', row); } catch (x) { H().toast('مش قادر يحفظ على السيرفر، اتأكد من النت'); return; } }
     else { const a = lsGet(EXK); a.unshift(row); lsSet(EXK, a.slice(0, 500)); }
     EXC.moves = [row].concat(EXC.moves || []); EXC.hydrated = true;
     const cart = exCart();
-    cart.push({ id: DB.uid(), item_id: id, name: nm, type, qty: q, moved_on: row.moved_on, move_id: row.id });
+    cart.push({ id: DB.uid(), item_id: id, name: nm, type: type, qty: q, moved_on: row.moved_on, move_id: row.id });
     exCartSet(cart);
     X.exMode = false; ID.res = null; ID.done = null; ID.photo = '';
-    H().toast('اتضاف للإذن ✓ (' + cart.length + ' بند)');
-    extPage();
+    H().toast((type === 'delivery' ? 'صرف ' : 'استلام ') + q + ' ✓ (' + cart.length + ' بند في الإذن)');
+    const h = location.hash || '';
+    if (h.indexOf('#/ext/item/') === 0) exItemPage(id); else extPage();
   }
+  async function exMove(id, type) { exQtySheet(id, type || exDir()); }
   const exMvDate = m => { const d = String(m.moved_on || ''); const p = d.split('-'); return (p.length === 3 && p[0].length === 4) ? (p[2] + '-' + p[1] + '-' + p[0]) : d; };
   const exMvTime = m => { try { const d = new Date(m.ts || 0); if (!isFinite(d) || !m.ts) return ''; const p2 = n => (n < 10 ? '0' + n : '' + n), hh = d.getHours() % 12 || 12; return hh + ':' + p2(d.getMinutes()) + (d.getHours() < 12 ? ' ص' : ' م'); } catch (x) { return ''; } };
   const exMvSerial = m => {
@@ -696,10 +732,42 @@ ${jardPaper(false)}
     EXF.img = '';
     page('ضيف صنف للخارجي', 'الصورة والاسم بس، والباقي اختياري', `<div style="padding:2px 16px 6px"><span class=chip onclick="A.go('#/ext')">‹ رجوع</span></div><input type=file id=exfile accept="image/*" capture=environment hidden onchange="A.exItemPhoto(this)"><div class=card style="padding:14px"><div id=exwrap>${exPhotoBox()}</div><div class=row style="margin-top:10px"><label class=btn style="display:block;text-align:center;margin:0">صوّر<input type=file accept="image/*" capture=environment hidden onchange="A.exItemPhoto(this)"></label><label class="btn sec" style="display:block;text-align:center;margin:0">من المعرض<input type=file accept="image/*" hidden onchange="A.exItemPhoto(this)"></label></div></div><div class=card style="padding:14px"><label style="font-size:13px;font-weight:800">اسم الصنف</label><input id=exname placeholder="فلانشة 6 بوصة 300#" style="width:100%;padding:14px;border:1px solid var(--line);border-radius:14px;background:var(--bg2);color:var(--tx);font-family:inherit;margin:6px 0 14px;font-size:15px"><label style="font-size:13px;font-weight:800">النوع أو المقاس</label><input id=excat placeholder="اختياري" style="width:100%;padding:14px;border:1px solid var(--line);border-radius:14px;background:var(--bg2);color:var(--tx);font-family:inherit;margin-top:6px;font-size:15px"><div class=sm style="margin-top:12px;line-height:1.7">الصورة دي اللي البرنامج بيعرف بيها القطعة بعد كده، خدها واضحة ومن قريب.</div></div><button class=btn style="margin-top:4px" onclick="A.exItemSave()">احفظ الصنف</button><div style="height:110px"></div>`, 'ext');
   }
+  // رصيد الصنف في الخارجي = الداخل ناقص الخارج
+  const exStock = id => {
+    let net = 0;
+    (exMoves() || []).forEach(m => { if (m.item_id !== id) return; net += (m.type === 'entry' ? 1 : -1) * (+m.qty || 0); });
+    return net;
+  };
+  // كارت الصنف في الخارجي بنفس شكل وتفاعل كروت المخزن (لمسة واحدة تفتح)
+  const exCard = r => {
+    const net = exStock(r.id);
+    const b = `<div class=xbal><span class=sm2>الرصيد في الخارجي</span><b class="${net < 0 ? 'neg' : ''}">${net}</b></div>`;
+    const im = r.photo_path ? `<img class="eqi ph" data-p="${e(r.photo_path)}">`
+      : r.img_thumb ? `<img class=eqi loading=lazy decoding=async src="${e(r.img_thumb)}">`
+        : '<div class="eqi eqn">لا توجد صورة</div>';
+    return `<div class=eqc onclick="A.go('#/ext/item/${r.id}')">${im}<b>${e(r.name_ar || '')}${r.name_en ? ` - <bdi dir=ltr style="color:#6b7790;font-weight:600;font-size:13px;display:inline-block;max-width:100%">${e(r.name_en)}</bdi>` : ''}</b>${r.category ? `<div class=sm style="font-size:12px;color:#6b7790;margin-top:2px">${e(r.category)}</div>` : ''}<div style="margin-top:6px">${b}</div><div class="acts2 exacts" style="margin:8px 0 0"><button class="btn sm" style="margin:0" onclick="event.stopPropagation();A.exMoveId('${r.id}','entry')">استلام</button><button class="btn sm sec" style="margin:0" onclick="event.stopPropagation();A.exMoveId('${r.id}','delivery')">صرف</button></div></div>`;
+  };
+  A.exMoveId = (id, type) => { X.exMode = false; exQtySheet(id, type || 'entry'); };
+  function exItemPage(id) {
+    const it = (exItems() || []).find(x => x.id === id);
+    if (!it) { page('الصنف', '', '<div class=card>الصنف مش موجود.<div style="margin-top:10px"><span class=chip onclick="A.go(\'#/ext/list\')">رجوع للأصناف</span></div></div>', 'ext'); return; }
+    try { if (DB.warmPhotos) DB.warmPhotos([it], 'photo_path'); } catch (x) { }
+    const mv = (exMoves() || []).filter(m => m.item_id === id);
+    const net = exStock(id);
+    const im = it.photo_path ? `<img class=ph data-p="${e(it.photo_path)}" onclick="A.exImg(this.src)" style="width:100%;max-height:300px;object-fit:contain;background:#fff;border-radius:14px;border:1px solid var(--line);cursor:zoom-in">`
+      : it.img_thumb ? `<img src="${e(it.img_thumb)}" onclick="A.exImg(this.src)" style="width:100%;max-height:300px;object-fit:contain;background:#fff;border-radius:14px;border:1px solid var(--line);cursor:zoom-in">`
+        : '<div class="eqi eqn" style="height:180px">لا توجد صورة</div>';
+    const rows = mv.length ? mv.slice(0, 40).map(m => `<div class=ln style="display:flex;justify-content:space-between;gap:10px;padding:10px 0;border-bottom:1px solid var(--line)"><span class=sm style="font-size:12px">${m.type === 'entry' ? 'دخول' : 'خروج'} · ${e(exMvDate(m))}</span><b style="font-size:13px">${e(String(m.qty == null ? '' : m.qty))}</b></div>`).join('') : '<div class=sm style="padding:10px 0">مفيش حركات على الصنف ده لسه.</div>';
+    page(it.name_ar || 'الصنف', it.category || 'المخزن الخارجي', `<div style="padding:2px 16px 6px"><span class=chip onclick="A.go('#/ext/list')">‹ رجوع للأصناف</span></div>
+      <div class=card>${im}<b style="font-size:16px;display:block;margin-top:10px">${e(it.name_ar || '')}</b>${it.category ? `<span class=sm>${e(it.category)}</span>` : ''}
+      <div class=qbal><div class=qtop><span class=sm2>الرصيد في الخارجي</span><b class="${net < 0 ? 'neg' : ''}">${net}</b></div><div class=acts2 style="margin:0"><button class="btn sm" style="margin:0" onclick="A.exMoveId('${it.id}','entry')">استلام كمية</button><button class="btn sm sec" style="margin:0" onclick="A.exMoveId('${it.id}','delivery')">صرف كمية</button></div></div></div>
+      <div class=card><div class=hd><b>حركات الصنف</b><span class=sm>${mv.length}</span></div>${rows}</div>
+      <div class=card><button class="btn red" style="margin:0;width:100%" onclick="A.exItemDel('${it.id}',1)">حذف الصنف</button></div>`, 'ext');
+  }
   function exListPage() {
     const first = !EXC.hydrated; EXC.hydrated = true;
     const its = exItems();
-      const cards2 = its.length ? its.map(r => `<div class=eqc style="cursor:default;display:flex;flex-direction:column">${r.photo_path ? `<img class="eqi ph" data-p="${e(r.photo_path)}" style="height:140px;object-fit:cover;flex:0 0 auto">` : r.img_thumb ? `<img class=eqi loading=lazy decoding=async src="${e(r.img_thumb)}" style="height:140px;object-fit:cover;flex:0 0 auto">` : '<div class="eqi eqn" style="height:140px;flex:0 0 auto">لا توجد صورة</div>'}<div style="flex:1 1 auto;min-height:46px"><b style="font-size:13px">${e(r.name_ar || '')}</b>${r.category ? `<span class=sm style="display:block;font-size:11px;color:#6b7790">${e(r.category)}</span>` : ''}</div><button style="flex:0 0 auto;margin:0;width:100%;border:1px solid #F6D6D6;cursor:pointer;font-size:11px;font-weight:800;line-height:1;padding:7px;border-radius:10px;font-family:inherit;color:#D32F2F;background:#FEF6F6" onclick="A.exItemDel('${r.id}')">حذف</button></div>`).join('') : `<div class=sm style="padding:24px 10px;text-align:center;grid-column:1/-1">مفيش أصناف لسه.</div>`;
+      const cards2 = its.length ? its.map(exCard).join('') : `<div class=sm style="padding:24px 10px;text-align:center;grid-column:1/-1">مفيش أصناف لسه.</div>`;
       page('أصناف الخارجي', its.length + ' صنف مستقل عن المخزن الأساسي', `${'<div id=exdlbtn onclick="A.exPhotos()" title="زامن صور الخارجي" style="position:fixed;left:18px;top:calc(32px + var(--sbh,0px));z-index:9998;width:44px;height:44px;border-radius:50%;background:#0F1B2D;color:#fff;display:flex;align-items:center;justify-content:center;box-shadow:0 10px 24px rgba(15,27,45,.34);cursor:pointer;-webkit-tap-highlight-color:transparent"><svg width=18 height=18 viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11"/><path d="M7 11l5 5 5-5"/><path d="M5 20h14"/></svg></div>'}<div id=exg class=eqg style="padding:0 14px 8px">${cards2}</div><div class=card><button class=btn onclick="A.go('#/ext/new')">ضيف صنف</button><button class="btn sec" style="margin-top:8px" onclick="A.go('#/ext')">رجوع</button></div>`, 'ext');
     if (first && CLOUD()) exLoadItems().then(() => { if ((location.hash || '').indexOf('#/ext') === 0) exListPage(); });
     try { if (DB.warmPhotos) DB.warmPhotos(its, 'photo_path'); } catch (x) { }
@@ -792,16 +860,17 @@ ${jardPaper(false)}
       H().toast(up || dn ? 'اتزامن ' + (up + dn) + ' صورة ✓' : 'كل صور الخارجي موجودة ✓', 3500);
     } finally { EXDL = false; }
   });
-  A.exItemDel = id => H().guard(async () => {
+  A.exItemDel = (id, back) => H().guard(async () => {
     if (!confirm('تشيل الصنف ده من الخارجي؟ هيتمسح من السيرفر كمان.')) return;
     const victim = (EXC.items || []).find(x => x.id === id) || {};
     const y = window.scrollY || 0;
     EXC.items = (EXC.items || []).filter(x => x.id !== id); EXC.hydrated = true;
     if (victim.photo_path) setTimeout(() => extDelFile(victim.photo_path), 200);
     try { localStorage.removeItem('sg_lm_ok'); } catch (x) { }
+    if (back) { A.go('#/ext/list'); } else {
     exListPage();
-    const back = () => { try { window.scrollTo(0, y); } catch (x) { } };
-    requestAnimationFrame(back); setTimeout(back, 60); setTimeout(back, 200);
+    const back2 = () => { try { window.scrollTo(0, y); } catch (x) { } };
+    requestAnimationFrame(back2); setTimeout(back2, 60); setTimeout(back2, 200); }
     if (window.Local) { window.Local.ns('ext'); setTimeout(() => { try { window.Local.sync().catch(() => { }); } catch (x) { } }, 500); }
     if (CLOUD()) {
       DB.remove('ext_items', id).catch(() => { H().toast('مش قادر يحذف من السيرفر'); exLoadItems().then(() => exListPage()).catch(() => { }); });
@@ -812,5 +881,5 @@ ${jardPaper(false)}
   X.ext = extPage;
 
   X.has = k => ['overdue', 'report', 'label', 'qr', 'pscan', 'jard', 'shapes', 'shelves', 'shelf', 'ident', 'ext'].includes(k);
-  X.go = h => { stopCam(); if (h[0] === 'overdue') return overdue(); if (h[0] === 'report') return report(); if (h[0] === 'label') return label(h[1]); if (h[0] === 'qr') return qr(); if (h[0] === 'pscan') return pscan(); if (h[0] === 'jard') return jard(); if (h[0] === 'shapes') return shapes(); if (h[0] === 'ident') return ident(); if (h[0] === 'ext') { if (h[1] === 'new') return exNewPage(); if (h[1] === 'list') return exListPage(); if (h[1] === 'moves') return exMovesPage(h[2] || 'all'); return extPage(); } if (h[0] === 'shelves') return shelves(); if (h[0] === 'shelf') return shelf(decodeURIComponent(h[1])); };
+  X.go = h => { stopCam(); if (h[0] === 'overdue') return overdue(); if (h[0] === 'report') return report(); if (h[0] === 'label') return label(h[1]); if (h[0] === 'qr') return qr(); if (h[0] === 'pscan') return pscan(); if (h[0] === 'jard') return jard(); if (h[0] === 'shapes') return shapes(); if (h[0] === 'ident') return ident(); if (h[0] === 'ext') { if (h[1] === 'new') return exNewPage(); if (h[1] === 'list') return exListPage(); if (h[1] === 'item') return exItemPage(decodeURIComponent(h[2] || '')); if (h[1] === 'moves') return exMovesPage(h[2] || 'all'); return extPage(); } if (h[0] === 'shelves') return shelves(); if (h[0] === 'shelf') return shelf(decodeURIComponent(h[1])); };
 })();

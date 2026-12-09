@@ -10,7 +10,8 @@
     disassembly: { ar: 'طلب فك', title: 'طلب فك', en: 'Disassembly', icon: '🔩' },
     site: { ar: 'تسليم موقع', title: 'تسليم موقع', en: 'Site Delivery', icon: '🚚' },
     wo: { ar: 'أمر شغل', title: 'أمر شغل', en: 'Work Order', icon: '📝' },
-    pr: { ar: 'طلب شراء', title: 'طلب شراء', en: 'Purchase Request', icon: '🛒' }
+    pr: { ar: 'طلب شراء', title: 'طلب شراء', en: 'Purchase Request', icon: '🛒' },
+    extwh: { ar: 'المخازن الخارجي', title: 'المخازن الخارجي', en: 'External Warehouses', icon: '🏭' }
   };
   U.norm = function (s) {
     return String(s == null ? '' : s).toLowerCase()

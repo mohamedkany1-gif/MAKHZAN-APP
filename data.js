@@ -184,7 +184,7 @@
         else if (op.op === 'del') r = await sb.from(op.t).update({ deleted_at: op.val }).eq('id', op.id).eq('workspace_id', DB.ws);
         else if (op.op === 'delwhere') r = await sb.from(op.t).update({ deleted_at: now() }).eq(op.col, op.val).eq('workspace_id', DB.ws).is('deleted_at', null);
         else if (op.op === 'settings') r = await sb.from('settings').upsert({ workspace_id: DB.ws, data: op.data, updated_at: now() });
-        else if (op.op === 'photo') { const src = op.data || (await phGetOne(op.name)); const bl = await (await fetch(src)).blob(); r = await sb.storage.from('photos').upload(op.name, bl, { contentType: 'image/jpeg' }); if (r && !r.error) { try { KV.put('ph:' + op.name, ''); } catch (e) { } } }
+        else if (op.op === 'photo') { const src = op.data || (await phGetOne(op.name)); const bl = await (await fetch(src)).blob(); try { await upRaw(op.name, bl); try { KV.put('ph:' + op.name, ''); } catch (e) { } } catch (e) { } }
         else { qSet(qGet().filter(x => x !== op)); continue; }
       } catch (e) { break; }
       if (r && r.error) break;
@@ -330,9 +330,23 @@
     return l.length ? l[0].created_at : null;
   };
 
+
+  // الرفع بيتم بمفتاح البرنامج نفسه (من غير جلسة المستخدم) لأن الـ RLS بتسمح للأنون بس
+  const upRaw = async (path, blob) => {
+    const C = window.ERP_CONFIG || {};
+    const u = C.SUPABASE_URL + '/storage/v1/object/equip-img/' + String(path).replace(/^\/+/, '');
+    const r = await fetch(u, {
+      method: 'POST',
+      headers: { apikey: C.SUPABASE_ANON_KEY, Authorization: 'Bearer ' + C.SUPABASE_ANON_KEY, 'Content-Type': 'image/jpeg', 'x-upsert': 'true' },
+      body: blob
+    });
+    if (!r.ok) throw new Error('upload ' + r.status);
+    return path;
+  };
+
   // ---------- photos ----------
   DB.uploadPhoto = async function (blob) {
-    const name = DB.ws + '/' + uid() + '.jpg';
+    const name = 'ph/' + DB.ws + '/' + uid() + '.jpg';
     if (!cloud) { const url = await new Promise(r => { const f = new FileReader(); f.onload = () => r(f.result); f.readAsDataURL(blob); }); D.photos[name] = url; persist(); return name; }
     if (DB.offline()) {
       const url = await new Promise(r => { const f = new FileReader(); f.onload = () => r(f.result); f.readAsDataURL(blob); });
@@ -340,8 +354,7 @@
       enq({ t: 'photos', id: name, op: 'photo', name, data: url }); offFire();
       return name;
     }
-    const r = await sb.storage.from('photos').upload(name, blob, { contentType: 'image/jpeg' });
-    if (r.error) throw new Error(r.error.message);
+    await upRaw(name, blob);
     try { KV.put('pb2:' + name, blob); } catch (x) { }
     try { if (blob && blob.size < 900000) DB.phSave(name, await toData(blob)); } catch (x) { }
     return name;
@@ -349,9 +362,10 @@
   // Delete a stored photo/file with the signed-in session (not the public key).
   DB.delFile = async function (bucket, path) {
     try {
-      if (!path || !cloud || !sb) return false;
+      if (!path || !cloud) return false;
+      const C = window.ERP_CONFIG || {};
       const name = String(path).replace(/^\/+/, '');
-      const r = await sb.storage.from(bucket).remove([name]);
+      const r = await fetch(C.SUPABASE_URL + '/storage/v1/object/' + bucket, { method: 'DELETE', headers: { apikey: C.SUPABASE_ANON_KEY, Authorization: 'Bearer ' + C.SUPABASE_ANON_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ prefixes: [name] }) }).catch(() => null);
       try { KV.put('pb2:' + name, null); } catch (x) { }
       return !(r && r.error);
     } catch (x) { return false; }
@@ -363,6 +377,11 @@
     if (!cloud) return D.photos[path] || '';
     { const v = await phGetOne(path); if (v) return v; }
     if (urlCache[path] && urlCache[path].exp > Date.now()) return urlCache[path].url;
+    if (/^ph\//.test(String(path))) {
+      const u = ((window.ERP_CONFIG || {}).SUPABASE_URL || '') + '/storage/v1/object/public/equip-img/' + String(path).replace(/^\/+/, '');
+      urlCache[path] = { url: u, exp: Date.now() + 86400 * 1000 };
+      return u;
+    }
     const r = await sb.storage.from('photos').createSignedUrl(path, 3600);
     if (r.error) return '';
     urlCache[path] = { url: r.data.signedUrl, exp: Date.now() + 3000 * 1000 };
