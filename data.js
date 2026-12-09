@@ -220,10 +220,21 @@
   };
   try { setInterval(() => { if (cloud && !DB.offline() && DB.pending()) DB.flush().catch(() => { }); }, 25000); } catch (e) { }
 
+  // النسخة المحلية من الجداول (بتتكتب كل مرة بنقرا من السيرفر)
+  DB.cache = t => (cGet()[t] || []).slice();
+
   DB.list = async function (t) {
     if (!cloud) return D.t[t].filter(r => !r.deleted_at);
     if (DB.offline()) return (cGet()[t] || []).filter(r => !r.deleted_at);
-    const rows = await once('L:' + t, () => cloudAll(t, false));
+    let rows;
+    try {
+      rows = await once('L:' + t, () => cloudAll(t, false));
+    } catch (e) {
+      // النت قطع أو السيرفر مش رادّ: نشتغل من النسخة المحلية
+      // (قبل كده كان بيرجع الكتالوج القديم، فكان بيوري المعدات القديمة بدل معدات المستخدم)
+      try { DB.setOffline(true); } catch (x) { }
+      return (cGet()[t] || []).filter(r => !r.deleted_at);
+    }
     cRows(t, rows);
     const p = qGet().filter(x => x.t === t && x.op === 'up' && x.row);
     if (!p.length) return rows;

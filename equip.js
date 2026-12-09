@@ -162,13 +162,17 @@
     try { if (!MQ && !SEC && html.length < 300000) localStorage.setItem(SNAP, html); } catch (x) { }
   };
 
+  const PHFB = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120"><rect width="120" height="120" fill="#eef1f6"/><g fill="none" stroke="#9aa6bb" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><rect x="30" y="34" width="60" height="52" rx="7"/><circle cx="47" cy="51" r="5"/><path d="M31 79l16-16 12 12 9-9 15 13"/></g></svg>');
+
   const img = (r, th) => {
     // الصورة اللي المستخدم رفعها بتغلب الصورة الأصلية المدمجة في الكود
     const mp = PH(r)[0];
     if (mp) {
       const L = (DB.phIdGet ? DB.phIdGet(r.id) : '') || (DB.phGet ? DB.phGet(mp) : '');
       if (L) return `<img class="eqi ph" src="${e(L)}">`;
-      return `<img class="eqi ph" data-p="${e(mp)}"${r.img_inline ? ` src="${e(r.img_inline)}"` : ''} onerror="A.phFail(this)">`;
+      // لو صورة المستخدم مش متخزنة على الموبايل، بنعرض مكان فاضي بدل صورة الكتالوج القديمة
+      // (صورة الكتالوج مكانها غلط هنا: بتوهم إن دي صورة المعدة وهو مش شايف صورته)
+      return `<img class="eqi ph" data-p="${e(mp)}" data-fb="${PHFB}" onerror="A.phFail(this)">`;
     }
     if (!th && r.img_full) return `<img class=eqi loading=lazy decoding=async src="${e(r.img_full)}" data-full="1">`;
     if (r.img_inline) return `<img class=eqi loading=lazy decoding=async src="${e(th && r.img_thumb ? r.img_thumb : r.img_inline)}" data-full="1">`;
@@ -239,7 +243,12 @@
 
       if (!ok) {
         Q.offline = true;
-        if (!(S().equip && S().equip.length)) S().equip = memRows();
+        if (!(S().equip && S().equip.length)) {
+          // الأولوية للنسخة المحلية من بياناته هو، وبعدها بس الكتالوج المدمج
+          let cached = [];
+          try { cached = (DB.cache ? DB.cache(TB) : []).filter(r => !r.deleted_at); } catch (x) { cached = []; }
+          S().equip = cached.length ? normEq(cached) : memRows();
+        }
       } else {
         let gone = new Set();
 
@@ -306,7 +315,8 @@
 
       try { if (!Q.offline) localStorage.setItem('sg_eq_seeded', '1'); } catch (x) { }
       try { if (DB.warmPhotos) DB.warmPhotos(S().equip); } catch (x) { }
-      try { setTimeout(() => { try { if (DB.warmAll) DB.warmAll(S().equip); } catch (x) { } }, 1800); } catch (x) { }
+      try { if (DB.warmAll) DB.warmAll(S().equip); } catch (x) { }
+      try { setTimeout(() => { try { if (DB.warmAll) DB.warmAll(S().equip); } catch (x) { } }, 1500); } catch (x) { }
     })().catch(x => {
       Q._loadPromise = null;
       throw x;

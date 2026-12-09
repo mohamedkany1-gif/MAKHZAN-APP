@@ -1,6 +1,6 @@
 // caches the app shell so it opens fast; data always comes live from the server
-const V='sigma-store-v204';
-const FILES=['index.html','app.css','config.js','logo.png','iso.png','icon-192.png','icon-512.png','icon-maskable-512.png','apple-touch-icon.png','manifest.json','logo.js','fittings.js','util.js','data.js','sheet.js','forms.js','app.js','vision.js','local.js','equip.js','extras.js','cairo.woff2','cat_meta.js','sig.png'];
+const V='sigma-store-v207';
+const FILES=['index.html','app.css','config.js','logo.png','iso.png','icon-192.png','icon-512.png','icon-maskable-512.png','apple-touch-icon.png','manifest.json','logo.js','fittings.js','util.js','data.js','sheet.js','forms.js','app.js','ptr.js','vision.js','local.js','equip.js','extras.js','cairo.woff2','cat_meta.js','sig.png'];
 const IMGS=[0,1,2,3,4,5,6,7,8].map(n=>'cat_img_'+n+'.js');
 // heavy files (excel, scan, QR, cloud client, catalog data, pictures) are warmed in the background after the first paint so the first open stays light
 const HEAVY=['supabase.js','exceljs.js','jszip.js','qrcode.js','jsqr.js','html2canvas.js','equip_data.js'];
