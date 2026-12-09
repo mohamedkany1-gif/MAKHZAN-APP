@@ -120,9 +120,9 @@
     const q = qtyOf(r);
     const b = q.moved
       ? (q.net > 0
-        ? `<span class="stb in">رصيد في المخزن</span> <span class=sm>${q.net}</span>`
+        ? `<span class="stb in">العدد</span> <b style="font-size:16px">${q.net}</b>`
         : `<span class="stb out">خرج</span> <span class=sm>الرصيد ${q.net}</span>`)
-      : '<span class="stb in">رصيد في المخزن</span>';
+      : '<span class="stb none">مفيش رصيد مسجل</span>';
 
     return `<div class=eqc onclick="A.go('#/equip/${r.id}')">${(r.gallery && r.gallery.length > 1 ? r.gallery.length : PH(r).length) > 1 ? `<span class=eqgc>${(r.gallery && r.gallery.length > 1 ? r.gallery.length : PH(r).length)} صور</span>` : ''}${img(r, 1)}<b>${e(r.name_ar)}${r.name_en ? ` - <bdi dir=ltr style="color:#6b7790;font-weight:600;font-size:13px;display:inline-block;max-width:100%">${e(r.name_en)}</bdi>` : ''}</b>${typeLn(r)}<p>${e(r.function_text || '')}</p><div style="margin-top:6px">${b}</div><button class="btn sm" style="margin:8px 0 0;width:100%" onclick="event.stopPropagation();A.eqMoveId('${r.id}')">${q.moved ? '+ استلام كمية' : '+ سجّل الكمية'}</button></div>`;
   };
@@ -131,9 +131,12 @@
 
   // last painted shelf list: the tab shows it at once on the next visit, then refreshes itself
   const SNAP = 'erp_items_snap_v1';
-  const page = (t, p, body) => {
+  const page = (t, p, body, isList) => {
     // a late render must never overwrite the tab the user already moved to
     if (Q._cur && Q._cur !== location.hash) { try { window.__bumpData && window.__bumpData(); } catch (x) { } return; }
+    // قايمة المخزن ما ترسمش وهي مش الشاشة الحالية: تحديث الصور في الخلفية كان بيرسمها
+    // فوق صفحة المعدة اللي المستخدم فتحها، فالكارت كان بيرجع للمخزن ومش بيفتح غير من تاني مرة
+    if (isList && location.hash !== '#/items') return;
     const html = H().top(t, p) + body;
     // same markup as what is already on screen (the cached snapshot): do not redraw, keep scroll and taps
     const ap0 = document.getElementById('app');
@@ -746,6 +749,7 @@
       'المخزن',
       `${eq.length + its.length} معدة في المخزن`,
       `<div style="padding:10px 14px 0"><div class=sm style="line-height:1.7;margin-bottom:8px">كل اللي في المخزن في مكان واحد، مقسوم أقسام: الصورة والشرح، والرصيد والـ SN/PN والرف. أي معدة هنا بتتعامل كأنها في المخزن، وبتقارن بيها الصورة لما تصوّر.</div>${Extras.qrBtn()}${IMGS_ON() ? '' : '<div id=dlbtn onclick="A.eqDlAll()" title="نزّل كل الصور" style="position:fixed;left:18px;top:calc(32px + var(--sbh,0px));z-index:9998;width:44px;height:44px;border-radius:50%;background:#0F1B2D;color:#fff;display:flex;align-items:center;justify-content:center;box-shadow:0 10px 24px rgba(15,27,45,.34);cursor:pointer;-webkit-tap-highlight-color:transparent"><svg width=18 height=18 viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11"/><path d="M7 11l5 5 5-5"/><path d="M5 20h14"/></svg></div>'}<input placeholder="ابحث: اسم، SN، PN، مقاس..." value="${e(MQ)}" oninput="A.eqM(this.value)">${chips}</div><div class=eqg id=eql style="margin-top:8px">${body}</div>${Q._more ? '<div id=eqsent style="height:1px"></div>' : ''}<button class=btn onclick="A.eqNew()">+ إضافة معدة${secName ? ' (' + e(SEC) + ')' : ''}</button><button class="btn sec" onclick="A.itNew()">+ صنف مخزون (بـ SN/PN)</button>`
+      , true
     );
     Q.progressive();
   };
@@ -1139,20 +1143,42 @@
     for (const f of fl.slice(0, 10)) {
       try {
         const bl = await U.resizeImage(f, 900);
-        a.push(await DB.uploadPhoto(bl));
+        const p2 = DB.newPhotoName ? DB.newPhotoName() : await DB.uploadPhoto(bl);
+        a.push(p2);
+        if (DB.uploadPhotoBg) DB.uploadPhotoBg(bl, p2, ''); else await DB.uploadPhoto(bl, p2);
         n++;
-      } catch (x) { }
+      } catch (x) { upErr = String((x && x.message) || x || ''); }
     }
-    if (!n) return H().toast('الصور ما اترفعتش، اتأكد من النت');
+    if (!n) return H().toast('الصور ما اترفعتش: ' + (upErr || 'جرّب تاني'), 8000);
     row._ph = a; PHW(row);
     try { await DB.save(TB, row); }
-    catch (x) { return H().toast('مش قادر يحفظ على السيرفر، اتأكد من النت'); }
+    catch (x) { return H().toast('مش قادر يحفظ: ' + String((x && x.message) || x), 8000); }
     Q.invalidate();
     inp.value = '';
     GII = start;
     view(id);
     H().toast('اتضافت ' + n + ' صورة ✓');
   });
+
+  // خانة العدد في تعديل معدة: بنسجل الفرق حركة تلقائية (استلام أو صرف) في الخلفية
+  // عشان الرصيد اللي بيتحسب من الأذون يفضل مطابق للكارت، من غير ما المستخدم يعمل إذن بإيده
+  const eqQtyDoc = async (r, type, qty) => {
+    const now = new Date();
+    const d = {
+      id: DB.uid(), doc_type: type, doc_year: now.getFullYear(), doc_no: '', sys_no: '',
+      doc_date: U.today(), revision: 1, customer: '', eq_description: '', maintenance_name: '',
+      warehouse_name: '', confirm_name: '', receiver: '', created_at: now.toISOString(), total_qty: qty
+    };
+    const st = (Q.stockOf(r) || [])[0];
+    const line = {
+      id: DB.uid(), document_id: d.id, line_no: 1, pr: 'S.B',
+      description: String(r.name_ar || '').trim(), qty: qty, meters: 0, tons: 0,
+      sn: null, pn: null, struck: false, item_id: st ? st.id : null, parent_line_id: null
+    };
+    try { const s = S(); s.documents.push(d); s.lines.push(line); } catch (x) { }
+    try { await DB.save('documents', d); await DB.saveMany('document_lines', [line]); }
+    catch (e) { try { DB.queueSave('documents', d, [line], []); } catch (x) { } }
+  };
 
   async function form(id) {
     await Q.load();
@@ -1180,6 +1206,7 @@
       EF._shelf0 = sh0 ? String(sh0.value || '') : '';
       EF._shelf = EF._shelf0;
     } catch (x) { EF._shelf0 = EF._shelf = ''; }
+    try { EF._qty = (r && !r.isNew) ? (qtyOf(r).net || '') : ''; } catch (x) { EF._qty = ''; }
     draw();
   }
 
@@ -1189,7 +1216,7 @@
     page(
       r.isNew ? 'إضافة معدة' : 'تعديل معدة',
       'صورة المعدة لوحدها على خلفية بيضاء',
-      `<div class=card>${img(r)}<label>صورة المعدة</label><input type=file accept="image/*" multiple onchange="A.eqPhoto(this)"><div class=sm style="margin-top:6px;line-height:1.7">اضغط مطوّل على الصورة وعلّم اللي انت عايزه: أول صورة تبقى صورة المعدة، والباقي صور الأجزاء الداخلية.</div>${(PH(r).length || r.img_inline) ? `<button class="btn red" style="margin-top:8px" onclick="A.eqPhotoDel()">امسح صورة المعدة</button>` : ''}${PH(r).slice(1).length ? `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">${PH(r).slice(1).map((pp, i) => `<div style="position:relative"><img data-p="${e(pp)}" style="width:58px;height:58px;object-fit:cover;border-radius:12px;background:#fff;border:1px solid var(--line)"><span onclick="A.eqMoreDel(${i})" style="position:absolute;top:-6px;left:-6px;width:20px;height:20px;border-radius:50%;background:#C0392B;color:#fff;font-size:11px;line-height:20px;text-align:center;cursor:pointer">✕</span></div>`).join('')}</div>` : ''}<label>القسم</label><select onchange="EQF('category',this.value)">${SECS.map(x => `<option${Q.secOfEq(r) === x[0] ? ' selected' : ''}>${x[0]}</option>`).join('')}</select><label>الاسم بالعربي</label><input value="${e(r.name_ar)}" oninput="EQF('name_ar',this.value)"><label>الاسم بالإنجليزي</label><input dir=ltr value="${e(r.name_en)}" oninput="EQF('name_en',this.value)"><label>الوصف بالإنجليزي (Description)</label><textarea dir=ltr style="text-align:left" placeholder="Write the full description in English" oninput="EQF('descr',this.value)">${e(r.descr || '')}</textarea><label>الرف / المكان</label><input value="${e(r._shelf || '')}" placeholder="مثال: B-3" oninput="EQF('_shelf',this.value)"><label>الوظيفة</label><textarea oninput="EQF('function_text',this.value)">${e(r.function_text)}</textarea><label>شرح مختصر</label><textarea oninput="EQF('explanation',this.value)">${e(r.explanation)}</textarea><label>الأجزاء (افصل بفاصلة)</label><input value="${e(r.parts)}" oninput="EQF('parts',this.value)"></div><button class=btn onclick="A.eqSave()">حفظ</button>${r.isNew ? '' : '<button class="btn red" onclick="A.eqDel()">حذف</button>'}<button class="btn sec" onclick="history.back()">إلغاء</button>`
+      `<div class=card>${img(r)}<label>صورة المعدة</label><input type=file accept="image/*" multiple onchange="A.eqPhoto(this)"><div class=sm style="margin-top:6px;line-height:1.7">اضغط مطوّل على الصورة وعلّم اللي انت عايزه: أول صورة تبقى صورة المعدة، والباقي صور الأجزاء الداخلية.</div>${(PH(r).length || r.img_inline) ? `<button class="btn red" style="margin-top:8px" onclick="A.eqPhotoDel()">امسح صورة المعدة</button>` : ''}${PH(r).slice(1).length ? `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">${PH(r).slice(1).map((pp, i) => `<div style="position:relative"><img data-p="${e(pp)}" style="width:58px;height:58px;object-fit:cover;border-radius:12px;background:#fff;border:1px solid var(--line)"><span onclick="A.eqMoreDel(${i})" style="position:absolute;top:-6px;left:-6px;width:20px;height:20px;border-radius:50%;background:#C0392B;color:#fff;font-size:11px;line-height:20px;text-align:center;cursor:pointer">✕</span></div>`).join('')}</div>` : ''}<label>القسم</label><select onchange="EQF('category',this.value)">${SECS.map(x => `<option${Q.secOfEq(r) === x[0] ? ' selected' : ''}>${x[0]}</option>`).join('')}</select><label>الاسم بالعربي</label><input value="${e(r.name_ar)}" oninput="EQF('name_ar',this.value)"><label>العدد</label><input inputmode=numeric placeholder="مثال: 3" value="${e(r._qty == null ? '' : r._qty)}" oninput="EQF('_qty',this.value)"><div class=sm style="margin-top:6px;line-height:1.6">الرقم ده بيتسجل استلام تلقائي، فكارت المعدة والرصيد يفضلوا مظبوطين.</div><label>الاسم بالإنجليزي</label><input dir=ltr value="${e(r.name_en)}" oninput="EQF('name_en',this.value)"><label>الوصف بالإنجليزي (Description)</label><textarea dir=ltr style="text-align:left" placeholder="Write the full description in English" oninput="EQF('descr',this.value)">${e(r.descr || '')}</textarea><label>الرف / المكان</label><input value="${e(r._shelf || '')}" placeholder="مثال: B-3" oninput="EQF('_shelf',this.value)"><label>الوظيفة</label><textarea oninput="EQF('function_text',this.value)">${e(r.function_text)}</textarea><label>شرح مختصر</label><textarea oninput="EQF('explanation',this.value)">${e(r.explanation)}</textarea><label>الأجزاء (افصل بفاصلة)</label><input value="${e(r.parts)}" oninput="EQF('parts',this.value)"></div><button class=btn onclick="A.eqSave()">حفظ</button>${r.isNew ? '' : '<button class="btn red" onclick="A.eqDel()">حذف</button>'}<button class="btn sec" onclick="history.back()">إلغاء</button>`
     );
 
     try {
@@ -1213,26 +1240,32 @@
     if (!fl.length) return;
     const a = PH(EF).slice();
     const prev = a[0] || null;
-    let mainPath = null, added = 0;
+    let mainPath = null, added = 0, inlineNew = false;
+    const toD = b => new Promise(res => { try { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = () => res(''); fr.readAsDataURL(b); } catch (x) { res(''); } });
     for (let i = 0; i < fl.length && i < 12; i++) {
       try {
         const bl = await U.resizeImage(fl[i], 900);
-        const path = await DB.uploadPhoto(bl);
+        const path = DB.newPhotoName ? DB.newPhotoName() : await DB.uploadPhoto(bl);
         if (i === 0) {
           mainPath = path;
           a[0] = path;
+          // الصورة بتظهر على الموبايل في نفس اللحظة، والرفع بيكمل في الخلفية
           try {
-            if (bl && bl.size < 160000) {
-              const d = await new Promise(res => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = () => res(''); fr.readAsDataURL(bl); });
-              if (d && d.length > 100) { DB.phIdSave(EF.id, d); DB.phSave(path, d); }
-            }
+            let d = await toD(bl);
+            if (!d || d.length > 300000) { try { const sb = await U.resizeImage(fl[i], 480); d = await toD(sb); } catch (x) { } }
+            if (d && d.length > 100) { DB.phIdSave(EF.id, d); DB.phSave(path, d); inlineNew = true; }
           } catch (x) { }
         } else { a.push(path); added++; }
+        if (DB.uploadPhotoBg) { const _d = inlineNew && i === 0 ? DB.phGet(path) : ''; DB.uploadPhotoBg(bl, path, _d); }
+        else await DB.uploadPhoto(bl, path);
       } catch (x) { }
     }
     EF._ph = a; PHW(EF);
     if (prev && mainPath && prev !== mainPath) EF._oldPhoto = prev;
     EF.img_inline = null;
+    // لو الصورة الجديدة كبيرة مفيش نسخة محلية ليها، فبنمسح نسخة الصورة القديمة
+    // اللي مربوطة بالصنف — وإلا الكارت والصفحة يفضلوا يعرضوا الصورة القديمة للأبد
+    if (mainPath && !inlineNew && DB.phIdDel) { try { DB.phIdDel(EF.id); } catch (x) { } }
     inp.value = '';
     draw();
     if (added) H().toast('صور المعدة + ' + added + ' صورة أجزاء داخلية ✓');
@@ -1243,7 +1276,7 @@
     const fl = Array.prototype.slice.call(inp.files || []);
     if (!fl.length) return;
     const a = PH(EF).slice();
-    let n = 0;
+    let n = 0, upErr = '';
     for (const f of fl.slice(0, 10)) {
       try {
         const bl = await U.resizeImage(f, 900);
@@ -1292,6 +1325,7 @@
     }
 
     delete row.isNew;
+    delete row._qty;
     delete row._shelf;
     delete row._shelf0;
     delete row._oldPhoto;
@@ -1302,17 +1336,27 @@
     delete row._ph;
     delete row._del;
 
-    let _noDesc = false;
+    let _noDesc = false, savedRow = null;
     try {
-      await DB.save(TB, row);
+      savedRow = await DB.save(TB, row);
     } catch (x) {
       const m = String((x && x.message) || x || '');
       if (row.descr && /descr/i.test(m)) {
         delete row.descr;
-        await DB.save(TB, row);
+        savedRow = await DB.save(TB, row);
         _noDesc = true;
       } else throw x;
     }
+    // الصف المحفوظ بيتحط في الذاكرة على طول، فصفحة المعدة بتفتح بالصورة الجديدة
+    // من غير ما تستنى أي طلب للسيرفر
+    try {
+      const arr = S().equip || (S().equip = []);
+      const i0 = arr.findIndex(x => x.id === row.id);
+      const fresh = Object.assign({}, i0 >= 0 ? arr[i0] : {}, savedRow || row);
+      delete fresh._ph; delete fresh.img_inline; delete fresh.img_thumb; delete fresh.gallery;
+      PH(fresh);
+      if (i0 >= 0) arr[i0] = fresh; else arr.push(fresh);
+    } catch (x) { }
     try {
       const nv = String(EF._shelf || '').trim();
       if (nv && nv !== String(EF._shelf0 || '').trim()) {
@@ -1324,6 +1368,18 @@
         try { await H().reload(); } catch (x) { }
       }
     } catch (x) { H().toast('الرف ما اتحفظش: ' + String((x && x.message) || x)); }
+    try {
+      const qv = String(EF._qty == null ? '' : EF._qty).replace(/[^\d]/g, '');
+      if (qv !== '') {
+        const want = parseInt(qv, 10);
+        const cur = qtyOf(row).net;
+        if (Number.isFinite(want) && want !== cur) {
+          const diff = want - cur;
+          await eqQtyDoc(row, diff > 0 ? 'entry' : 'delivery', Math.abs(diff));
+          try { await H().reload(); } catch (x) { }
+        }
+      }
+    } catch (x) { H().toast('العدد ما اتسجلش: ' + String((x && x.message) || x)); }
     try {
       const keep = PH({ image_path: row.image_path });
       const junk = (EF._del || []).concat(EF._oldPhoto ? [EF._oldPhoto] : []).filter(x => x && keep.indexOf(x) < 0);

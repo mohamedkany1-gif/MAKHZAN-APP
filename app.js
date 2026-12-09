@@ -1,5 +1,5 @@
 (function () {
-  window.APP_VER = 'v195';
+  window.APP_VER = 'v204';
   const e = U.e, app = document.getElementById('app');
   const S = { items: [], ids: [], docs: [], lines: [], settings: {}, F: null, filter: 'all', q: '', iq: '', itype: '', sq: '', tplOpen: false };
   const A = window.A = window.A || {};
@@ -160,7 +160,22 @@
       return home();
     } catch (x) { console.error(x); app.innerHTML = '<div class=card>حصلت مشكلة في الشاشة: ' + e(x.message) + '</div>' + nav('home'); }
   }
-  A.go = h => { location.hash = h; };
+  // هزة خفيفة عند الضغط على أي زر — إحساس إن الزرار استجاب
+  try {
+    document.addEventListener('pointerdown', ev => {
+      const t = ev.target && ev.target.closest && ev.target.closest('.btn,button,.chip,.tab');
+      if (!t) return;
+      try { if (navigator.vibrate) navigator.vibrate(10); } catch (x) { }
+    }, { passive: true });
+  } catch (x) { }
+  // لو نفس العنوان، لازم الشاشة ترسم تاني — وإلا الضغطة على كارت انت فاتحه بالفعل مش بتعمل حاجة
+  let GOING = false;
+  A.go = h => {
+    if (location.hash !== h) { location.hash = h; return; }
+    if (GOING) return;
+    GOING = true;
+    try { route(); } catch (x) { } finally { GOING = false; }
+  };
   // the home avatar letter: green while the server is actually reachable. Any real connection failure spins it into a red dot at once; a light check every 12s (4s timeout, never blocks the UI) brings it back with the same sequence. navigator.onLine stays an extra signal
   let NT = [], SRV = true, SRV_SEQ = 0;
   const netDown = () => (window.DB && DB.offline && DB.offline()) || navigator.onLine === false || !SRV;
@@ -499,12 +514,18 @@ ${Extras.homeCards('rest')}
 
   // ---------------- documents ----------------
   function types(sub) {
+    if (sub === 'extwh') {
+      const cards = U.EXWH_LOCS.map(l => `<div class=big style="padding:18px 6px" onclick="A.go('#/doc/new/extwh.${l.code}')"><span style="font-size:15px;color:var(--tx);font-weight:800;margin-top:0">${e(l.ar)}</span><span>${e(l.en)}</span></div>`).join('');
+      return setPage(top('المخازن الخارجية', 'اختار الموقع (الرقم بيتقترح وتعدله)') + `<div class=card style="padding:10px 12px;cursor:pointer" onclick="A.go('#/types')"><span class=sm>‹ رجوع لكل الأنواع</span></div><div class=grid>${cards}</div>`, 'docs');
+    }
     if (sub === 'wo') {
       const cards = Object.entries(Forms.WO_TYPES).map(([c, w]) => `<div class=big style="padding:18px 6px" onclick="A.go('#/doc/new/wo.${c}')"><span style="font-size:15px;color:var(--tx);font-weight:800;margin-top:0">${e(w.ar)}</span><span>${e(w.code)}</span></div>`).join('');
       return setPage(top('أمر شغل', 'اختار نوع أمر الشغل (الرقم بيتقترح وتعدله)') + `<div class=card style="padding:10px 12px;cursor:pointer" onclick="A.go('#/types')"><span class=sm>‹ رجوع لكل الأنواع</span></div><div class=grid>${cards}</div>`, 'docs');
     }
     const cards = Object.entries(U.DOC_TYPES).map(([k, v]) => k === 'wo'
       ? `<div class=big style="padding:18px 6px" onclick="A.go('#/types/wo')"><span style="font-size:15px;color:var(--tx);font-weight:800;margin-top:0">${v.ar}</span><span>${v.en}</span></div>`
+      : k === 'extwh'
+      ? `<div class=big style="padding:18px 6px" onclick="A.go('#/types/extwh')"><span style="font-size:15px;color:var(--tx);font-weight:800;margin-top:0">${v.ar}</span><span>${v.en}</span></div>`
       : `<div class=big style="padding:18px 6px" onclick="A.go('#/doc/new/${k}')"><span style="font-size:15px;color:var(--tx);font-weight:800;margin-top:0">${v.ar}</span><span>${v.en}</span></div>`).join('');
     setPage(top('إذن جديد', 'اختار نوع الورقة (الرقم بيتقترح وتعدله)') + Extras.pscanCard() + '<div class=grid>' + cards + '</div>', 'docs');
   }
@@ -570,7 +591,8 @@ ${Extras.homeCards('rest')}
     const F = S.F, d = F.doc, dt = U.DOC_TYPES[d.doc_type] || {}; const T = Sheet.tpl(S.settings.template);
     const names = S.items.map(i => `<option value="${e(i.name)}">`).join('');
     const trashBar = (S.trashOpen && S.trashOpen === d.id) ? `<div class=card style="border:1.5px solid #F59E0B;background:#FFF8E7;margin:12px 14px 0"><div class=sm>الإذن ده في السلة. تقدر تعدله أو ترجّعه.</div><button class="btn sm" style="margin-top:6px" onclick="A.undel('documents','${d.id}')">استعادة الإذن</button></div>` : '';
-    setPage(top((d.isNew ? 'إذن جديد · ' : 'تعديل · ') + dt.ar, 'كل حاجة تتعدل بعد الحفظ') + `${trashBar}${Extras.banner()}${d.isNew && !(Extras.flags) ? `<div class=qrb style="margin:12px 14px 0" onclick="A.psFor('${d.doc_type}')"><i>${'<svg viewBox="0 0 24 24" fill=none stroke=currentColor stroke-width=1.8 stroke-linecap=round stroke-linejoin=round><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx=12 cy=13 r=3.5 /></svg>'}</i><span>املا الإذن من صورة الورقة</span></div>` : ''}
+    const _loc = d.doc_type === 'extwh' ? (U.exwhName(d.wo_type) || '') : '';
+    setPage(top((d.isNew ? 'إذن جديد · ' : 'تعديل · ') + dt.ar + (_loc ? ' · ' + _loc : ''), 'كل حاجة تتعدل بعد الحفظ') + `${trashBar}${Extras.banner()}${d.isNew && !(Extras.flags) ? `<div class=qrb style="margin:12px 14px 0" onclick="A.psFor('${d.doc_type}')"><i>${'<svg viewBox="0 0 24 24" fill=none stroke=currentColor stroke-width=1.8 stroke-linecap=round stroke-linejoin=round><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx=12 cy=13 r=3.5 /></svg>'}</i><span>املا الإذن من صورة الورقة</span></div>` : ''}
 <div class=card><div class=row><div><label>رقم الإذن (NO)</label><input value="${e(d.doc_no)}" oninput="A.f('doc_no',this.value)" ${d.doc_type === 'pr' ? '' : 'inputmode=numeric'}></div><div><label>السنة</label><input value="${e(d.doc_year)}" oninput="A.f('doc_year',this.value)" inputmode=numeric></div></div>
 <div class=row><div><label>رقم السيستم (تكتبه بنفسك)</label><input placeholder="اتركه فاضي" value="${e(d.sys_no || '')}" oninput="A.f('sys_no',this.value)"></div><div><label>التاريخ</label><input class="${Extras.fl('doc_date').trim()}" type=date value="${e(d.doc_date || '')}" oninput="A.f('doc_date',this.value)"></div></div>
 <label>${d.doc_type === 'return' ? 'من (العميل / الجهة)' : 'العميل / الموقع'}</label><input class="${Extras.fl('customer').trim()}" value="${e(d.customer || '')}" oninput="A.f('customer',this.value)">
@@ -958,7 +980,15 @@ ${DB.mode === 'cloud' ? '<div class=card><button class="btn sm sec" onclick="A.c
   A.backupNow = () => guard(async () => { await DB.makeBackup('manual'); toast('النسخة اتعملت ✓'); settings(); });
   A.restore = id => askOnce('استعادة نسخة احتياطية', 'هترجّع كل البيانات زي ما كانت في النسخة دي. اللي اتضاف بعدها هيروح للسلة. هيتعمل نسخة قبل الاستعادة تلقائي. تكمل؟', () => guard(async () => { const snap = await DB.getBackup(id); await DB.applySnapshot(snap); await reload(); toast('اتعملت استعادة ✓'); settings(); }));
   A.restoreFile = inp => guard(async () => { const f = inp.files[0]; if (!f) return; let txt; if (/\.zip$/i.test(f.name)) { await Lib.load('jszip'); const z = await JSZip.loadAsync(await f.arrayBuffer()); txt = await z.file('data.json').async('string'); } else txt = await f.text(); const snap = JSON.parse(txt); if (!snap.documents || !snap.items) return alert('الملف مش نسخة صحيحة.'); if (!confirm(`نسخة فيها ${snap.documents.length} إذن و${snap.items.length} صنف. تستعيدها؟`)) return; await DB.applySnapshot(snap); await reload(); toast('اتعملت استعادة ✓'); settings(); });
-  A.undel = (t, id) => guard(async () => { await DB.restore(t, id); if (t === 'documents') await DB.restoreWhere('document_lines', 'document_id', id); if (t === 'items') await DB.restoreWhere('item_ids', 'item_id', id); await reload(); toast('اترجع ✓'); settings(); });
+  A.undel = (t, id) => guard(async () => {
+    await DB.restore(t, id);
+    if (t === 'documents') await DB.restoreWhere('document_lines', 'document_id', id);
+    if (t === 'items') await DB.restoreWhere('item_ids', 'item_id', id);
+    await reload();
+    toast('اترجع ✓');
+    // الاستعادة بترجّعه للرئيسية على طول، من غير ما يقفل البرنامج ويفتحه
+    try { if (location.hash && location.hash !== '#/' && location.hash !== '#') location.hash = '#/'; else await route(); } catch (x) { }
+  });
   A.logout = async () => {
     // always end up on the login screen: clear every "already in" flag first, then try the server sign-out (never let a failure block it)
     sessionStorage.removeItem('sg_ok'); localStorage.setItem('sg_out', '1');

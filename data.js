@@ -369,8 +369,18 @@
   };
 
   // ---------- photos ----------
-  DB.uploadPhoto = async function (blob) {
-    const name = 'ph/' + DB.ws + '/' + uid() + '.jpg';
+  DB.newPhotoName = function () { return 'ph/' + DB.ws + '/' + uid() + '.jpg'; };
+  // رفع في الخلفية: الحفظ ما بيستناش الرفع. لو النت قطع، الصورة بتتحط في الطابور وتترفع لوحدها
+  DB.uploadPhotoBg = function (blob, name, dataUrl) {
+    name = name || DB.newPhotoName();
+    return DB.uploadPhoto(blob, name).then(() => name).catch(() => {
+      try { if (dataUrl) enq({ t: 'photos', id: name, op: 'photo', name, data: dataUrl }); } catch (e) { }
+      try { offFire(); } catch (e) { }
+      return name;
+    });
+  };
+  DB.uploadPhoto = async function (blob, name0) {
+    const name = name0 || 'ph/' + DB.ws + '/' + uid() + '.jpg';
     if (!cloud) { const url = await new Promise(r => { const f = new FileReader(); f.onload = () => r(f.result); f.readAsDataURL(blob); }); D.photos[name] = url; persist(); return name; }
     if (DB.offline()) {
       const url = await new Promise(r => { const f = new FileReader(); f.onload = () => r(f.result); f.readAsDataURL(blob); });
@@ -490,6 +500,7 @@
     try { localStorage.setItem('phid:' + id, dataUrl); }
     catch (x) { try { DB.phTrim(); localStorage.setItem('phid:' + id, dataUrl); } catch (e) { } }
   };
+  DB.phIdDel = function (id) { try { if (id) localStorage.removeItem('phid:' + id); } catch (x) { } };
   DB.inlineOwn = async function (row) {
     try {
       if (!row || !row.image_path) return '';

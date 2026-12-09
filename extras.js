@@ -587,7 +587,7 @@ ${jardPaper(false)}
     q = +q;
     if (!(q > 0)) return H().toast('اكتب كمية صحيحة');
     const row = { id: DB.uid(), item_id: id, name: nm, type: type, qty: q, moved_on: U.today(), ts: Date.now() };
-    if (CLOUD()) { try { await DB.save('ext_moves', row); } catch (x) { H().toast('مش قادر يحفظ على السيرفر، اتأكد من النت'); return; } }
+    if (CLOUD()) { try { await DB.save('ext_moves', row); } catch (x) { H().toast('مش قادر يحفظ: ' + String((x && x.message) || x), 8000); return; } }
     else { const a = lsGet(EXK); a.unshift(row); lsSet(EXK, a.slice(0, 500)); }
     EXC.moves = [row].concat(EXC.moves || []); EXC.hydrated = true;
     const cart = exCart();
@@ -730,8 +730,15 @@ ${jardPaper(false)}
   }
   function exNewPage() {
     EXF.img = '';
-    page('ضيف صنف للخارجي', 'الصورة والاسم بس، والباقي اختياري', `<div style="padding:2px 16px 6px"><span class=chip onclick="A.go('#/ext')">‹ رجوع</span></div><input type=file id=exfile accept="image/*" capture=environment hidden onchange="A.exItemPhoto(this)"><div class=card style="padding:14px"><div id=exwrap>${exPhotoBox()}</div><div class=row style="margin-top:10px"><label class=btn style="display:block;text-align:center;margin:0">صوّر<input type=file accept="image/*" capture=environment hidden onchange="A.exItemPhoto(this)"></label><label class="btn sec" style="display:block;text-align:center;margin:0">من المعرض<input type=file accept="image/*" hidden onchange="A.exItemPhoto(this)"></label></div></div><div class=card style="padding:14px"><label style="font-size:13px;font-weight:800">اسم الصنف</label><input id=exname placeholder="فلانشة 6 بوصة 300#" style="width:100%;padding:14px;border:1px solid var(--line);border-radius:14px;background:var(--bg2);color:var(--tx);font-family:inherit;margin:6px 0 14px;font-size:15px"><label style="font-size:13px;font-weight:800">النوع أو المقاس</label><input id=excat placeholder="اختياري" style="width:100%;padding:14px;border:1px solid var(--line);border-radius:14px;background:var(--bg2);color:var(--tx);font-family:inherit;margin-top:6px;font-size:15px"><label style="font-size:13px;font-weight:800">الوصف بالإنجليزي (Description)</label><textarea id=exdesc dir=ltr placeholder="Write the full description in English" style="width:100%;min-height:90px;padding:14px;border:1px solid var(--line);border-radius:14px;background:var(--bg2);color:var(--tx);font-family:inherit;margin-top:6px;font-size:15px;text-align:left"></textarea><div class=sm style="margin-top:12px;line-height:1.7">الصورة دي اللي البرنامج بيعرف بيها القطعة بعد كده، خدها واضحة ومن قريب.</div></div><button class=btn style="margin-top:4px" onclick="A.exItemSave()">احفظ الصنف</button><div style="height:110px"></div>`, 'ext');
+    page('ضيف صنف للخارجي', 'الصورة والاسم بس، والباقي اختياري', `<div style="padding:2px 16px 6px"><span class=chip onclick="A.go('#/ext')">‹ رجوع</span></div><input type=file id=exfile accept="image/*" capture=environment hidden onchange="A.exItemPhoto(this)"><div class=card style="padding:14px"><div id=exwrap>${exPhotoBox()}</div><label class="btn" style="display:block;width:100%;box-sizing:border-box;text-align:center;margin:10px 0 0">من الجهاز<input type=file accept="image/*" hidden onchange="A.exItemPhoto(this)"></label></div><div class=card style="padding:14px"><label style="font-size:13px;font-weight:800">اسم الصنف</label><input id=exname placeholder="فلانشة 6 بوصة 300#" style="width:100%;padding:14px;border:1px solid var(--line);border-radius:14px;background:var(--bg2);color:var(--tx);font-family:inherit;margin:6px 0 14px;font-size:15px"><label style="font-size:13px;font-weight:800">العدد اللي عندك دلوقتي</label><div class=qstep><button class=qb type=button onclick="A.exQty(1)">+</button><input id=exqty class=qv inputmode=numeric value="0" oninput="A.exQty(0)"><button class=qb type=button onclick="A.exQty(-1)">−</button></div><div class=sm style="margin-top:6px;line-height:1.6">الرقم ده يبدأ بيه رصيد الصنف في الخارجي.</div><label style="font-size:13px;font-weight:800;display:block;margin-top:14px">النوع أو المقاس</label><input id=excat placeholder="اختياري" style="width:100%;padding:14px;border:1px solid var(--line);border-radius:14px;background:var(--bg2);color:var(--tx);font-family:inherit;margin-top:6px;font-size:15px"><label style="font-size:13px;font-weight:800;display:block;margin-top:14px">الوصف بالإنجليزي (Description)</label><textarea id=exdesc dir=ltr placeholder="Write the full description in English" style="width:100%;min-height:90px;padding:14px;border:1px solid var(--line);border-radius:14px;background:var(--bg2);color:var(--tx);font-family:inherit;margin-top:6px;font-size:15px;text-align:left"></textarea><div class=sm style="margin-top:12px;line-height:1.7">الصورة دي اللي البرنامج بيعرف بيها القطعة بعد كده، خدها واضحة ومن قريب.</div></div><button class=btn style="margin-top:4px" onclick="A.exItemSave()">احفظ الصنف</button><div style="height:110px"></div>`, 'ext');
   }
+  // ستايبر العدد في شاشة الصنف الخارجي (+ / − / كتابة)
+  A.exQty = d => {
+    const el = document.getElementById('exqty'); if (!el) return;
+    let v = parseInt(String(el.value || '0').replace(/[^\d]/g, ''), 10); if (!isFinite(v)) v = 0;
+    if (d) v += d;
+    el.value = Math.max(0, Math.min(99999, v));
+  };
   // رصيد الصنف في الخارجي = الداخل ناقص الخارج
   const exStock = id => {
     let net = 0;
@@ -789,6 +796,8 @@ ${jardPaper(false)}
     const pv = document.getElementById('exwrap'); if (pv) pv.innerHTML = exPhotoBox();
   });
   A.exItemSave = () => H().guard(async () => {
+    const qEl = document.getElementById('exqty');
+    const q0 = Math.max(0, Math.min(99999, parseInt(String((qEl && qEl.value) || '0').replace(/[^\d]/g, ''), 10) || 0));
     const nm = (document.getElementById('exname').value || '').trim();
     if (!nm) return H().toast('اكتب اسم الصنف');
     if (!EXF.img) return H().toast('صوّر الصنف الأول');
@@ -798,15 +807,33 @@ ${jardPaper(false)}
     // الصورة بتترفع كمان على سوبابيز (باسكت photos) عشان تتنزّل على أي جهاز تاني
     try { row.photo_path = await extUpload(EXF.img); } catch (x) { }
     if (CLOUD()) {
-      try { await DB.save('ext_items', row); }
+      const exTry = async r => DB.save('ext_items', r);
+      try { await exTry(row); }
       catch (x) {
         const m = String((x && x.message) || x || '');
-        if (row.descr && /descr/i.test(m)) { delete row.descr; try { await DB.save('ext_items', row); } catch (y) { return H().toast('مش قادر يحفظ على السيرفر، اتأكد من النت'); } H().toast('اتحفظ، بس الوصف محتاج سطر SQL'); }
-        else return H().toast('مش قادر يحفظ على السيرفر، اتأكد من النت');
+        // عمود photo_path لسه مش موجود في الجدول: بنحفظ من غيره بدل ما الحفظ كله يفشل
+        if (/photo_path/i.test(m)) {
+          const r2 = Object.assign({}, row); delete r2.photo_path;
+          try { await exTry(r2); } catch (y) { return H().toast('مش قادر يحفظ: ' + String((y && y.message) || y), 8000); }
+        }
+        else if (row.descr && /descr/i.test(m)) {
+          const r2 = Object.assign({}, row); delete r2.descr;
+          try { await exTry(r2); } catch (y) { return H().toast('مش قادر يحفظ: ' + String((y && y.message) || y), 8000); }
+          H().toast('اتحفظ، بس الوصف محتاج سطر SQL');
+        }
+        else return H().toast('مش قادر يحفظ: ' + m, 8000);
       }
     }
     else { const a = lsGet(EXI); a.unshift(row); lsSet(EXI, a); }
     EXC.items = [row].concat(EXC.items || []); EXC.hydrated = true;
+    // العدد اللي كتبه في الشاشة = رصيد ابتدائي (حركة دخول)، ومش بيتحسب بند في الإذن
+    if (q0 > 0) {
+      const mv = { id: DB.uid(), item_id: row.id, name: row.name_ar, type: 'entry', qty: q0, moved_on: U.today(), ts: Date.now(), note: 'رصيد ابتدائي' };
+      if (CLOUD()) {
+        try { await DB.save('ext_moves', mv); EXC.moves = [mv].concat(EXC.moves || []); }
+        catch (x) { H().toast('الصنف اتحفظ، بس العدد مش اتحفظ: ' + String((x && x.message) || x), 8000); }
+      } else { const a2 = lsGet(EXK); a2.unshift(mv); lsSet(EXK, a2.slice(0, 500)); EXC.moves = [mv].concat(EXC.moves || []); }
+    }
     EXF.img = '';
     H().toast('اتحفظ ✓');
     extPage();

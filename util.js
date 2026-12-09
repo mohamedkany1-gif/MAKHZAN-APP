@@ -13,6 +13,15 @@
     pr: { ar: 'طلب شراء', title: 'طلب شراء', en: 'Purchase Request', icon: '🛒' },
     extwh: { ar: 'المخازن الخارجي', title: 'المخازن الخارجي', en: 'External Warehouses', icon: '🏭' }
   };
+  // مواقع المخازن الخارجية (كل موقع بخانته) — الكود بيتخزن في wo_type
+  U.EXWH_LOCS = [
+    { code: 'NSR1', ar: 'نسر 1', en: 'NASR 1' },
+    { code: 'NSR2', ar: 'نسر 2', en: 'NASR 2' },
+    { code: 'NSR3', ar: 'نسر 3', en: 'NASR 3' },
+    { code: 'SQR', ar: 'صقر', en: 'SAQR' },
+    { code: 'KEN', ar: 'كينيا', en: 'KENYA' }
+  ];
+  U.exwhName = code => { const x = (U.EXWH_LOCS || []).find(l => l.code === code); return x ? x.ar : ''; };
   U.norm = function (s) {
     return String(s == null ? '' : s).toLowerCase()
       .replace(/[\u064B-\u065F\u0670\u0640]/g, '')
