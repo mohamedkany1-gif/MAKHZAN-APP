@@ -242,6 +242,8 @@
     row.id = row.id || uid();
     row.workspace_id = DB.ws;
     row.updated_at = now();
+    // مش بنبعت deleted_at فاضي: الحفظ المتأخر من نسخة قديمة كان بيرجّع الإذن الممسوح تاني
+    if (row.deleted_at == null) delete row.deleted_at;
     if (!cloud) {
       const i = D.t[t].findIndex(r => r.id === row.id);
       if (i >= 0) D.t[t][i] = Object.assign({}, D.t[t][i], row); else { row.created_at = now(); D.t[t].push(row); }
@@ -252,11 +254,23 @@
   };
   DB.saveMany = async function (t, rows) {
     if (!rows.length) return [];
-    rows = rows.map(r => Object.assign({}, r, { id: r.id || uid(), workspace_id: DB.ws, updated_at: now() }));
+    rows = rows.map(r => { const o = Object.assign({}, r, { id: r.id || uid(), workspace_id: DB.ws, updated_at: now() }); if (o.deleted_at == null) delete o.deleted_at; return o; });
     if (!cloud) { rows.forEach(r => { const i = D.t[t].findIndex(x => x.id === r.id); if (i >= 0) D.t[t][i] = Object.assign({}, D.t[t][i], r); else { r.created_at = now(); D.t[t].push(r); } }); persist(); return rows; }
     if (DB.offline()) { rows.forEach(r => cRow(t, r)); enq({ t, id: 'batch:' + uid(), op: 'up', rows }); offFire(); return rows; }
     for (let i = 0; i < rows.length; i += 400) chk(await sb.from(t).upsert(rows.slice(i, i + 400)));
     return rows;
+  };
+  // حفظ في الخلفية: لو الشبكة سقطت في نص الحفظ، الشغل بيتحط في الطابور ويتسجل أول ما النت يرجع
+  DB.queueSave = function (t, row, rows, gone) {
+    try {
+      const r0 = Object.assign({}, row, { workspace_id: DB.ws, updated_at: now() });
+      if (r0.deleted_at == null) delete r0.deleted_at;
+      enq({ t, id: r0.id, op: 'up', row: r0 });
+      if (rows && rows.length) enq({ t: 'document_lines', id: 'batch:' + uid(), op: 'up', rows: rows.map(r => Object.assign({}, r, { workspace_id: DB.ws, updated_at: now() })) });
+      (gone || []).forEach(oid => enq({ t: 'document_lines', id: oid, op: 'del', val: now() }));
+      offFire();
+      return true;
+    } catch (e) { return false; }
   };
   DB.setDeleted = async function (t, id, on) {
     const val = on ? now() : null;

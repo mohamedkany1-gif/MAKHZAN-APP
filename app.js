@@ -1,5 +1,5 @@
 (function () {
-  window.APP_VER = 'v193';
+  window.APP_VER = 'v195';
   const e = U.e, app = document.getElementById('app');
   const S = { items: [], ids: [], docs: [], lines: [], settings: {}, F: null, filter: 'all', q: '', iq: '', itype: '', sq: '', tplOpen: false };
   const A = window.A = window.A || {};
@@ -692,22 +692,41 @@ ${qtyRow(l, i)}
     const AUDF = ['created_by', 'created_by_name', 'updated_by', 'updated_by_name', 'updated_at'];
     const noAudit = () => { try { return localStorage.getItem('no_audit') === '1'; } catch (x) { return false; } };
     if (noAudit()) AUDF.forEach(k => { delete d[k]; });
-    try { await DB.save('documents', d); }
-    catch (e1) {
-      // الجدول لسه مفيهوش الأعمدة الجديدة: نحفظ من غيرها بدل ما الحفظ يفشل (وبنفتكرها عشان ما نكررهاش كل حفظ)
-      const msg = String((e1 && e1.message) || '');
-      if (!noAudit() && (/عمود/.test(msg) || /column/i.test(msg))) { try { localStorage.setItem('no_audit', '1'); } catch (x) { } }
-      console.warn('audit columns not ready', msg);
-      AUDF.forEach(k => { delete d[k]; });
-      await DB.save('documents', d);
-    }
-    await DB.saveMany('document_lines', rows);
     const keep = new Set(rows.map(r => r.id));
     const gone = F.orig.filter(oid => !keep.has(oid));
-    await Promise.all(gone.map(oid => DB.remove('document_lines', oid)));
     const dRow = Object.assign({}, d, { created_at: d.created_at || new Date().toISOString() });
+    const dSend = Object.assign({}, d);
+    // الحفظ بقى فوري: بنثبّت على الموبايل وبنروح على طول، والكتابة للسيرفر تكمّل في الخلفية
+    // (قبل كده كان بيستنى 3 طلبات على الشبكة، فأي نت تقيل كان بيقفل الشاشة ويطلع رسالة خطأ)
     quickApply({ docs: mergeRows(S.docs, [dRow]), lines: mergeRows(S.lines.filter(l => !gone.includes(l.id)), rows) });
     S.F = null; Extras.flags = null; Draft.clear(dk); toast('اتحفظ ✓'); A.go('#/doc/' + d.id);
+    const writeAll = async () => {
+      await Promise.all([
+        DB.save('documents', dSend),
+        DB.saveMany('document_lines', rows),
+        Promise.all(gone.map(oid => DB.remove('document_lines', oid)))
+      ]);
+    };
+    (async () => {
+      try {
+        try { await writeAll(); }
+        catch (e1) {
+          // الجدول لسه مفيهوش الأعمدة الجديدة: نحفظ من غيرها بدل ما الحفظ يفشل (وبنفتكرها عشان ما نكررهاش كل حفظ)
+          const m1 = String((e1 && e1.message) || '');
+          if (!noAudit() && (/عمود/.test(m1) || /column/i.test(m1))) {
+            try { localStorage.setItem('no_audit', '1'); } catch (x) { }
+            AUDF.forEach(k => { delete dSend[k]; });
+            await writeAll();
+          } else throw e1;
+        }
+      } catch (e2) {
+        const m2 = String((e2 && e2.message) || '');
+        const serverSaid = /عمود|column|صلاحية|الجلسة|تكرار|خانة|قيمة|مش موجود|صنف/.test(m2);
+        if (serverSaid) { H().toast('الحفظ اترفض: ' + m2, 8000); return; }
+        try { DB.queueSave('documents', dSend, rows, gone); } catch (x) { }
+        H().toast('اتحفظ على الموبايل ✓ وهيتسجل على السيرفر أول ما النت يرجع', 7000);
+      }
+    })();
   });
 
   // stretch the blank ruled rows so the sheet fills the A4 page (screen preview and print/PDF alike)
