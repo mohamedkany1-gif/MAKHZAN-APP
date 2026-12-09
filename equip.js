@@ -1049,6 +1049,12 @@
         }, Q.prefill || {});
 
     Q.prefill = null;
+    try {
+      const it0 = r ? Q.stockOf(r)[0] : null;
+      const sh0 = it0 ? (S().ids || S().item_ids || []).find(x => x.item_id === it0.id && x.kind === 'SHELF') : null;
+      EF._shelf0 = sh0 ? String(sh0.value || '') : '';
+      EF._shelf = EF._shelf0;
+    } catch (x) { EF._shelf0 = EF._shelf = ''; }
     draw();
   }
 
@@ -1058,7 +1064,7 @@
     page(
       r.isNew ? 'إضافة معدة' : 'تعديل معدة',
       'صورة المعدة لوحدها على خلفية بيضاء',
-      `<div class=card>${img(r)}<label>صورة المعدة</label><input type=file accept="image/*" onchange="A.eqPhoto(this)">${(r.image_path || r.img_inline) ? `<button class="btn red" style="margin-top:8px" onclick="A.eqPhotoDel()">امسح الصورة</button>` : ''}<label>القسم</label><select onchange="EQF('category',this.value)">${SECS.map(x => `<option${Q.secOfEq(r) === x[0] ? ' selected' : ''}>${x[0]}</option>`).join('')}</select><label>الاسم بالعربي</label><input value="${e(r.name_ar)}" oninput="EQF('name_ar',this.value)"><label>الاسم بالإنجليزي</label><input dir=ltr value="${e(r.name_en)}" oninput="EQF('name_en',this.value)"><label>الوظيفة</label><textarea oninput="EQF('function_text',this.value)">${e(r.function_text)}</textarea><label>شرح مختصر</label><textarea oninput="EQF('explanation',this.value)">${e(r.explanation)}</textarea><label>الأجزاء (افصل بفاصلة)</label><input value="${e(r.parts)}" oninput="EQF('parts',this.value)"></div><button class=btn onclick="A.eqSave()">حفظ</button>${r.isNew ? '' : '<button class="btn red" onclick="A.eqDel()">حذف</button>'}<button class="btn sec" onclick="history.back()">إلغاء</button>`
+      `<div class=card>${img(r)}<label>صورة المعدة</label><input type=file accept="image/*" onchange="A.eqPhoto(this)">${(r.image_path || r.img_inline) ? `<button class="btn red" style="margin-top:8px" onclick="A.eqPhotoDel()">امسح الصورة</button>` : ''}<label>القسم</label><select onchange="EQF('category',this.value)">${SECS.map(x => `<option${Q.secOfEq(r) === x[0] ? ' selected' : ''}>${x[0]}</option>`).join('')}</select><label>الاسم بالعربي</label><input value="${e(r.name_ar)}" oninput="EQF('name_ar',this.value)"><label>الاسم بالإنجليزي</label><input dir=ltr value="${e(r.name_en)}" oninput="EQF('name_en',this.value)"><label>الرف / المكان</label><input value="${e(r._shelf || '')}" placeholder="مثال: B-3" oninput="EQF('_shelf',this.value)"><label>الوظيفة</label><textarea oninput="EQF('function_text',this.value)">${e(r.function_text)}</textarea><label>شرح مختصر</label><textarea oninput="EQF('explanation',this.value)">${e(r.explanation)}</textarea><label>الأجزاء (افصل بفاصلة)</label><input value="${e(r.parts)}" oninput="EQF('parts',this.value)"></div><button class=btn onclick="A.eqSave()">حفظ</button>${r.isNew ? '' : '<button class="btn red" onclick="A.eqDel()">حذف</button>'}<button class="btn sec" onclick="history.back()">إلغاء</button>`
     );
 
     try {
@@ -1117,6 +1123,8 @@
     }
 
     delete row.isNew;
+    delete row._shelf;
+    delete row._shelf0;
     delete row._oldPhoto;
     delete row.pend;
     delete row.gallery;
@@ -1124,6 +1132,17 @@
     delete row.img_inline;
 
     await DB.save(TB, row);
+    try {
+      const nv = String(EF._shelf || '').trim();
+      if (nv && nv !== String(EF._shelf0 || '').trim()) {
+        let it = Q.stockOf(row)[0];
+        if (!it) { it = { id: DB.uid(), name: row.name_ar, item_type: row.name_ar }; await DB.save('items', it); }
+        const ex = (S().ids || S().item_ids || []).find(x => x.item_id === it.id && x.kind === 'SHELF');
+        if (ex) await DB.saveMany('item_ids', [Object.assign({}, ex, { value: nv })]);
+        else await DB.saveMany('item_ids', [{ id: DB.uid(), item_id: it.id, kind: 'SHELF', value: nv }]);
+        try { await H().reload(); } catch (x) { }
+      }
+    } catch (x) { H().toast('الرف ما اتحفظش: ' + String((x && x.message) || x)); }
     if (EF._oldPhoto && EF._oldPhoto !== row.image_path) { photoDel(EF._oldPhoto); EF._oldPhoto = null; }
     Q.invalidate();
 
@@ -1211,6 +1230,27 @@
       )));
     }, { passive: true });
   }
+
+  // فتح الكارت على لمسة واحدة: لو القايمة اتعاد رسمها بين الضغطة والرفع، الضغطة ما كانتش بتتحسب وكنت بتدوس تاني
+  (function () {
+    let T = null;
+    const idOf = el => { const c = el && el.closest && el.closest('.eqc'); const m = c && /A\.go\('([^']+)'\)/.exec(c.getAttribute('onclick') || ''); return m ? m[1] : null; };
+    document.addEventListener('touchstart', ev => {
+      const t = ev.touches[0]; const h = idOf(ev.target);
+      T = h && ev.touches.length === 1 ? { h, x: t.clientX, y: t.clientY, t: Date.now(), sy: window.scrollY } : null;
+      try { const c = ev.target.closest && ev.target.closest('.eqc'); if (c) c.classList.add('eqp'); } catch (x) { }
+    }, { passive: true });
+    const clr = () => { try { document.querySelectorAll('.eqp').forEach(c => c.classList.remove('eqp')); } catch (x) { } };
+    document.addEventListener('touchmove', clr, { passive: true });
+    document.addEventListener('touchcancel', () => { T = null; clr(); }, { passive: true });
+    document.addEventListener('touchend', ev => {
+      clr();
+      const s0 = T; T = null; if (!s0) return;
+      const t = ev.changedTouches[0];
+      if (Math.abs(t.clientX - s0.x) > 10 || Math.abs(t.clientY - s0.y) > 10 || Date.now() - s0.t > 450 || Math.abs((window.scrollY || 0) - s0.sy) > 4) return;
+      if (location.hash !== s0.h) A.go(s0.h);
+    }, { passive: true });
+  })();
 
   Q.chip = () => `<span onclick="A.go('#/items')">المخزن</span>`;
 })();

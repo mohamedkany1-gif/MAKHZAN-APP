@@ -1,5 +1,5 @@
 (function () {
-  window.APP_VER = 'v173';
+  window.APP_VER = 'v176';
   const e = U.e, app = document.getElementById('app');
   const S = { items: [], ids: [], docs: [], lines: [], settings: {}, F: null, filter: 'all', q: '', iq: '', itype: '', sq: '', tplOpen: false };
   const A = window.A = window.A || {};
@@ -60,6 +60,9 @@
     BC_T = setTimeout(() => { try { DB.kvPut('sg_boot_cache', JSON.stringify({ v: 1, ts: Date.now(), user: { id: DB.user.id, email: DB.user.email, user_metadata: DB.user.user_metadata }, ws: DB.ws, isAdmin: DB.isAdmin, items: S.items, ids: S.ids, docs: S.docs, lines: S.lines, settings: S.settings })); } catch (x) { } }, 400);
   }
   const dataSig = () => [S.items, S.ids, S.docs, S.lines].map(a => a.length + ':' + a.reduce((m, r) => { const t = r.updated_at || r.created_at || ''; return t > m ? t : m; }, '')).join('|') + '|' + JSON.stringify(S.settings).length;
+  // الحفظ بيظهر على طول: بنحدّث نسخة الموبايل بنفس اللي اتكتب، والتحديث الكامل من السيرفر يكمل وراه
+  const mergeRows = (arr, rows) => { const m = new Map(rows.map(r => [r.id, r])); const seen = new Set(); const out = arr.map(r => { if (m.has(r.id)) { seen.add(r.id); return Object.assign({}, r, m.get(r.id)); } return r; }); rows.forEach(r => { if (!seen.has(r.id)) out.push(r); }); return out; };
+  const quickApply = (p) => { try { applyData([p.items || S.items, p.ids || S.ids, p.docs || S.docs, p.lines || S.lines, S.settings]); saveBootCache(); } catch (x) { } setTimeout(() => { reload().catch(() => { }); }, 400); };
   async function reload(bg) {
     const L = bg && DB.raw ? DB.raw : DB;
     const r = await Promise.all([L.list('items'), L.list('item_ids'), L.list('documents'), L.list('document_lines'), L.getSettings()]);
@@ -374,7 +377,7 @@
     const sh = document.querySelector('#printRoot .sheet'); if (sh) A.fitSheet(sh, true);
     const nm = (d.doc_type || 'doc') + '_' + (d.doc_no || 'draft') + '_' + (d.doc_year || '') + (d.revision > 1 ? '_r' + d.revision : '') + '.pdf';
     toast('اتسجل: مستني موافقة ' + to);
-    try { await U.pdfPreview(nm, document.getElementById('printRoot').innerHTML); } catch (x) { U.pdfFail(x); }
+    try { await U.pdfPreview(nm, document.getElementById('printRoot').innerHTML, true); } catch (x) { U.pdfFail(x); }
   });
   A.apprMark = (id, st) => guard(async () => {
     apprSet(id, { st: st, dt: st ? new Date().toISOString() : null });
@@ -649,8 +652,11 @@ ${qtyRow(l, i)}
     }
     await DB.saveMany('document_lines', rows);
     const keep = new Set(rows.map(r => r.id));
-    for (const oid of F.orig) if (!keep.has(oid)) await DB.remove('document_lines', oid);
-    await reload(); S.F = null; Extras.flags = null; Draft.clear(dk); toast('اتحفظ ✓'); A.go('#/doc/' + d.id);
+    const gone = F.orig.filter(oid => !keep.has(oid));
+    await Promise.all(gone.map(oid => DB.remove('document_lines', oid)));
+    const dRow = Object.assign({}, d, { created_at: d.created_at || new Date().toISOString() });
+    quickApply({ docs: mergeRows(S.docs, [dRow]), lines: mergeRows(S.lines.filter(l => !gone.includes(l.id)), rows) });
+    S.F = null; Extras.flags = null; Draft.clear(dk); toast('اتحفظ ✓'); A.go('#/doc/' + d.id);
   });
 
   // stretch the blank ruled rows so the sheet fills the A4 page (screen preview and print/PDF alike)
@@ -780,8 +786,8 @@ ${!i.isNew ? Extras.timeline(i) : ''}
     if (dup && !confirm('فيه صنف بنفس الاسم والموديل والمقاس. تحفظ برضه؟')) return;
     await DB.save('items', i);
     const rows = IF.ids.filter(x => (x.value || '').trim()).map(x => ({ id: x.id, item_id: i.id, kind: x.kind, value: x.value.trim() })); if (IF.sec) rows.push({ id: IF.secId, item_id: i.id, kind: 'SECTION', value: IF.sec });
-    await DB.saveMany('item_ids', rows); const keep = new Set(rows.map(r => r.id)); for (const o of IF.origIds) if (!keep.has(o)) await DB.remove('item_ids', o);
-    await reload(); toast('اتحفظ ✓'); A.go('#/items');
+    await DB.saveMany('item_ids', rows); const keep = new Set(rows.map(r => r.id)); const gone = [...IF.origIds].filter(o => !keep.has(o)); await Promise.all(gone.map(o => DB.remove('item_ids', o)));
+    quickApply({ items: mergeRows(S.items, [Object.assign({}, i, { created_at: i.created_at || new Date().toISOString() })]), ids: mergeRows(S.ids.filter(x => !gone.includes(x.id)), rows) }); toast('اتحفظ ✓'); A.go('#/items');
   });
   A.delItem = () => {
     const it = (IF && IF.item) || {};

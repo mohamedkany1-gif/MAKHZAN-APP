@@ -94,7 +94,7 @@
   // The PDF file itself is built in the background and is ready by the time "مشاركة" is tapped.
   // Preview opens at once: the A4 sheet is shown as live HTML inside an isolated frame (no rasterising, no waiting).
   // The PDF file itself is built in the background and is ready by the time "مشاركة" is tapped.
-  U.pdfPreview = async function (name, html) {
+  U.pdfPreview = async function (name, html, auto) {
     const old = document.getElementById('pdfPv'); if (old) old.remove();
     let css = '';
     try { css = await U.pdfCss(); } catch (x) { }
@@ -147,6 +147,7 @@
       catch (e) { alert('ما اتحفظش: ' + String((e && e.message) || e)); }
       finally { sv.disabled = false; sv.textContent = lbl; }
     };
+    if (auto) { build().then(() => setTimeout(() => { try { sv.onclick(); } catch (e) { } }, 250)).catch(() => { }); }
     return ov;
   };
   U.pdfFail = function (x) {

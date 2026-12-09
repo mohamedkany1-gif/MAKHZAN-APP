@@ -597,3 +597,6 @@ input,textarea,select,[contenteditable="true"]{-webkit-user-select:text;user-sel
 
 /* الزرار الدايري (تحميل الصور) في الهيدر: نحجزله مكانه عشان الكلام ما يعديش تحته */
 /*pad-off*/
+
+.eqc{touch-action:manipulation;-webkit-tap-highlight-color:transparent;transition:transform .08s}
+.eqc.eqp{transform:scale(.97);background:#F3F5F8}
