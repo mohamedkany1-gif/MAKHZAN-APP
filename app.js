@@ -1,5 +1,5 @@
 (function () {
-  window.APP_VER = 'v170';
+  window.APP_VER = 'v173';
   const e = U.e, app = document.getElementById('app');
   const S = { items: [], ids: [], docs: [], lines: [], settings: {}, F: null, filter: 'all', q: '', iq: '', itype: '', sq: '', tplOpen: false };
   const A = window.A = window.A || {};
@@ -108,6 +108,7 @@
         PERF.photoJobs.get(path).then(u => { if (!im.isConnected) return; if (u) { im.src = u; im.dataset.loaded = '1'; } else if (im.dataset.fb) { im.src = im.dataset.fb; im.dataset.loaded = '1'; im.removeAttribute('data-p'); } });
       });
     }
+    try { if (window.EQ_OWN) window.EQ_OWN(); } catch (x) { }
     document.querySelectorAll('.scale[data-fit]').forEach(sc => { const sh = sc.firstElementChild; if (!sh || sh.dataset.fitted === '1') return; A.fitSheet(sh, false); sh.style.zoom = '0.8'; sh.dataset.fitted = '1'; });
   }
 
@@ -345,6 +346,69 @@
     q('dc1').onclick = () => { close(); onYes(); };
   }
   A.askOnce = askOnce;
+
+  // ---------- موافقة طلب الشراء (PUF-10-01) ----------
+  const apprAll = () => { S.settings = S.settings || {}; S.settings.appr = S.settings.appr || {}; return S.settings.appr; };
+  const apprOf = id => apprAll()[id] || null;
+  const apprSet = (id, patch) => { const o = apprAll(); o[id] = Object.assign({}, o[id] || {}, patch); DB.saveSettings(S.settings).catch(() => { }); };
+  const APPR_TO = ['المدير', 'صاحب الشركة'];
+  A.apprPick = id => {
+    const wrap = document.createElement('div');
+    wrap.style.cssText = 'position:fixed;inset:0;z-index:2147483600;background:rgba(15,27,45,.55);display:flex;align-items:flex-end;justify-content:center';
+    wrap.innerHTML = '<div style="background:#fff;border-radius:18px 18px 0 0;width:100%;max-width:520px;padding:16px 16px calc(16px + var(--nbh,0px));direction:rtl">'
+      + '<div style="font-size:16px;font-weight:800;color:#0F1B2D;margin-bottom:10px">هيتبعت لمين؟</div>'
+      + APPR_TO.map((t, i) => '<button data-i="' + i + '" style="width:100%;border:1px solid #cbd5e1;border-radius:14px;background:#fff;color:#0F1B2D;font-weight:800;font-size:15px;padding:14px;margin-bottom:8px;font-family:inherit">' + t + '</button>').join('')
+      + '<button data-c="1" style="width:100%;border:0;border-radius:14px;background:#F3F5F8;color:#475569;font-weight:700;font-size:15px;padding:13px;font-family:inherit">إلغاء</button></div>';
+    document.body.appendChild(wrap);
+    const close = () => { if (wrap.parentNode) wrap.parentNode.removeChild(wrap); };
+    wrap.addEventListener('click', ev => {
+      const b = ev.target.closest('button'); if (!b) return;
+      if (b.dataset.c) return close();
+      const to = APPR_TO[+b.dataset.i]; close(); A.apprSend(id, to);
+    });
+  };
+  A.apprSend = (id, to) => guard(async () => {
+    apprSet(id, { st: 'wait', to: to, at: new Date().toISOString() });
+    docView(id);
+    const d = S.docs.find(x => x.id === id) || {};
+    const sh = document.querySelector('#printRoot .sheet'); if (sh) A.fitSheet(sh, true);
+    const nm = (d.doc_type || 'doc') + '_' + (d.doc_no || 'draft') + '_' + (d.doc_year || '') + (d.revision > 1 ? '_r' + d.revision : '') + '.pdf';
+    toast('اتسجل: مستني موافقة ' + to);
+    try { await U.pdfPreview(nm, document.getElementById('printRoot').innerHTML); } catch (x) { U.pdfFail(x); }
+  });
+  A.apprMark = (id, st) => guard(async () => {
+    apprSet(id, { st: st, dt: st ? new Date().toISOString() : null });
+    docView(id);
+    toast(st === 'ok' ? 'اتسجل: اتوافق عليه' : st === 'no' ? 'اتسجل: مرفوض' : 'اتشالت الحالة');
+  });
+  A.apprPhoto = async (inp, id) => guard(async () => {
+    const f = inp.files[0]; if (!f) return;
+    const b = await U.resizeImage(f, 1400); const p = await DB.uploadPhoto(b);
+    apprSet(id, { img: p }); docView(id); toast('الصورة اتحفظت');
+  });
+  function apprCard(d) {
+    const a = apprOf(d.id) || {}, st = a.st || '';
+    const dt = a.dt ? U.fmtDate(String(a.dt).slice(0, 10)) : '';
+    const at = a.at ? U.fmtDate(String(a.at).slice(0, 10)) : '';
+    const days = (a.at && st === 'wait') ? Math.floor((Date.now() - new Date(a.at).getTime()) / 864e5) : 0;
+    const PS = 'display:inline-block;border-radius:10px;padding:4px 11px;font-size:12px;font-weight:800;white-space:nowrap';
+    const pill = st === 'ok' ? '<span style="' + PS + ';background:#E8F6EE;color:#15803d;border:1px solid #B7E3C8">اتوافق عليه ✓</span>'
+      : st === 'no' ? '<span style="' + PS + ';background:#FDECEC;color:#b91c1c;border:1px solid #F3C3C3">مرفوض</span>'
+        : st === 'wait' ? '<span style="' + PS + ';background:#FFF7E6;color:#8a5a00;border:1px solid #F5D08A">مستني موافقة</span>'
+          : '<span style="' + PS + ';background:#F3F5F8;color:#556070;border:1px solid #E1E6EE">لسه ما اتبعتش</span>';
+    const info = (a.to ? '<div class=fb><small>اتبعت لـ</small><b>' + e(a.to) + '</b></div>' : '')
+      + (at ? '<div class=fb><small>تاريخ الإرسال</small><b>' + e(at) + '</b></div>' : '')
+      + (dt ? '<div class=fb><small>تاريخ الرد</small><b>' + e(dt) + '</b></div>' : '');
+    const sendBtn = '<button class="btn red" style="margin:6px 0" onclick="A.apprPick(\'' + d.id + '\')">' + (st ? 'إرسال تاني' : 'إرسال للموافقة') + '</button>';
+    const photoBtn = '<button class="btn sec" style="margin:6px 0" onclick="document.getElementById(\'apin-' + d.id + '\').click()">صورة الرد</button>'
+      + '<input id="apin-' + d.id + '" type=file accept="image/*" hidden onchange="A.apprPhoto(this,\'' + d.id + '\')">';
+    const markBtns = st === 'wait' ? '<div class=row style="margin:0"><button class="btn red" style="margin:6px 0" onclick="A.apprMark(\'' + d.id + '\',\'ok\')">اتوافق عليه</button><button class="btn sec" style="margin:6px 0" onclick="A.apprMark(\'' + d.id + '\',\'no\')">مرفوض</button></div>' : '';
+    const undo = (st === 'ok' || st === 'no') ? '<div style="text-align:center;margin-top:6px"><span class=sm style="text-decoration:underline;cursor:pointer" onclick="A.apprMark(\'' + d.id + '\',\'\')">إرجاع لمستني موافقة</span></div>' : '';
+    const late = days >= 7 ? '<div class=sm style="color:#b91c1c;margin-top:6px">الطلب واقف من ' + days + ' يوم</div>' : '';
+    const img = a.img ? '<div style="margin-top:8px"><b style="font-size:13px">رد المدير</b><img class=ph data-p="' + e(a.img) + '" style="height:auto;margin-top:6px;max-height:220px;object-fit:contain"></div>' : '';
+    return '<div class=card><div class=hd><b>الموافقة</b>' + pill + '</div><div class=fgrid style="margin-top:8px">' + info + '</div>' + late
+      + (st ? '<div class=row style="margin:0">' + sendBtn + photoBtn + '</div>' : sendBtn) + markBtns + undo + img + '</div>';
+  }
 
   A.dropDraft = k => {
     const x = Draft.take(k); if (!x) return;
@@ -634,7 +698,7 @@ ${qtyRow(l, i)}
     try { if (window.U && U.pdfWarm) U.pdfWarm(); } catch (x) { }
     setPage(top((U.DOC_TYPES[d.doc_type] || {}).ar + ' · ' + (d.doc_no || '—'), (d.revision > 1 ? 'مراجعة ' + d.revision + ' · ' : '') + U.fmtDate(d.doc_date)) + `
 <div class=card><div class=hd><b>بيانات الإذن</b><span class=ok>${e((U.DOC_TYPES[d.doc_type]||{}).en||'')}</span></div><div class=fgrid><div class=fb><small>رقم الإذن</small><b>${e(d.doc_no||'—')}</b></div><div class=fb><small>التاريخ</small><b>${e(U.fmtDate(d.doc_date))}</b></div><div class=fb><small>العميل</small><b>${e(d.customer||'—')}</b></div><div class=fb><small>عدد البنود</small><b>${lines.length}</b></div><div class=fb><small>المعدة</small><b>${e(d.eq_description||'—')}</b></div><div class=fb><small>رقم النظام</small><b>${e(d.sys_no||'—')}</b></div>${d.created_by_name ? `<div class=fb><small>أنشأه</small><b>${e(d.created_by_name)}</b></div>` : ''}${d.updated_by_name ? `<div class=fb><small>آخر تعديل</small><b>${e(d.updated_by_name)}</b></div>` : ''}</div></div>
-<div class=row style="margin:0 14px"><button class="btn red" style="margin:6px 0" onclick="A.print()">طباعة PDF</button><button class="btn red" style="margin:6px 0" onclick="A.xlsx('${id}')">تصدير إكسيل</button></div>
+${d.doc_type === 'pr' ? apprCard(d) : ''}<div class=row style="margin:0 14px"><button class="btn red" style="margin:6px 0" onclick="A.print()">طباعة PDF</button><button class="btn red" style="margin:6px 0" onclick="A.xlsx('${id}')">تصدير إكسيل</button></div>
 <div class=card style="padding:8px"><div class=hd><b>معاينة الورقة</b><button class="btn sm sec" style="margin:0" onclick="A.sheetFull('${id}')">ملء الشاشة</button></div><div class="scale pvbox" data-fit>${html}</div><div class=sm style="margin-top:6px">اسحب الورقة لرؤية باقيها، أو افتحها ملء الشاشة وقرّب بإصبعين.</div></div>
 <div class=row style="margin:0 14px"><button class="btn sec" style="margin:6px 0" onclick="A.go('#/doc/${id}/edit')">تعديل</button><button class="btn sec" style="margin:6px 0;color:#ff6b76;border-color:#ff6b76" onclick="A.delDoc('${id}')">حذف</button></div>
 ${d.photo_path ? `<div class=card><b>صورة الورقة الأصلية</b><img class=ph data-p="${e(d.photo_path)}" style="height:auto;margin-top:6px"></div>` : ''}

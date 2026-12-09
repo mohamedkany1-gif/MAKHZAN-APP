@@ -440,11 +440,32 @@
     catch (x) { try { DB.phTrim(); localStorage.setItem('ph:' + path, dataUrl); } catch (e) { } }
   };
   const toData = blob => new Promise(res => { try { const f = new FileReader(); f.onload = () => res(f.result); f.onerror = () => res(''); f.readAsDataURL(blob); } catch (x) { res(''); } });
+  // نسخة الصورة محفوظة على الموبايل مربوطة بالصنف نفسه، فالقايمة بتعرضها فورًا من غير أي طلب
+  DB.phIdGet = function (id) { try { return id ? (localStorage.getItem('phid:' + id) || '') : ''; } catch (x) { return ''; } };
+  DB.phIdSave = function (id, dataUrl) {
+    if (!id || !dataUrl) return;
+    try { localStorage.setItem('phid:' + id, dataUrl); }
+    catch (x) { try { DB.phTrim(); localStorage.setItem('phid:' + id, dataUrl); } catch (e) { } }
+  };
+  DB.inlineOwn = async function (row) {
+    try {
+      if (!row || !row.image_path) return '';
+      const k = row.id || row.image_path;
+      const had = DB.phIdGet(k); if (had) return had;
+      const u = await DB.photoUrl(row.image_path); if (!u) return '';
+      const r = await fetch(u); if (!r || !r.ok) return '';
+      const bl = await r.blob(); if (!bl || !bl.size || bl.size > 160000) return '';
+      const d = await toData(bl); if (!d || d.length < 100) return '';
+      DB.phIdSave(k, d);
+      try { DB.phSave(row.image_path, d); } catch (x) { }
+      return d;
+    } catch (x) { return ''; }
+  };
   DB.resetDemo = function () { localStorage.removeItem(KEY); location.reload(); };
   DB._demoData = () => D;
   // fast boot: the app opens from the saved copy while sign-in and sync run in the background; any data call waits for that (DB._gate)
   DB.raw = { list: DB.list, getSettings: DB.getSettings };
-  const NOGATE = new Set(['init', 'login', 'logout', 'nameToEmail', 'kvPut', 'kvGet', 'step', 'raw', 'resetDemo', 'uid', 'now', 'pbSave', 'pbDel', 'phGet', 'phSave', 'phTrim']);
+  const NOGATE = new Set(['init', 'login', 'logout', 'nameToEmail', 'kvPut', 'kvGet', 'step', 'raw', 'resetDemo', 'uid', 'now', 'pbSave', 'pbDel', 'phGet', 'phSave', 'phTrim', 'phIdGet', 'phIdSave']);
   Object.keys(DB).forEach(k => {
     const f = DB[k]; if (typeof f !== 'function' || NOGATE.has(k)) return;
     DB[k] = function () { const a = arguments, g = DB._gate; return g ? g.then(() => f.apply(DB, a), () => f.apply(DB, a)) : f.apply(DB, a); };

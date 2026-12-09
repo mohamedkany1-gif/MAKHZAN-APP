@@ -137,7 +137,7 @@
   const img = (r, th) => {
     // الصورة اللي المستخدم رفعها بتغلب الصورة الأصلية المدمجة في الكود
     if (r.image_path) {
-      const L = (DB.phGet ? DB.phGet(r.image_path) : '');
+      const L = (DB.phIdGet ? DB.phIdGet(r.id) : '') || (DB.phGet ? DB.phGet(r.image_path) : '');
       if (L) return `<img class="eqi ph" src="${e(L)}">`;
       return `<img class="eqi ph" data-p="${e(r.image_path)}"${r.img_inline ? ` src="${e(r.img_inline)}"` : ''} onerror="A.phFail(this)">`;
     }
@@ -916,6 +916,25 @@
     A.go('#/items');
   }
 
+  // مرة واحدة لكل صف: صورة المستخدم تتكتب جوه الصف، فالقايمة متستناش حاجة بعد كده
+  let OWNQ = false;
+  async function ownAll() {
+    if (OWNQ) return; OWNQ = true;
+    try {
+      const rows = (S().equip || []).filter(r => r && r.image_path && !(DB.phIdGet && DB.phIdGet(r.id)));
+      for (const r of rows) {
+        const d = await DB.inlineOwn(r);
+        if (!d) continue;
+        try {
+          document.querySelectorAll('img[data-p]').forEach(im => {
+            if (im.dataset.p === r.image_path) { im.src = d; im.removeAttribute('data-p'); im.dataset.loaded = '1'; }
+          });
+        } catch (x) { }
+      }
+    } catch (x) { }
+    OWNQ = false;
+  }
+  try { window.EQ_OWN = ownAll; } catch (x) { }
   A.eqq = v => {
     q = v;
     const l = S().equip.filter(r => !v || U.fuzzy(v, text(r)) > 0);
@@ -926,6 +945,7 @@
         try { i.src = await (DB.photoLocal ? DB.photoLocal(i.dataset.p) : DB.photoUrl(i.dataset.p)); } catch (x) { }
       });
     } catch (x) {}
+    try { ownAll(); } catch (x) { }
   };
 
   async function view(id) {
@@ -1046,6 +1066,7 @@
         if (!i.src) { try { i.src = await (DB.photoLocal ? DB.photoLocal(i.dataset.p) : DB.photoUrl(i.dataset.p)); } catch (x) { } }
       });
     } catch (x) {}
+    try { ownAll(); } catch (x) { }
   }
 
   window.EQF = (k, v) => {
@@ -1060,9 +1081,16 @@
     const f = inp.files[0];
     if (!f) return;
     const prev = EF.image_path || EF._oldPhoto || null;
-    EF.image_path = await DB.uploadPhoto(await U.resizeImage(f, 900));
+    const bl = await U.resizeImage(f, 900);
+    EF.image_path = await DB.uploadPhoto(bl);
     if (prev && prev !== EF.image_path) EF._oldPhoto = prev;
     EF.img_inline = null;
+    try {
+      if (bl && bl.size < 160000) {
+        const d = await new Promise(res => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = () => res(''); fr.readAsDataURL(bl); });
+        if (d && d.length > 100) { DB.phIdSave(EF.id, d); DB.phSave(EF.image_path, d); }
+      }
+    } catch (x) { }
     draw();
   });
 
