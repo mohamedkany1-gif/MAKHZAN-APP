@@ -910,19 +910,24 @@
 
     const B = () => H().blankLine();
     const L = [];
+    const dsc = String(r.descr || r.name_en || r.name_ar || '').trim();
 
-    if (sns.length > 1 && sns.length === qty) {
-      sns.forEach(s => L.push(Object.assign(B(), {
-        description: r.name_ar,
-        qty: 1,
-        sn: s
-      })));
+    // لو مفيش SN مكتوب، نجيبه أوتوماتيك من الأرقام المسجلة على المعدة
+    let auto = [];
+    if (!sns.length) {
+      try {
+        auto = (Q.stockOf(r) || []).map(i => (S().item_ids || S().ids || []).filter(x => x.item_id === i.id && x.kind === 'SN').map(x => x.value)).reduce((a, b) => a.concat(b), []).filter(Boolean);
+      } catch (x) { auto = []; }
+    }
+
+    if (auto.length && auto.length === qty) {
+      auto.forEach(s => L.push(Object.assign(B(), { description: dsc, qty: 1, sn: s, item_id: r.id })));
+    } else if (auto.length) {
+      L.push(Object.assign(B(), { description: dsc, qty, sn: auto.join(', '), item_id: r.id }));
+    } else if (sns.length > 1 && sns.length === qty) {
+      sns.forEach(s => L.push(Object.assign(B(), { description: dsc, qty: 1, sn: s, item_id: r.id })));
     } else {
-      L.push(Object.assign(B(), {
-        description: r.name_ar,
-        qty,
-        sn: sns.join(', ')
-      }));
+      L.push(Object.assign(B(), { description: dsc, qty, sn: sns.join(', '), item_id: r.id }));
     }
 
     A.eqMove('entry', r.name_ar, '', L);
@@ -1049,7 +1054,7 @@
     page(
       r.name_ar,
       e(r.name_en || ''),
-      `<div class="card eqd"><div class=eqz onclick="A.eqZoom(this)">${img(big)}${(big.img_inline || r.image_path) ? '<span class=eqh>اضغط للتكبير</span>' : ''}</div>${g && g.length > 1 ? `<div class=eqt>${g.map((x, i) => `<span class="chip ${i === GI ? 'on' : ''}" onclick="A.eqG(${i})">${e(x.label)}</span>`).join('')}</div>${thumbs}` : ''}${c.credit ? `<div class=eqcr>صورة: ${e(c.credit)}${c.license ? ' · ' + e(c.license) : ''}${c.source_url ? ` · <a href="${e(c.source_url)}" target=_blank rel=noopener>المصدر</a>` : ''}</div>` : ''}<h3>${e(r.name_ar)}${r.name_en ? ` - <bdi dir=ltr style="color:#6b7790;display:inline-block;max-width:100%">${e(r.name_en)}</bdi>` : ''}</h3>${typeLn(r)}<label>الوظيفة</label><p>${e(r.function_text || '—')}</p><label>شرح مختصر</label><p>${e(r.explanation || '—')}</p>${parts.length ? `<label>الأجزاء</label><div>${parts.map(p => `<span class=chip>${e(p)}</span>`).join('')}</div>` : ''}</div>${stockBlock(r)}<button class=btn onclick="A.go('#/equip/${r.id}/edit')">تعديل</button><button class="btn sec" onclick="A.go('#/items')">رجوع للمخزن</button>`
+      `<div class="card eqd"><div class=eqz onclick="A.eqZoom(this)">${img(big)}${(big.img_inline || r.image_path) ? '<span class=eqh>اضغط للتكبير</span>' : ''}</div>${g && g.length > 1 ? `<div class=eqt>${g.map((x, i) => `<span class="chip ${i === GI ? 'on' : ''}" onclick="A.eqG(${i})">${e(x.label)}</span>`).join('')}</div>${thumbs}` : ''}${c.credit ? `<div class=eqcr>صورة: ${e(c.credit)}${c.license ? ' · ' + e(c.license) : ''}${c.source_url ? ` · <a href="${e(c.source_url)}" target=_blank rel=noopener>المصدر</a>` : ''}</div>` : ''}<h3>${e(r.name_ar)}${r.name_en ? ` - <bdi dir=ltr style="color:#6b7790;display:inline-block;max-width:100%">${e(r.name_en)}</bdi>` : ''}</h3>${typeLn(r)}<label>الوظيفة</label><p>${e(r.function_text || '—')}</p><label>شرح مختصر</label><p>${e(r.explanation || '—')}</p>${r.descr ? `<label>الوصف</label><p dir=ltr style="text-align:left">${e(r.descr)}</p>` : ''}${parts.length ? `<label>الأجزاء</label><div>${parts.map(p => `<span class=chip>${e(p)}</span>`).join('')}</div>` : ''}</div>${stockBlock(r)}<button class=btn onclick="A.go('#/equip/${r.id}/edit')">تعديل</button><button class="btn sec" onclick="A.go('#/items')">رجوع للمخزن</button>`
     );
   }
 
@@ -1088,7 +1093,7 @@
     Q.itPre = {
       name: r.name_ar,
       item_type: r.name_ar,
-      description: r.function_text || ''
+      description: (r.descr || r.function_text || '')
     };
 
     Q.itSec = Q.secOfEq(r);
@@ -1184,7 +1189,7 @@
     page(
       r.isNew ? 'إضافة معدة' : 'تعديل معدة',
       'صورة المعدة لوحدها على خلفية بيضاء',
-      `<div class=card>${img(r)}<label>صورة المعدة</label><input type=file accept="image/*" multiple onchange="A.eqPhoto(this)"><div class=sm style="margin-top:6px;line-height:1.7">اضغط مطوّل على الصورة وعلّم اللي انت عايزه: أول صورة تبقى صورة المعدة، والباقي صور الأجزاء الداخلية.</div>${(PH(r).length || r.img_inline) ? `<button class="btn red" style="margin-top:8px" onclick="A.eqPhotoDel()">امسح صورة المعدة</button>` : ''}${PH(r).slice(1).length ? `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">${PH(r).slice(1).map((pp, i) => `<div style="position:relative"><img data-p="${e(pp)}" style="width:58px;height:58px;object-fit:cover;border-radius:12px;background:#fff;border:1px solid var(--line)"><span onclick="A.eqMoreDel(${i})" style="position:absolute;top:-6px;left:-6px;width:20px;height:20px;border-radius:50%;background:#C0392B;color:#fff;font-size:11px;line-height:20px;text-align:center;cursor:pointer">✕</span></div>`).join('')}</div>` : ''}<label>القسم</label><select onchange="EQF('category',this.value)">${SECS.map(x => `<option${Q.secOfEq(r) === x[0] ? ' selected' : ''}>${x[0]}</option>`).join('')}</select><label>الاسم بالعربي</label><input value="${e(r.name_ar)}" oninput="EQF('name_ar',this.value)"><label>الاسم بالإنجليزي</label><input dir=ltr value="${e(r.name_en)}" oninput="EQF('name_en',this.value)"><label>الرف / المكان</label><input value="${e(r._shelf || '')}" placeholder="مثال: B-3" oninput="EQF('_shelf',this.value)"><label>الوظيفة</label><textarea oninput="EQF('function_text',this.value)">${e(r.function_text)}</textarea><label>شرح مختصر</label><textarea oninput="EQF('explanation',this.value)">${e(r.explanation)}</textarea><label>الأجزاء (افصل بفاصلة)</label><input value="${e(r.parts)}" oninput="EQF('parts',this.value)"></div><button class=btn onclick="A.eqSave()">حفظ</button>${r.isNew ? '' : '<button class="btn red" onclick="A.eqDel()">حذف</button>'}<button class="btn sec" onclick="history.back()">إلغاء</button>`
+      `<div class=card>${img(r)}<label>صورة المعدة</label><input type=file accept="image/*" multiple onchange="A.eqPhoto(this)"><div class=sm style="margin-top:6px;line-height:1.7">اضغط مطوّل على الصورة وعلّم اللي انت عايزه: أول صورة تبقى صورة المعدة، والباقي صور الأجزاء الداخلية.</div>${(PH(r).length || r.img_inline) ? `<button class="btn red" style="margin-top:8px" onclick="A.eqPhotoDel()">امسح صورة المعدة</button>` : ''}${PH(r).slice(1).length ? `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">${PH(r).slice(1).map((pp, i) => `<div style="position:relative"><img data-p="${e(pp)}" style="width:58px;height:58px;object-fit:cover;border-radius:12px;background:#fff;border:1px solid var(--line)"><span onclick="A.eqMoreDel(${i})" style="position:absolute;top:-6px;left:-6px;width:20px;height:20px;border-radius:50%;background:#C0392B;color:#fff;font-size:11px;line-height:20px;text-align:center;cursor:pointer">✕</span></div>`).join('')}</div>` : ''}<label>القسم</label><select onchange="EQF('category',this.value)">${SECS.map(x => `<option${Q.secOfEq(r) === x[0] ? ' selected' : ''}>${x[0]}</option>`).join('')}</select><label>الاسم بالعربي</label><input value="${e(r.name_ar)}" oninput="EQF('name_ar',this.value)"><label>الاسم بالإنجليزي</label><input dir=ltr value="${e(r.name_en)}" oninput="EQF('name_en',this.value)"><label>الوصف بالإنجليزي (Description)</label><textarea dir=ltr style="text-align:left" placeholder="Write the full description in English" oninput="EQF('descr',this.value)">${e(r.descr || '')}</textarea><label>الرف / المكان</label><input value="${e(r._shelf || '')}" placeholder="مثال: B-3" oninput="EQF('_shelf',this.value)"><label>الوظيفة</label><textarea oninput="EQF('function_text',this.value)">${e(r.function_text)}</textarea><label>شرح مختصر</label><textarea oninput="EQF('explanation',this.value)">${e(r.explanation)}</textarea><label>الأجزاء (افصل بفاصلة)</label><input value="${e(r.parts)}" oninput="EQF('parts',this.value)"></div><button class=btn onclick="A.eqSave()">حفظ</button>${r.isNew ? '' : '<button class="btn red" onclick="A.eqDel()">حذف</button>'}<button class="btn sec" onclick="history.back()">إلغاء</button>`
     );
 
     try {
@@ -1297,7 +1302,17 @@
     delete row._ph;
     delete row._del;
 
-    await DB.save(TB, row);
+    let _noDesc = false;
+    try {
+      await DB.save(TB, row);
+    } catch (x) {
+      const m = String((x && x.message) || x || '');
+      if (row.descr && /descr/i.test(m)) {
+        delete row.descr;
+        await DB.save(TB, row);
+        _noDesc = true;
+      } else throw x;
+    }
     try {
       const nv = String(EF._shelf || '').trim();
       if (nv && nv !== String(EF._shelf0 || '').trim()) {
@@ -1325,7 +1340,7 @@
     }
 
     Q.pendingPhoto = null;
-    H().toast('اتحفظت');
+    H().toast(_noDesc ? 'اتحفظت، بس الوصف محتاج سطر SQL اللي بعتّهولك' : 'اتحفظت');
     A.go('#/equip/' + row.id);
   });
 
