@@ -1433,7 +1433,9 @@
       clr();
       const s0 = T; T = null; if (!s0) return;
       const t = ev.changedTouches[0];
-      if (Math.abs(t.clientX - s0.x) > 10 || Math.abs(t.clientY - s0.y) > 10 || Date.now() - s0.t > 450 || Math.abs((window.scrollY || 0) - s0.sy) > 4) return;
+      // حركة الصباع بس هي اللي تلغي الضغطة. مدة الضغطة وتغيّر مكان الصفحة (الصور بتحمّل فبتزحزح القايمة)
+      // كانوا بيلغوا أول ضغطة بعد أي تحديث للقايمة — فالكارت ما كانش بيفتح غير من تاني ضغطة
+      if (Math.abs(t.clientX - s0.x) > 12 || Math.abs(t.clientY - s0.y) > 12 || Date.now() - s0.t > 900) return;
       if (location.hash !== s0.h) A.go(s0.h);
     }, { passive: true });
   })();

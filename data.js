@@ -49,7 +49,17 @@
       if (c === '42501' || /row-level security|permission denied|JWT|not allowed|admins only/i.test(m)) throw new Error('مفيش صلاحية للعملية دي.');
       if (/password too short/i.test(m)) throw new Error('كلمة السر قصيرة (8 حروف على الأقل).');
       if (/user not found/i.test(m)) throw new Error('المستخدم ده مش موجود في المخزن.');
-      throw new Error('مشكلة في الاتصال بالسيرفر. جرّب تاني.');
+      // الأخطاء التقنية بقت بتتقال بشكل مفهوم بدل «مشكلة في الاتصال» اللي كانت بتضلل
+      if (c === '23503' || /foreign key/i.test(m)) {
+        const t = /document_lines/.test(m) ? 'صنف في البند مش موجود في المخزن الرئيسي، فالبند اترفض.' : 'في ربط ناقص في البيانات، فالحفظ اترفض.';
+        throw new Error(t);
+      }
+      if (c === '23505' || /duplicate key/i.test(m)) throw new Error('البيانات دي متسجلة قبل كده (تكرار).');
+      if (c === '23502' || /null value in column/i.test(m)) throw new Error('فيه خانة مطلوبة فاضية، فالحفظ اترفض.');
+      if (c === 'PGRST204' || c === '42703' || /column .* does not exist|Could not find the/i.test(m)) throw new Error('نسخة السيرفر ناقصة عمود، فالحفظ اترفض.');
+      if (c === '22P02' || /invalid input syntax/i.test(m)) throw new Error('فيه قيمة مكتوبة بشكل غلط (زي رقم مكان نص)، فالحفظ اترفض.');
+      if (c === 'PGRST301' || c === '401' || /JWT expired|invalid JWT/i.test(m)) throw new Error('الجلسة انتهت. سجّل دخول تاني.');
+      throw new Error('السيرفر رفض الحفظ (كود ' + (c || '؟') + '). جرّب تاني.');
     }
     return r.data;
   }

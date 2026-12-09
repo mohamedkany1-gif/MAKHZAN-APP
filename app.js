@@ -1,5 +1,5 @@
 (function () {
-  window.APP_VER = 'v191';
+  window.APP_VER = 'v193';
   const e = U.e, app = document.getElementById('app');
   const S = { items: [], ids: [], docs: [], lines: [], settings: {}, F: null, filter: 'all', q: '', iq: '', itype: '', sq: '', tplOpen: false };
   const A = window.A = window.A || {};
@@ -645,11 +645,13 @@ ${qtyRow(l, i)}
     if (S.F.lines.length === 1 && !S.F.lines[0].description && !S.F.lines[0].sn) S.F.lines = [];
     const used = (S.F.lines || []).map(l => String(l.sn || ''));
     const sns = (x.sns || []).filter(s => used.indexOf(String(s)) < 0);
+    // item_id مربوط بجدول items بس، فبنحطه لو الصنف موجود هناك فعلًا (مش id معدة أو صنف خارجي)
+    const realItemId = (S.items || []).some(i => i.id === x.r.id) ? x.r.id : null;
     if (sns.length > 1) {
-      sns.forEach(s => { const l = blankLine(); l.description = x.d || x.name; l.qty = 1; l.sn = s; l.item_id = x.r.id; S.F.lines.push(l); });
+      sns.forEach(s => { const l = blankLine(); l.description = x.d || x.name; l.qty = 1; l.sn = s; l.item_id = realItemId; S.F.lines.push(l); });
       toast('اتضاف ' + sns.length + ' بند بالـ SN');
     } else {
-      const l = blankLine(); l.description = x.d || x.name; l.qty = 1; l.sn = sns[0] || ''; l.item_id = x.r.id;
+      const l = blankLine(); l.description = x.d || x.name; l.qty = 1; l.sn = sns[0] || ''; l.item_id = realItemId;
       S.F.lines.push(l); toast('اتضاف ✓');
     }
     const box = document.getElementById('pksheet'); if (box) box.remove();
@@ -688,10 +690,14 @@ ${qtyRow(l, i)}
     const rows = lines.map((l, i) => ({ id: l.id, document_id: d.id, line_no: i + 1, pr: l.pr == null ? 'S.B' : l.pr, description: l.description, qty: U.num(l.qty), meters: U.num(l.meters), tons: U.num(l.tons), sn: l.sn || null, pn: l.pn || null, struck: !!l.struck, item_id: l.item_id || nameMap.get(U.norm(l.description)) || null, parent_line_id: l.parent_line_id || null })).map((r, k) => { const l = lines[k]; if (l.unit) r.unit = l.unit; if (l.origin) r.origin = l.origin; if (l.notes) r.notes = l.notes; return r; });
     delete d.created_at;
     const AUDF = ['created_by', 'created_by_name', 'updated_by', 'updated_by_name', 'updated_at'];
+    const noAudit = () => { try { return localStorage.getItem('no_audit') === '1'; } catch (x) { return false; } };
+    if (noAudit()) AUDF.forEach(k => { delete d[k]; });
     try { await DB.save('documents', d); }
     catch (e1) {
-      // الجدول لسه مفيهوش الأعمدة الجديدة: نحفظ من غيرها بدل ما الحفظ يفشل
-      console.warn('audit columns not ready', e1 && e1.message);
+      // الجدول لسه مفيهوش الأعمدة الجديدة: نحفظ من غيرها بدل ما الحفظ يفشل (وبنفتكرها عشان ما نكررهاش كل حفظ)
+      const msg = String((e1 && e1.message) || '');
+      if (!noAudit() && (/عمود/.test(msg) || /column/i.test(msg))) { try { localStorage.setItem('no_audit', '1'); } catch (x) { } }
+      console.warn('audit columns not ready', msg);
       AUDF.forEach(k => { delete d[k]; });
       await DB.save('documents', d);
     }
