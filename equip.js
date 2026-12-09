@@ -144,7 +144,7 @@
     if (!th && r.img_full) return `<img class=eqi loading=lazy decoding=async src="${e(r.img_full)}" data-full="1">`;
     if (r.img_inline) return `<img class=eqi loading=lazy decoding=async src="${e(th && r.img_thumb ? r.img_thumb : r.img_inline)}" data-full="1">`;
     if (!IMGS_ON()) return '<div class="eqi eqn"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" style="opacity:.45"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="8.5" cy="9.5" r="1.6"/><path d="M4 17l4.5-4.5 3.5 3.5 3-3L20 17"/></svg></div>';
-    return r.pend ? '<div class="eqi eqn">بتتحمّل</div>' : '<div class="eqi eqn">لا توجد صورة</div>';
+    return r.pend ? '<div class="eqi eqn" style="opacity:.4"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="8.5" cy="9.5" r="1.6"/><path d="M21 15l-5-5L5 21"/></svg></div>' : '<div class="eqi eqn">لا توجد صورة</div>';
   };
 
   const seedRow = (s, i) => ({
@@ -314,8 +314,11 @@
 
   // الصور مش جوّه التطبيق: مفيش صورة بتتحمّل غير لما المستخدم يدوس زرار التحميل
   // صور المخزن بتتقرا من الباسكت بتاع سوبابيز (مش من جوه التطبيق)
+  // الصور بتفضل في قاعدة البيانات (سوبابيز). التطبيق بيحفظها على الموبايل أول ما تنزل،
+  // وبعد كده بيفتحها من الذاكرة الدائمة من غير نت
   const IMG_BASE = 'https://zgxidkqkaaevuawchooc.supabase.co/storage/v1/object/public/equip-img/';
-  const IMGS_ON = () => { try { return localStorage.getItem('eq_imgs') === '1'; } catch (x) { return false; } };
+  const IMG_REMOTE = IMG_BASE;
+  const IMGS_ON = () => { try { const v = localStorage.getItem('eq_imgs'); return v === null ? true : v === '1'; } catch (x) { return true; } };
   const IMGS_SET = v => { try { v ? localStorage.setItem('eq_imgs', '1') : localStorage.removeItem('eq_imgs'); } catch (x) { } };
 
 
@@ -361,32 +364,78 @@
   })();
   Q.dlDemo = (p, mb, mt) => DL.demo(p, mb, mt);
 
+  // نصّ السكربت → دالة (من غير نت)
+  const runScriptText = txt => new Promise(res => {
+    try {
+      const u = URL.createObjectURL(new Blob([txt], { type: 'text/javascript' }));
+      const sc = document.createElement('script');
+      sc.src = u;
+      sc.onload = () => { setTimeout(() => URL.revokeObjectURL(u), 1500); res(true); };
+      sc.onerror = () => { URL.revokeObjectURL(u); res(false); };
+      document.head.appendChild(sc);
+    } catch (e) { res(false); }
+  });
+  // ملف صور: من ذاكرة الموبايل الدائمة الأول، ولو مش موجود يجيبه من قاعدة البيانات ويسجّله
+  Q.mediaText = async (name, quiet) => {
+    const key = 'img_' + name;
+    let txt = null;
+    try { txt = (window.DB && DB.kvGet) ? await DB.kvGet(key) : null; } catch (e) { }
+    if (txt) { try { if (await runScriptText(txt)) return true; } catch (e) { } }
+    try {
+      const r = await fetch(IMG_BASE + name + '.js', { cache: 'force-cache' });
+      if (!r.ok) throw new Error('http ' + r.status);
+      const total = +(r.headers.get('content-length') || 0);
+      if (!quiet && total) DL.add(0, total);
+      txt = await r.text();
+      if (!quiet) DL.add(txt.length, 0);
+      const ok = await runScriptText(txt);
+      if (ok) { try { DB.kvPut(key, txt); } catch (e) { } }
+      return ok;
+    } catch (e) { return false; }
+  };
+
+  // بيقارن حجم كل ملف صور في قاعدة البيانات بالنسخة اللي على الموبايل،
+  // ولو اتغيرت بيمسح القديمة عشان تنزل الجديدة أول ما يبقى فيه نت
+  const MEDIA_NAMES = ['cat_img_0','cat_img_1','cat_img_2','cat_img_3','cat_img_4','cat_img_5','cat_img_6','cat_img_7','cat_img_8','equip_thumb','equip_media'];
+  let MCHK = false;
+  Q.mediaCheck = async () => {
+    if (MCHK) return;
+    MCHK = true;
+    try {
+      const C = window.ERP_CONFIG || {}, K = C.SUPABASE_ANON_KEY, SB = C.SUPABASE_URL;
+      if (!SB || !K || !(window.DB && DB.kvGet)) return;
+      const r = await fetch(SB + '/storage/v1/object/list/equip-img', { method: 'POST', headers: { apikey: K, Authorization: 'Bearer ' + K, 'Content-Type': 'application/json' }, body: JSON.stringify({ prefix: '', limit: 200 }) });
+      const j = await r.json();
+      if (!Array.isArray(j)) return;
+      const sz = {};
+      j.forEach(o => { const nm = String(o.name || '').replace(/\.js$/, ''); if (MEDIA_NAMES.indexOf(nm) >= 0) sz[nm] = (o.metadata && o.metadata.size) || 0; });
+      let changed = false;
+      for (const nm of MEDIA_NAMES) {
+        if (!(nm in sz)) continue;
+        const key = 'imgsz_' + nm;
+        const have = await DB.kvGet(key);
+        if (have === sz[nm]) continue;
+        await DB.kvPut(key, sz[nm]);
+        await DB.kvPut('img_' + nm, '');
+        if (nm.indexOf('cat_img_') === 0) { const n = +nm.split('_')[2]; delete IMG_P[n]; }
+        if (nm === 'equip_thumb') window.EQUIP_THUMB = null;
+        if (nm === 'equip_media') window.EQUIP_MEDIA = null;
+        changed = true;
+      }
+      if (changed) { Q._mp = null; BG = false; try { bgImgs(); } catch (e) { } }
+    } catch (e) { }
+  };
+
   Q.loadImg = (n, quiet) => {
     if (IMG_P[n]) return IMG_P[n];
-    const url = IMG_BASE + 'cat_img_' + n + '.js';
     IMG_P[n] = (async () => {
       let ok = false;
       try {
         if (!quiet) DL.start();
-        const r = await fetch(url, { cache: 'force-cache' });
-        if (!r.ok) throw new Error('http ' + r.status);
-        const total = +(r.headers.get('content-length') || 0);
-        if (total) DL.add(0, total);
-        const chunks = []; let got = 0;
-        if (r.body && r.body.getReader) {
-          const rd = r.body.getReader();
-          for (; ;) { const s = await rd.read(); if (s.done) break; chunks.push(s.value); got += s.value.length; DL.add(s.value.length, 0); }
-        } else { const b = await r.arrayBuffer(); chunks.push(new Uint8Array(b)); got = b.byteLength; }
-        if (total) { got = total; }
-        const u = URL.createObjectURL(new Blob(chunks, { type: 'text/javascript' }));
-        await new Promise(res => { const sc = document.createElement('script'); sc.src = u; sc.onload = res; sc.onerror = res; document.head.appendChild(sc); });
-        setTimeout(() => URL.revokeObjectURL(u), 2000);
+        ok = await Q.mediaText('cat_img_' + n, quiet);
         try { Q.patchImgs(); } catch (x) { }
-        ok = true;
-      } catch (e) {
-        ok = await new Promise(res => { const sc = document.createElement('script'); sc.src = url; sc.onload = () => { try { Q.patchImgs(); } catch (x) { } res(true); }; sc.onerror = () => res(false); document.head.appendChild(sc); });
-        if (!ok) delete IMG_P[n];
-      }
+      } catch (e) { }
+      if (!ok) delete IMG_P[n];
       if (!quiet) DL.done();
       return ok;
     })();
@@ -500,8 +549,8 @@
       } catch (e) { }
       DL.start(); DL.setTotal(tot);
       // 2) المصغّرات، وبعدها الصور الكاملة
-      if (needT) { if (await dlLoadScript(IMG_BASE + 'equip_thumb.js')) { try { applyMedia(TH(), false); } catch (e) { } } }
-      if (needM) { if (await dlLoadScript(IMG_BASE + 'equip_media.js')) { try { applyMedia(window.EQUIP_MEDIA, true); } catch (e) { } } }
+      if (needT) { if (await Q.mediaText('equip_thumb', true)) { try { applyMedia(TH(), false); } catch (e) { } } }
+      if (needM) { if (await Q.mediaText('equip_media', true)) { try { applyMedia(window.EQUIP_MEDIA, true); } catch (e) { } } }
       // 3) صور الأصناف
       for (let k = 0; k < IMG_SECS.length; k++) { try { await Q.loadImg(k, true); } catch (e) { } }
       // 4) الصور اللي المستخدم رفعها بنفسه: بتتحفظ على الموبايل كمان عشان تفتح أوفلاين
@@ -548,18 +597,7 @@
   const media0 = () => Q._mp || (Q._mp = (async () => {
     if (!(window.EQUIP_SEED || []).some(s => s.photo === 1 || s.photo === '1' || s.photo === true)) return;
     // المصغّرات (390 كيلو) بتوصل الأول وبتظهر على طول، والصورة الكاملة (3 ميجا) بتيجي بعدها في الخلفية
-    const th = await new Promise(res => {
-      if (window.EQUIP_THUMB) return res(true);
-      if (window._THP) return window._THP.then(res);
-      window._THP = new Promise(r => {
-        const sc = document.createElement('script');
-        sc.src = IMG_BASE + 'equip_thumb.js';
-        sc.onload = () => r(true);
-        sc.onerror = () => { window._THP = null; r(false); };
-        document.head.appendChild(sc);
-      });
-      window._THP.then(res);
-    });
+    const th = window.EQUIP_THUMB ? true : await Q.mediaText('equip_thumb');
     if (!th) { Q._mp = null; return; }
     applyMedia(TH(), false);
     const ap = document.getElementById('app');
@@ -578,6 +616,7 @@
     if (!IMGS_ON() && !Q._force) return;
     if (BG) return;
     BG = true;
+    try { await Q.mediaCheck(); } catch (x) { }
     try { await Q.media(); } catch (x) { }
 
     const order = IMG_SECS.map((_, n) => n).sort(
