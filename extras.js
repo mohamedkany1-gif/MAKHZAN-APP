@@ -207,15 +207,23 @@ ${reportTable()}`, 'home');
   }
   function renderPS() {
     const has = window.Vision && Vision.key(), r = PS.r;
-    page('تصوير ورقة إذن', 'بيقرا الورقة وبيجهز البنود. أنت اللي بتراجع وتحفظ', `<div class=card>${has ? '' : '<div class=sm style="color:#ffc857;margin-bottom:8px">مفيش مفتاح قراءة. سجّله من الإعدادات الأول.</div>'}<div class=row><label class="btn" style="margin:0;cursor:pointer;display:block;text-align:center;font-size:15px;padding:0 6px">صورة من الجهاز<input type=file accept="image/*" hidden onchange="A.psPick(this)"></label><label class="btn sec" style="margin:0;cursor:pointer;display:block;text-align:center;font-size:15px;padding:0 6px">الكاميرا<input type=file accept="image/*" capture=environment hidden onchange="A.psPick(this)"></label></div><button class="btn sec sm" style="margin:10px 0 0" onclick="A.go('#/doc/new/${PS.type}')">أعمل الإذن بإيدي من غير صورة</button>${PS.img ? `<img class=ph src="${PS.img}" style="height:auto;margin-top:10px">` : ''}${PS.busy ? '<div class=sm style="margin-top:8px">بيقرا الورقة...</div>' : ''}${PS.err ? `<div class=sm style="margin-top:8px;color:#ff6b76">${e(PS.err)}</div>` : ''}</div>` +
+    page('تصوير ورقة إذن', 'بيقرا الورقة وبيجهز البنود. أنت اللي بتراجع وتحفظ', `<div class=card>${has ? '' : '<div class=sm style="color:#ffc857;margin-bottom:8px" onclick="A.go(\'#/settings\')">مفيش مفتاح قراءة. دوس هنا وسجّله من الإعدادات (تمييز الصور)، أو اكتب البنود بإيدك.</div>'}<div class=row><label class="btn" style="margin:0;cursor:pointer;display:block;text-align:center;font-size:15px;padding:0 6px">صورة من الجهاز<input type=file accept="image/*" hidden onchange="A.psPick(this)"></label><label class="btn sec" style="margin:0;cursor:pointer;display:block;text-align:center;font-size:15px;padding:0 6px">الكاميرا<input type=file accept="image/*" capture=environment hidden onchange="A.psPick(this)"></label></div><button class="btn sec sm" style="margin:10px 0 0" onclick="A.go('#/doc/new/${PS.type}')">أعمل الإذن بإيدي من غير صورة</button>${PS.img ? `<img class=ph src="${PS.img}" style="height:auto;margin-top:10px">` : ''}${PS.busy ? '<div class=sm style="margin-top:8px">بيقرا الورقة...</div>' : ''}${PS.err ? `<div class=sm style="margin-top:8px;color:#ff6b76">${e(PS.err)}</div>` : ''}</div>` +
       (r ? `<div class=card><div class=hd><b>اللي اتقرى</b><span class=sm>${r.lines.length} بند</span></div><label>نوع الإذن</label><select onchange="A.psType(this.value)">${Object.entries(U.DOC_TYPES).map(([k, v]) => `<option value="${k}"${PS.type === k ? ' selected' : ''}>${v.ar}</option>`).join('')}</select><div class=fgrid style="margin-top:12px"><div class="fb${r.fl.customer ? ' yl' : ''}"><small>العميل${r.fl.customer ? ' · مش واضح' : ''}</small><b>${e(r.customer || '—')}</b></div><div class="fb${r.fl.doc_date ? ' yl' : ''}"><small>التاريخ${r.fl.doc_date ? ' · مش واضح' : ''}</small><b>${e(r.doc_date || '—')}</b></div></div>${r.lines.map((l, k) => `<div class="ln${Object.keys(l.fl).length ? ' yl' : ''}"><b>${k + 1}.</b> ${e(l.description || '(مش واضح، سيبناه فاضي)')} <span class=sm>× ${l.qty}${l.fl.qty ? ' (الكمية مش واضحة)' : ''}${l.sn ? ' · SN ' + e(l.sn) : ''}${l.pn ? ' · PN ' + e(l.pn) : ''}</span></div>`).join('')}<div class=sm style="margin-top:8px">ده مش محفوظ. هيتفتح في نموذج الإذن وتراجعه وتعدله وبعدين تدوس حفظ. رقم الإذن بيتسيب فاضي.</div></div><button class="btn red" onclick="A.psOpen()">افتح للمراجعة</button>` : '') + '<button class="btn sec" onclick="history.back()">رجوع</button>', 'docs');
   }
   A.psFor = t => { PS = { img: '', busy: false, err: '', r: null, type: t }; A.go('#/pscan'); };
   A.psType = v => { PS.type = v; };
   A.psPick = inp => H().guard(async () => {
-    const f = inp.files[0]; if (!f) return; const b = await U.resizeImage(f, 1600); PS.img = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(b); }); PS.r = null; PS.err = ''; renderPS();
-    if (!Vision.key()) return; PS.busy = true; renderPS();
-    try { PS.r = await X.readPermit(PS.img); } catch (x) { PS.err = 'القراءة فشلت: ' + (x.message || x) + '. تقدر تعمل الإذن بإيدك.'; }
+    const f = inp.files[0]; if (!f) return;
+    // الصورة بتظهر على طول من الملف نفسه؛ التصغير والقراءة بعد كده في الخلفية
+    try { if (PS.url) URL.revokeObjectURL(PS.url); } catch (x) { }
+    PS.url = URL.createObjectURL(f); PS.img = PS.url; PS.r = null; PS.err = ''; PS.busy = false; renderPS();
+    if (!Vision.key()) { PS.err = 'الصورة اتاخدت. مفيش مفتاح قراءة، فمقدرتش أقرا البنود. سجّل المفتاح من الإعدادات، أو اكتب البنود بإيدك.'; renderPS(); return; }
+    PS.busy = true; renderPS();
+    try {
+      const b = await U.resizeImage(f, 1600);
+      const dataUrl = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(b); });
+      PS.r = await X.readPermit(dataUrl);
+    } catch (x) { PS.err = 'القراءة فشلت: ' + (x.message || x) + '. تقدر تعمل الإذن بإيدك.'; }
     PS.busy = false; renderPS();
   });
   X.parsePermit = function (txt) {
@@ -226,8 +234,25 @@ ${reportTable()}`, 'home');
     return r;
   };
   X.readPermit = async function (dataUrl) {
-    const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(Vision.model()) + ':generateContent', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': Vision.key() }, body: JSON.stringify({ contents: [{ parts: [{ text: PPROMPT }, { inline_data: { mime_type: 'image/jpeg', data: dataUrl.split(',')[1] } }] }], generationConfig: { temperature: 0, responseMimeType: 'application/json' } }) });
-    if (!r.ok) { let m = ''; try { m = (await r.json()).error.message; } catch (x) { } throw new Error('الخدمة رجّعت خطأ ' + r.status + (m ? ': ' + m : '')); }
+    // مهلة: لو الخدمة ما ردّتش، القراءة توقف برسالة بدل ما الشاشة تفضل مستنية
+    const ctl = new AbortController(), tm = setTimeout(() => { try { ctl.abort(); } catch (x) { } }, 45000);
+    let r;
+    try {
+      r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(Vision.model()) + ':generateContent', { method: 'POST', signal: ctl.signal, headers: { 'Content-Type': 'application/json', 'x-goog-api-key': Vision.key() }, body: JSON.stringify({ contents: [{ parts: [{ text: PPROMPT }, { inline_data: { mime_type: 'image/jpeg', data: dataUrl.split(',')[1] } }] }], generationConfig: { temperature: 0, responseMimeType: 'application/json' } }) });
+    } catch (e) {
+      clearTimeout(tm);
+      throw new Error(String((e && e.name) === 'AbortError' ? 'الخدمة ما ردّتش في الوقت' : (e && e.message) || e));
+    }
+    clearTimeout(tm);
+    // موديل مش موجود: نرجّعه للافتراضي ونجرب مرة واحدة تاني
+    if (!r.ok && (r.status === 400 || r.status === 404)) {
+      let m0 = ''; try { m0 = String(((await r.clone().json()).error || {}).message || ''); } catch (x) { }
+      if (/model/i.test(m0) && window.Vision && Vision.fixModel && Vision.model() !== Vision.defModel()) {
+        Vision.fixModel();
+        r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(Vision.defModel()) + ':generateContent', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': Vision.key() }, body: JSON.stringify({ contents: [{ parts: [{ text: PPROMPT }, { inline_data: { mime_type: 'image/jpeg', data: dataUrl.split(',')[1] } }] }], generationConfig: { temperature: 0, responseMimeType: 'application/json' } }) });
+      }
+    }
+    if (!r.ok) { let m = ''; try { m = (await r.json()).error.message; } catch (x) { } throw new Error('الخدمة رجّعت خطأ ' + r.status + (m ? ': ' + m : '') + ' (الموديل: ' + Vision.model() + ')'); }
     const j = await r.json(), p = (((j.candidates || [])[0] || {}).content || {}).parts; if (!p || !p[0]) throw new Error('الرد فاضي');
     return X.parsePermit(p[0].text);
   };

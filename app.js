@@ -1,5 +1,5 @@
 (function () {
-  window.APP_VER = 'v234';
+  window.APP_VER = 'v237';
   const e = U.e, app = document.getElementById('app');
   const S = { items: [], ids: [], docs: [], lines: [], settings: {}, F: null, filter: 'all', q: '', iq: '', itype: '', sq: '', tplOpen: false };
   const A = window.A = window.A || {};
@@ -46,8 +46,10 @@
     document.body.appendChild(t); setTimeout(() => t.remove(), ms || 2200);
   }
   // أي عملية بتاخد وقت: بعد ثانية ونص بنطلّع شارة «بيشتغل…» عشان الشاشة ما تبانش واقفة
-  const busyShow = () => { try { if (document.getElementById('busybar')) return; const d = document.createElement('div'); d.id = 'busybar'; d.style.cssText = 'position:fixed;z-index:2147483600;left:50%;transform:translateX(-50%);bottom:calc(110px + var(--nbh,0px));background:#0F1B2D;color:#fff;font:700 12.5px/1 system-ui;padding:11px 16px;border-radius:14px;box-shadow:0 8px 22px rgba(0,0,0,.3);direction:rtl'; d.textContent = 'بيشتغل…'; document.body.appendChild(d); } catch (x) { } };
-  const busyHide = () => { try { const d = document.getElementById('busybar'); if (d) d.remove(); } catch (x) { } };
+  // الشارة ما تقعدش على الشاشة للأبد: لو العملية علّقت (نت واقف) بتغيّر كلامها وبعدين تختفي لوحدها
+  let BST = 0, BST2 = 0;
+  const busyShow = () => { try { if (document.getElementById('busybar')) return; const d = document.createElement('div'); d.id = 'busybar'; d.style.cssText = 'position:fixed;z-index:2147483600;left:50%;transform:translateX(-50%);bottom:calc(110px + var(--nbh,0px));background:#0F1B2D;color:#fff;font:700 12.5px/1 system-ui;padding:11px 16px;border-radius:14px;box-shadow:0 8px 22px rgba(0,0,0,.3);direction:rtl'; d.textContent = 'بيشتغل…'; document.body.appendChild(d); clearTimeout(BST); clearTimeout(BST2); BST = setTimeout(() => { const b = document.getElementById('busybar'); if (b) b.textContent = 'النت بطيء… لسه بيحاول'; }, 12000); BST2 = setTimeout(() => { busyHide(); }, 45000); } catch (x) { } };
+  const busyHide = () => { try { clearTimeout(BST); clearTimeout(BST2); BST = 0; BST2 = 0; const d = document.getElementById('busybar'); if (d) d.remove(); } catch (x) { } };
   async function guard(fn) {
     let t = setTimeout(busyShow, 1500);
     try { return await fn(); }
