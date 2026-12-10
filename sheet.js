@@ -27,7 +27,7 @@
 <table class="t up"><tr><td class="l bold" style="width:40%">${e(dt.en === 'Delivery Receipt' ? 'Delivery Receipt' : dt.en)}</td><td style="width:22%" class="sysno">${e(doc.sys_no || '')}</td><td class="ar r big">${e(dt.title)}</td></tr>
 <tr><td class="c bold">${e(T.form_title_en)} &nbsp;<span class=red>NO</span></td><td><span class=noy>${e(doc.doc_no || '')}</span> &nbsp;${e(doc.doc_year || '')}</td><td class="ar r">${e(dt.ar)}</td></tr></table>
 <table class="t up"><tr><td class=lab style="width:13%">Date</td><td class=bold>${e(U.fmtDate(doc.doc_date))}</td><td class="lab ar" style="width:13%">التاريخ</td></tr>
-<tr><td class=lab>Customer</td><td>${e(doc.customer)}</td><td class="lab ar">العميل</td></tr>
+<tr><td class=lab>Customer</td><td>${doc.site ? e(doc.site) + (doc.customer ? '<br>' + e(doc.customer) : '') : e(doc.customer)}</td><td class="lab ar">العميل</td></tr>
 <tr><td class=lab>Eq Description</td><td class=ar>${e(doc.eq_description)}</td><td class="lab ar">بيان المعدة</td></tr></table>
 <table class="t items"><colgroup><col style="width:7%"><col style="width:8%"><col><col style="width:8%"><col style="width:8%"><col style="width:8%"></colgroup>
 <thead><tr class=lab><th>Item<br>البند</th><th>P.R</th><th>Description<br>بيان الصنف</th><th>عدد</th><th>متر</th><th>ك/طن</th></tr></thead><tbody>${rows}${fillRows}

@@ -656,3 +656,20 @@ input,textarea,select,[contenteditable="true"]{-webkit-user-select:text;user-sel
 .dsug{display:flex;flex-direction:column;gap:6px;margin:6px 0 2px}
 .dsb{display:flex;align-items:center;gap:8px;border:1px solid var(--line);background:var(--card);border-radius:10px;padding:9px 11px;font-family:inherit;font-size:13px;text-align:right;color:var(--tx);cursor:pointer}
 .dsb b{font-weight:800;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* المواقع: خانة فيها سهم + قايمة قابلة للسكرول */
+.sfld{position:relative;display:block}
+.sfld input{padding-left:40px}
+.sfld-a{position:absolute;left:6px;top:50%;transform:translateY(-50%);width:28px;height:28px;display:flex;align-items:center;justify-content:center;border-radius:9px;background:#EDF1F7;color:#3C4A5C;font-size:14px;line-height:1;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.slist{display:none;max-height:250px;overflow-y:auto;-webkit-overflow-scrolling:touch;border:1px solid #E1E6EE;border-radius:12px;margin-top:6px;background:#fff}
+.sadd{position:sticky;top:0;display:flex;gap:6px;padding:7px;background:#F7F9FC;border-bottom:1px solid #E1E6EE}
+.sadd input{flex:1;margin:0;font-size:14px}
+.sadd .btn{margin:0;flex:0 0 auto}
+.srow{display:flex;align-items:center;gap:6px;padding:9px 10px;border-bottom:1px solid #F1F4F8}
+.srow:last-child{border-bottom:0}
+.srow .sn{flex:1;font-size:14px;line-height:1.35;overflow-wrap:anywhere}
+.srow .si,.srow .sx{width:28px;height:28px;flex:0 0 auto;display:flex;align-items:center;justify-content:center;border-radius:9px;background:#F2F5FA;color:#5B6A7D;font-size:12px;cursor:pointer}
+.srow .sx{background:#FDF0F1;color:#D9363E}
+.srow.off .sn{text-decoration:line-through;color:#D9363E}
+.srow .so{width:28px;height:28px;flex:0 0 auto;display:flex;align-items:center;justify-content:center;border-radius:9px;background:#F2F5FA;color:#8A6D00;font-size:13px;cursor:pointer}
+.srow.off .so{background:#FFF6E5;color:#B26A00}

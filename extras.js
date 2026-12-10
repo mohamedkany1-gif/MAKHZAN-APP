@@ -273,7 +273,8 @@ ${reportTable()}`, 'home');
     return X.parsePermit(p[0].text);
   };
   A.psOpen = () => { const r = PS.r, h = H(); if (!r) return; const y = new Date().getFullYear();
-    h.S.F = { doc: { id: DB.uid(), isNew: true, doc_type: PS.type, doc_year: y, doc_no: '', sys_no: '', doc_date: r.doc_date || U.today(), revision: 1, customer: r.customer, eq_description: r.eq_description, maintenance_name: '', warehouse_name: '', confirm_name: '', receiver: '', vehicle_no: '', driver: '', vehicle_note: '' }, lines: r.lines.map(l => Object.assign(h.blankLine(), { description: l.description, qty: l.qty, sn: l.sn, pn: l.pn })), orig: [], keep: true };
+    const smt = h.siteMatch ? (h.siteMatch(r.customer) || '') : '';
+    h.S.F = { doc: { id: DB.uid(), isNew: true, doc_type: PS.type, doc_year: y, doc_no: '', sys_no: '', doc_date: r.doc_date || U.today(), revision: 1, site: smt, customer: smt ? '' : r.customer, eq_description: r.eq_description, maintenance_name: '', warehouse_name: '', confirm_name: '', receiver: '', vehicle_no: '', driver: '', vehicle_note: '' }, lines: r.lines.map(l => Object.assign(h.blankLine(), { description: l.description, qty: l.qty, sn: l.sn, pn: l.pn })), orig: [], keep: true };
     X.flags = { doc: Object.assign({}, r.fl), lines: r.lines.map(l => Object.assign({}, l.fl)) };
     PS = null; const hs = '#/doc/new/' + h.S.F.doc.doc_type; if (location.hash === hs) h.route(); else location.hash = hs; };
 

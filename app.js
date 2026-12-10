@@ -1,5 +1,5 @@
 (function () {
-  window.APP_VER = 'v239';
+  window.APP_VER = 'v242';
   const e = U.e, app = document.getElementById('app');
   const S = { items: [], ids: [], docs: [], lines: [], settings: {}, F: null, filter: 'all', q: '', iq: '', itype: '', sq: '', tplOpen: false };
   const A = window.A = window.A || {};
@@ -674,7 +674,7 @@ ${Extras.homeCards('rest')}
       : `<div class=big style="padding:18px 6px" onclick="A.go('#/doc/new/${k}')"><span style="font-size:15px;color:var(--tx);font-weight:800;margin-top:0">${v.ar}</span><span>${v.en}</span></div>`).join('');
     setPage(top('إذن جديد', 'اختار نوع الورقة (الرقم بيتقترح وتعدله)') + Extras.pscanCard() + '<div class=grid>' + cards + '</div>', 'docs');
   }
-  function docText(d) { return [d.doc_no, d.sys_no, d.customer, d.eq_description, d.maintenance_name, d.warehouse_name, d.receiver, d.driver, (U.DOC_TYPES[d.doc_type] || {}).ar].concat(linesOf(d.id).map(l => [l.description, l.sn, l.pn].join(' '))).join(' '); }
+  function docText(d) { return [d.doc_no, d.sys_no, d.site, d.customer, d.eq_description, d.maintenance_name, d.warehouse_name, d.receiver, d.driver, (U.DOC_TYPES[d.doc_type] || {}).ar].concat(linesOf(d.id).map(l => [l.description, l.sn, l.pn].join(' '))).join(' '); }
   function docs() {
     let list = sortDocs(S.docs); if (S.filter !== 'all') list = list.filter(d => d.doc_type === S.filter);
     if (S.q) list = list.map(d => [d, U.fuzzy(S.q, docText(d))]).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]).map(x => x[0]);
@@ -697,7 +697,7 @@ ${resumeCard}
   function docCards(list, revs) {
     const bar = t => (['entry', 'return'].includes(t) ? '#2bb673' : ['wo', 'pr', 'maintenance'].includes(t) ? '#3b6fd6' : '#F59E0B'), tgc = t => (['entry', 'return'].includes(t) ? 'i' : ['wo', 'pr', 'maintenance'].includes(t) ? 'w' : 'o');
     const ic1 = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/></svg>', ic2 = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h8l5 5v13H6z"/></svg>';
-    return list.map(d => { const n = linesOf(d.id).length; return `<div class=dv-pc onclick="A.go('#/doc/${d.id}')"><div class=dv-bar style="background:${bar(d.doc_type)}"></div><div class=dv-in><div class=dv-r1><span class=dv-no>${e(d.doc_no || '—')}</span><span class="dv-tag ${tgc(d.doc_type)}">${e((U.DOC_TYPES[d.doc_type] || {}).ar || '')}</span></div><div class="dv-cu${d.customer ? '' : ' e'}">${d.customer ? e(d.customer) : '— بدون عميل'}</div>${d.eq_description ? `<div class=dv-eq>${e(d.eq_description)}</div>` : ''}<div class=dv-meta><span>${ic1}${e(U.fmtDate(d.doc_date))}</span><span>${ic2}${n} بند</span>${d.photo_path ? '<span>صورة</span>' : ''}${d.revision > 1 ? `<span class=dv-w>مراجعة ${d.revision}</span>` : revs(d) > 1 ? '<span class=dv-w>له مراجعات</span>' : ''}</div></div></div>`; }).join('') || '<div class=card><div class=sm>مفيش أذون بالشكل ده.</div></div>';
+    return list.map(d => { const n = linesOf(d.id).length; return `<div class=dv-pc onclick="A.go('#/doc/${d.id}')"><div class=dv-bar style="background:${bar(d.doc_type)}"></div><div class=dv-in><div class=dv-r1><span class=dv-no>${e(d.doc_no || '—')}</span><span class="dv-tag ${tgc(d.doc_type)}">${e((U.DOC_TYPES[d.doc_type] || {}).ar || '')}</span></div><div class="dv-cu${(d.site || d.customer) ? '' : ' e'}">${(d.site || d.customer) ? e(d.site || d.customer) : '— بدون عميل'}</div>${d.eq_description ? `<div class=dv-eq>${e(d.eq_description)}</div>` : ''}<div class=dv-meta><span>${ic1}${e(U.fmtDate(d.doc_date))}</span><span>${ic2}${n} بند</span>${d.photo_path ? '<span>صورة</span>' : ''}${d.revision > 1 ? `<span class=dv-w>مراجعة ${d.revision}</span>` : revs(d) > 1 ? '<span class=dv-w>له مراجعات</span>' : ''}</div></div></div>`; }).join('') || '<div class=card><div class=sm>مفيش أذون بالشكل ده.</div></div>';
   }
   A.dq = v => { S.q = v; clearTimeout(PERF.timers.dq); PERF.timers.dq = setTimeout(() => { const box = $('#dl'); if (!box) return; const counts = new Map(); for (const x of S.docs) { const k = [x.doc_type, x.wo_type || '', x.doc_no, x.doc_year].join('|'); counts.set(k, (counts.get(k) || 0) + 1); } const revs = d => counts.get([d.doc_type, d.wo_type || '', d.doc_no, d.doc_year].join('|')) || 0; let list = sortDocs(S.docs); if (S.filter !== 'all') list = list.filter(d => d.doc_type === S.filter); if (v.trim()) list = list.map(d => [d, U.fuzzy(v, docText(d))]).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]).map(x => x[0]); box.innerHTML = docCards(list, revs); }, 180); };
   A.df = k => { S.filter = k; docs(); };
@@ -755,7 +755,8 @@ ${resumeCard}
     setPage(top((d.isNew ? 'إذن جديد · ' : 'تعديل · ') + dt.ar + (_loc ? ' · ' + _loc : ''), 'كل حاجة تتعدل بعد الحفظ') + `${draftBar}${trashBar}${Extras.banner()}${d.isNew && !(Extras.flags) ? `<div class=qrb style="margin:12px 14px 0" onclick="A.psFor('${d.doc_type}')"><i>${'<svg viewBox="0 0 24 24" fill=none stroke=currentColor stroke-width=1.8 stroke-linecap=round stroke-linejoin=round><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx=12 cy=13 r=3.5 /></svg>'}</i><span>املا الإذن من صورة الورقة</span></div>` : ''}
 <div class=card><div class=row><div><label>رقم الإذن (NO)</label><input value="${e(d.doc_no)}" oninput="A.f('doc_no',this.value)" ${d.doc_type === 'pr' ? '' : 'inputmode=numeric'}></div><div><label>السنة</label><input value="${e(d.doc_year)}" oninput="A.f('doc_year',this.value)" inputmode=numeric></div></div>
 <div class=row><div><label>رقم السيستم (تكتبه بنفسك)</label><input placeholder="اتركه فاضي" value="${e(d.sys_no || '')}" oninput="A.f('sys_no',this.value)"></div><div><label>التاريخ</label><input class="${Extras.fl('doc_date').trim()}" type=date value="${e(d.doc_date || '')}" oninput="A.f('doc_date',this.value)"></div></div>
-<label>${d.doc_type === 'return' ? 'من (العميل / الجهة)' : 'العميل / الموقع'}</label><input class="${Extras.fl('customer').trim()}" value="${e(d.customer || '')}" oninput="A.f('customer',this.value)">
+<label>الموقع</label><div class="sfld"><input id=siteinp class="${Extras.fl('site').trim()}" value="${e(d.site || '')}" placeholder="اكتب اسم الموقع أو دوس السهم" autocomplete=off oninput="A.siteType(this.value)" onfocus="A.siteOpen()"><span class="sfld-a" onclick="A.siteTog()">▾</span></div><div id=sitelist class=slist></div>
+<label>${d.doc_type === 'return' ? 'من (العميل / الجهة)' : 'العميل'}</label><input class="${Extras.fl('customer').trim()}" value="${e(d.customer || '')}" oninput="A.f('customer',this.value)">
 ${d.doc_type === 'wo' ? '' : `<label>${d.doc_type === 'return' ? 'الى' : d.doc_type === 'pr' ? 'بيان (Description)' : 'بيان المعدة / العهدة'}</label><input class="${Extras.fl('eq_description').trim()}" value="${e(d.eq_description || '')}" oninput="A.f('eq_description',this.value)">`}</div>
 <datalist id=inames>${names}</datalist>
 <div class=card><div class=hd><b>البنود</b><span class=sm id=cnt>${F.lines.length} بند</span></div><div id=lines>${F.lines.map(lineHTML).join('')}</div>
@@ -790,6 +791,74 @@ ${qtyRow(l, i)}
 <label style="display:flex;gap:6px;align-items:center"><input type=checkbox style="width:auto" ${l.struck ? 'checked' : ''} onchange="A.l(${i},'struck',this.checked)">بند مشطوب (يفضل ظاهر ومش بيتحسب)</label></div>`;
   }
   A.f = (k, v) => { S.F.doc[k] = v; try { event.target.classList.remove('yl'); } catch (x) { } Extras.clr(k); Draft.touch(); };
+
+  // ---------- المواقع (قايمة الشركة) ----------
+  const SITE_SEED = [
+    "SIGMA BASE",
+    "SIGMA BASE قسم الصيانة",
+    "SIGMA BASE قسم الكهرباء",
+    "SIGMA BASE قسم الطلمبات",
+    "SIGMA BASE قسم الانسترومنت",
+    "SIGMA FREE ZONE",
+    "SIGMA NESR 1",
+    "SIGMA NESR 2",
+    "SIGMA NESR 3",
+    "SIGMA SAKR 1",
+    "SIGMA - شركة سيجما مكتب المنشية",
+    "الصخرة - The Rock",
+    "سيجما للتوريدات - Sigma Supplies",
+    "سيجما معرض الطلمبات المنشية - SIGMA PUMPS",
+    "SIGMA BASE Maintenance - ورشة الصيانة سيجما بيز",
+    "( AGIBA 54) عجيبة - مليحة (54)",
+    "(AGIBA EMRY) عجيبة - إمري",
+    "(ELALAMEN EAST ABU SANNAN) العلمين شرق أبو سنان",
+    "KPC Rafeeqy - شركة خالدة تابع تنمية منطقة الرزاق",
+    "WKN - WEST KANAYES N - غرب كنائس",
+    "Norpetco 6 NRA - 6 نوربتكو",
+    "NRQ X12 شركة خالدة منطقة الرزاق",
+    "OMAN-OXY-اوكسي عمان",
+    "PETRO SHAHD 3 - بتروشهد 3",
+    "PetroSannan HG5 بتروسنان",
+    "QAROUN BANI SWEIF/TMU0001 - قارون بني سويف",
+    "ابو الغراديق DW3315",
+    "ابو الغراديق X5 / ابو الغراديق X5-33",
+    "الحمرا أويل - Elhamra Oil",
+    "المنصوري الجهرا برج العرب للبترول (BORG ALARAB ALJAHRAA)",
+    "بتروسنان العامة - PETRO SANNAN ELAMMA",
+    "بتروسنان الغاز - PETRO SANNAN GAS",
+    "بتروسنان كريمة 1 الزيت - PETRO SANNAN KARIMA 1 OIL",
+    "خالدة - غرب كلابشة",
+    "خالدة بريوني - Khalda Beruni",
+    "خالدة تانجو -Khalda Tango",
+    "شركة خالدة تابع تنمية منطقة الرزاق - لاديس",
+    "شركة خالدة منطقة الرزاق - الرزاق(1)",
+    "قارون بولت 12-1 Qarun bolt",
+    "ABO ELgharadeq TMU 9",
+    "قارون كرامة Karama Test Unit 0010",
+    "KPC Test Unit 0010"
+  ];
+  const siteN = t => String(t || '').replace(/\s+/g, ' ').trim().toLowerCase();
+  A.sites = () => { const st = S.settings; if (!Array.isArray(st.sites) || !st.sites.length) { st.sites = SITE_SEED.slice(); } return st.sites; };
+  A.siteMatch = t => { const n = siteN(t); if (!n) return ''; const a = A.sites(); let hit = a.find(x => siteN(x) === n); if (hit) return hit; hit = a.find(x => { const k = siteN(x); return k.length > 3 && (n.indexOf(k) >= 0 || k.indexOf(n) >= 0); }); return hit || ''; };
+  A.siteClose = () => { const b = document.getElementById('sitelist'); if (b) { b.style.display = 'none'; b.innerHTML = ''; } };
+  A.siteOff = () => { const st = S.settings; if (!Array.isArray(st.sitesOff)) st.sitesOff = []; return st.sitesOff; };
+  A.siteIsOff = x => A.siteOff().indexOf(x) >= 0;
+  A.siteToggle = k => { const a = A.sites(), x = a[k]; if (!x) return; const o = A.siteOff(), i = o.indexOf(x); if (i >= 0) o.splice(i, 1); else { o.push(x); if (S.F && S.F.doc && S.F.doc.site === x) { S.F.doc.site = ''; const inp = document.getElementById('siteinp'); if (inp) inp.value = ''; } } DB.saveSettings(S.settings).catch(() => { }); A.siteList(''); };
+  A.siteList = q => {
+    const box = document.getElementById('sitelist'); if (!box) return;
+    const n = siteN(q), a = A.sites();
+    const hits = n ? a.filter(x => siteN(x).indexOf(n) >= 0) : a;
+    const rows = hits.map(x => { const k = a.indexOf(x), off = A.siteIsOff(x); return `<div class="srow${off ? ' off' : ''}"><span class=sn onclick="A.sitePick(${k})">${e(x)}</span><span class="so" onclick="A.siteToggle(${k})">${off ? '\u21ba' : '\u2298'}</span><span class=si onclick="A.siteEdit(${k})">\u270e</span><span class=sx onclick="A.siteDel(${k})">\u2715</span></div>`; }).join('');
+    box.innerHTML = '<div class=sadd><input id=sitenew placeholder="موقع جديد" autocomplete=off><button type=button class="btn sm" onclick="A.siteAdd()">إضافة</button></div>' + (rows || '<div class=srow><span class=sm>مفيش موقع بالاسم ده — اكتبه فوق ودوس إضافة</span></div>');
+    box.style.display = 'block';
+  };
+  A.siteOpen = () => { const el = document.getElementById('siteinp'); A.siteList(el ? el.value : ''); };
+  A.siteTog = () => { const b = document.getElementById('sitelist'); if (b && b.style.display === 'block') { A.siteClose(); return; } A.siteList(''); };
+  A.siteType = v => { S.F.doc.site = v; try { event.target.classList.remove('yl'); } catch (x) { } Extras.clr('site'); Draft.touch(); A.siteList(v); };
+  A.sitePick = k => { const x = A.sites()[k]; if (!x) return; if (A.siteIsOff(x)) { try { toast('الموقع ده منتهي — مش بيتضاف لإذن جديد'); } catch (e) { } return; } S.F.doc.site = x; const el = document.getElementById('siteinp'); if (el) el.value = x; A.siteClose(); Draft.touch(); };
+  A.siteAdd = () => { const el = document.getElementById('sitenew'); const v = String((el && el.value) || '').replace(/\s+/g, ' ').trim(); if (!v) return; const a = A.sites(); if (!a.some(x => siteN(x) === siteN(v))) a.push(v); const oo = A.siteOff(), oi = oo.indexOf(v); if (oi >= 0) oo.splice(oi, 1); S.F.doc.site = v; const inp = document.getElementById('siteinp'); if (inp) inp.value = v; DB.saveSettings(S.settings).catch(() => { }); A.siteList(v); };
+  A.siteEdit = k => { const a = A.sites(), cur = a[k] || ''; if (!cur) return; const v = window.prompt('اسم الموقع', cur); if (v == null) return; const nv = String(v).replace(/\s+/g, ' ').trim(); if (!nv) return; a[k] = nv; if (S.F.doc.site === cur) { S.F.doc.site = nv; const inp = document.getElementById('siteinp'); if (inp) inp.value = nv; } DB.saveSettings(S.settings).catch(() => { }); A.siteList(nv); };
+  A.siteDel = k => { const a = A.sites(), cur = a[k] || ''; if (!cur) return; a.splice(k, 1); if (S.F.doc.site === cur) { S.F.doc.site = ''; const inp = document.getElementById('siteinp'); if (inp) inp.value = ''; } DB.saveSettings(S.settings).catch(() => { }); A.siteList(''); };
   A.l = (i, k, v) => { S.F.lines[i][k] = v; if (k === 'description') { try { A.dsug(i, v); } catch (x) { } } try { event.target.classList.remove('yl'); } catch (x) { } Extras.clr(k, i); if (['qty', 'struck'].includes(k)) { const t = Sheet.totals(S.F.lines); $('#tot').textContent = t || 0; $('#words').textContent = U.tafqeet(t) + ' فقط · قطعة لا غير'; } Draft.touch(); };
   A.addLine = () => { S.F.lines.push(blankLine()); renderForm(); Draft.touch(); setTimeout(() => window.scrollTo(0, document.body.scrollHeight / 2), 50); };
 
