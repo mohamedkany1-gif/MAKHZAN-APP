@@ -1,5 +1,5 @@
 (function () {
-  window.APP_VER = 'v228';
+  window.APP_VER = 'v231';
   const e = U.e, app = document.getElementById('app');
   const S = { items: [], ids: [], docs: [], lines: [], settings: {}, F: null, filter: 'all', q: '', iq: '', itype: '', sq: '', tplOpen: false };
   const A = window.A = window.A || {};
@@ -134,9 +134,24 @@
 
   // ---------------- routing ----------------
   let LASTKEY = '', SHELF_Y = 0;
+  // فيه إذن مفتوح فيه شغل حقيقي؟ (بنرجّعه لوحده لما يرجع لتبويب العمليات)
+  const formHasWork = F => {
+    if (!F || !F.doc) return false;
+    if ((F.lines || []).some(l => l && ((l.description || '').trim() || (l.sn || '').trim()))) return true;
+    const d = F.doc;
+    return !!(String(d.doc_no || '').trim() || String(d.customer || '').trim() || String(d.eq_description || '').trim() || String(d.sys_no || '').trim());
+  };
+  const formHash = F => {
+    const d = F.doc;
+    if (!d.isNew && d.id) return '#/doc/' + d.id + '/edit';
+    return '#/doc/new/' + d.doc_type + (d.wo_type ? '.' + d.wo_type : '');
+  };
   async function route() {
     try { if (!Draft._synced) { await Draft.sync(); Draft._synced = true; } } catch (x) { }
     const key = location.hash || '#/home';
+    // رجع لتبويب العمليات وفيه إذن كان شغال عليه؟ يفتح على نفس الإذن زي ما سابه
+    if (key === '#/docs' && !S._docsList && S.F && S.F.doc && formHasWork(S.F)) { location.hash = formHash(S.F); return; }
+    if (key !== '#/docs') S._docsList = false;
     // remember where the shelf list was when an item is opened, and put him back there on return
     if (/^#\/equip\/[^/]+$/.test(key) && LASTKEY === '#/items') SHELF_Y = window.scrollY || 0;
     const backToShelf = key === '#/items' && /^#\/equip\//.test(LASTKEY) && SHELF_Y > 0 ? SHELF_Y : 0;
@@ -537,6 +552,7 @@
       + (st ? '<div class=row style="margin:0">' + sendBtn + photoBtn + '</div>' : sendBtn) + markBtns + undo + img + '</div>';
   }
 
+  A.backFromDoc = () => { S._docsList = true; try { history.back(); } catch (x) { location.hash = '#/docs'; } };
   A.draftTrash = () => {
     const F = S.F; if (!F || !F.doc) return;
     const k = Draft.key(F), t = F.doc.doc_type, w = F.doc.wo_type;
@@ -657,7 +673,11 @@ ${Extras.homeCards('rest')}
     const revs = d => S.docs.filter(x => x.doc_type === d.doc_type && (x.wo_type || '') === (d.wo_type || '') && x.doc_no === d.doc_no && x.doc_year === d.doc_year).length;
     const ym = U.today().slice(0, 7), mo = S.docs.filter(d => (d.doc_date || '').slice(0, 7) === ym).length, cnt = k => S.docs.filter(d => d.doc_type === k).length;
     const types = Object.entries(U.DOC_TYPES), used = types.filter(([k]) => cnt(k) || S.filter === k), shown = S.dtAll ? types : used;
+    // إذن مفتوح: كارت فوق القايمة عشان الرجوع من أي تبويب يلاقي شغله على طول
+    const openD = Draft.list().filter(x => { const F = (x && x.F) || {}, L = F.lines || [], dd = F.doc || {}; return L.some(l => ((l && l.description) || '').trim()) || !!dd.doc_no || !!dd.customer || !!dd.eq_description; })[0];
+    const resumeCard = '';
     setPage(`<div class=dv><div class=dv-top><div><h1>الأذون</h1><small>${S.docs.length} إذن · ${mo} الشهر ده</small></div><div class=dv-plus onclick="A.go('#/types')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></div></div>
+${resumeCard}
 <div class=dv-sr><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input id=dq placeholder="رقم الإذن، العميل، SN، صنف ..." value="${e(S.q)}" oninput="A.dq(this.value)"></div>
 <div class=dv-chips><span class="${S.filter === 'all' ? 'on' : ''}" onclick="A.df('all')">الكل <em>${S.docs.length}</em></span>${shown.map(([k, v]) => `<span class="${S.filter === k ? 'on' : ''}" onclick="A.df('${k}')">${v.ar} <em>${cnt(k)}</em></span>`).join('')}<span class=more onclick="A.dtAll()">${S.dtAll ? 'أقل ▴' : 'كل الأنواع (' + types.length + ') ▾'}</span></div>
 <div class=dv-sum><span>${list.length} إذن</span><span>الأحدث أولاً</span></div>
@@ -721,7 +741,7 @@ ${Extras.homeCards('rest')}
     const _y = keep ? window.scrollY : 0;
     const F = S.F, d = F.doc, dt = U.DOC_TYPES[d.doc_type] || {}; const T = Sheet.tpl(S.settings.template);
     const names = S.items.map(i => `<option value="${e(i.name)}">`).join('');
-    const draftBar = (F.keep && d.isNew) ? `<div class=card style="border:1.5px solid #F59E0B;background:#FFF8E7;margin:12px 14px 0;display:flex;align-items:center;gap:8px"><div class=sm style="flex:1">دي المسودة اللي كنت شغال عليها. شغلك زي ما هو.</div><button class="btn sm sec" style="margin:0" onclick="A.draftTrash()">🗑 امسحها وابدأ جديد</button></div>` : '';
+    const draftBar = '';   // من غير أي إشعار فوق الإذن
     const trashBar = (S.trashOpen && S.trashOpen === d.id) ? `<div class=card style="border:1.5px solid #F59E0B;background:#FFF8E7;margin:12px 14px 0"><div class=sm>الإذن ده في السلة. تقدر تعدله أو ترجّعه.</div><button class="btn sm" style="margin-top:6px" onclick="A.undel('documents','${d.id}')">استعادة الإذن</button></div>` : '';
     const _loc = d.doc_type === 'extwh' ? (U.exwhName(d.wo_type) || '') : '';
     setPage(top((d.isNew ? 'إذن جديد · ' : 'تعديل · ') + dt.ar + (_loc ? ' · ' + _loc : ''), 'كل حاجة تتعدل بعد الحفظ') + `${draftBar}${trashBar}${Extras.banner()}${d.isNew && !(Extras.flags) ? `<div class=qrb style="margin:12px 14px 0" onclick="A.psFor('${d.doc_type}')"><i>${'<svg viewBox="0 0 24 24" fill=none stroke=currentColor stroke-width=1.8 stroke-linecap=round stroke-linejoin=round><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx=12 cy=13 r=3.5 /></svg>'}</i><span>املا الإذن من صورة الورقة</span></div>` : ''}
@@ -735,7 +755,7 @@ ${d.doc_type === 'wo' ? '' : `<label>${d.doc_type === 'return' ? 'الى' : d.do
 <div id=pastebox></div>
 <div class=hd style="margin-top:8px"><span>الإجمالي</span><span class=mtot id=tot>${Sheet.totals(F.lines) || 0}</span></div><div class=sm id=words>${e(U.tafqeet(Sheet.totals(F.lines)))} فقط · قطعة لا غير</div></div>
 ${nameCard(d, T)}<div class=card><b>صورة الورقة الأصلية</b><div style="margin-top:6px">${d.photo_path ? `<img class=ph data-p="${e(d.photo_path)}">` : '<div class=sm>مفيش صورة</div>'}</div><input type=file accept="image/*" capture=environment style="margin-top:6px" onchange="A.docPhoto(this)"></div>
-<button class=btn onclick="A.saveDoc()">حفظ</button><button class="btn sec" onclick="history.back()">رجوع</button>`, 'docs');
+<button class=btn onclick="A.saveDoc()">حفظ</button><button class="btn sec" onclick="A.backFromDoc()">رجوع</button>`, 'docs');
     if (keep) window.scrollTo(0, _y);
   }
   const prOther = l => !!l.prn || (l.pr && l.pr !== 'S.B' && l.pr !== 'W.H');
