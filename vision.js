@@ -5,7 +5,16 @@
   const KEY = 'sg_vkey', MODEL = 'sg_vmodel', DEF_MODEL = 'gemini-3.8-flash', SURE = 85;
   const V = window.Vision = {};
   V.key = () => localStorage.getItem(KEY) || '';
-  V.model = () => { const m = localStorage.getItem(MODEL); return (!m || /^gemini-2\.5/.test(m)) ? DEF_MODEL : m; };
+  // اسم الموديل بيتنضّف: أي حاجة مش شكل اسم موديل (زي ما حد يلزق المفتاح في الخانة الغلط) بترجع للموديل الافتراضي
+  // اسم الموديل لازم يبدأ بـ gemini؛ أي حاجة تانية (مفتاح ملزوق بالغلط، مسافة، حرف مخفي) بترجع للافتراضي
+  const MCL = m => String(m || '').replace(/[^A-Za-z0-9.\-]/g, '');
+  const MOK = m => /^gemini[a-z0-9.\-]{2,64}$/i.test(m);
+  const MODELS = ['gemini-3.8-flash', 'gemini-3.7-flash', 'gemini-3.6-flash', 'gemini-3.5-flash', 'gemini-3.5-flash-lite', 'gemini-2.5-flash'];
+  V.model = () => { const m = MCL(localStorage.getItem(MODEL)); if (/^gemini-2\.5/.test(m) || !MOK(m)) return DEF_MODEL; return m; };
+  V.defModel = () => DEF_MODEL;
+  V.models = () => MODELS.slice();
+  // اسم موديل مش موجود على الخدمة: نرجّعه للافتراضي ونسجله
+  V.fixModel = () => { try { localStorage.setItem(MODEL, DEF_MODEL); } catch (x) { } };
   const FIELDS = [['item_type', 'النوع'], ['name', 'الاسم'], ['brand', 'الماركة'], ['model', 'الموديل'], ['part_no', 'Part No / PN'], ['serial', 'SN'], ['shelf', 'رقم الرف'], ['size', 'المقاس'], ['pressure', 'الضغط / SCH'], ['material', 'الخامة'], ['mfg_date', 'تاريخ التصنيع'], ['batch', 'Batch / Lot']];
   let ST = null; // {img(dataURL), f:{field:{v,c}}, res, busy, err, raw}
 
@@ -19,6 +28,11 @@
     const h = { 'Content-Type': 'application/json', 'x-goog-api-key': V.key() };
     let r = await fetch(u, { method: 'POST', headers: h, body: JSON.stringify(mk(THINK())) });
     if (r.status === 400 && localStorage.getItem('sg_vthink') !== '0') { noThink(); r = await fetch(u, { method: 'POST', headers: h, body: JSON.stringify(mk({})) }); }
+    // اسم موديل غلط: نرجّعه للافتراضي ونجرب مرة واحدة تاني
+    if (r.status === 400 || r.status === 404) {
+      let msg = ''; try { msg = String(((await r.clone().json()).error || {}).message || ''); } catch (x) { }
+      if (/model/i.test(msg) && V.model() !== DEF_MODEL) { V.fixModel(); r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(DEF_MODEL) + ':generateContent', { method: 'POST', headers: h, body: JSON.stringify(mk({})) }); }
+    }
     return r;
   };
   V.askGemini = async function (dataUrl) {
@@ -231,9 +245,15 @@
   V.settingsCard = () => V.localCard() + `<div class=card><div class=hd><b>تمييز الصور (اختياري)</b><span class=sm>${V.key() ? 'المفتاح متسجل ✓' : 'مفيش مفتاح'}</span></div>
 <div class=sm style="margin:6px 0">من غير مفتاح التطبيق كله شغال عادي. المفتاح بيتحفظ على الموبايل ده بس، ومش بيدخل النسخ الاحتياطي ولا التصدير. الصورة بتتبعت لخدمة Google للقراءة بس.</div>
 <label>مفتاح Google Gemini (API key)</label><input id=vk type=password dir=ltr placeholder="${V.key() ? '•••••••• متسجل' : 'الصق المفتاح هنا'}" autocomplete=off>
-<label>اسم الموديل (لو الحد المجاني خلص جرّب موديل تاني)</label><input id=vm dir=ltr value="${e(V.model())}">
+<label>الموديل</label><select id=vm dir=ltr>${MODELS.map(m => `<option value="${m}"${V.model() === m ? ' selected' : ''}>${m}</option>`).join('')}</select>
 <button class="btn sm" onclick="Vision.saveKey()">حفظ</button>${V.key() ? '<button class="btn sm sec" onclick="Vision.clearKey()">مسح المفتاح</button>' : ''}<button class="btn sm sec" onclick="A.go('#/scan')">جرّب</button></div>`;
-  V.saveKey = () => { const k = document.getElementById('vk').value.trim(), m = document.getElementById('vm').value.trim(); if (k) localStorage.setItem(KEY, k); if (m) localStorage.setItem(MODEL, m); H().toast('اتحفظ ✓'); H().route(); };
+  V.saveKey = () => {
+    const k = document.getElementById('vk').value.trim(), m0 = document.getElementById('vm').value.trim();
+    const mc = MCL(m0), m = MOK(mc) ? mc : DEF_MODEL;
+    if (k) localStorage.setItem(KEY, k);
+    localStorage.setItem(MODEL, m);
+    H().toast(m === m0 ? 'اتحفظ ✓' : 'اسم الموديل كان غلط، اتحفظ ' + m); H().route();
+  };
   V.clearKey = () => A.askOnce('مسح مفتاح Gemini', 'سيتم حذف المفتاح من هذا الجهاز. يمكنك إدخاله مرة أخرى في أي وقت.', () => { localStorage.removeItem(KEY); H().toast('تم مسح المفتاح'); H().route(); });
 
   const conf = c => c ? `<span class="cf ${c >= SURE ? 'hi' : c >= 60 ? 'md' : 'lo'}">${c}%</span>` : '';
