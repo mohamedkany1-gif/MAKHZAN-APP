@@ -1,5 +1,5 @@
 (function () {
-  window.APP_VER = 'v227';
+  window.APP_VER = 'v228';
   const e = U.e, app = document.getElementById('app');
   const S = { items: [], ids: [], docs: [], lines: [], settings: {}, F: null, filter: 'all', q: '', iq: '', itype: '', sq: '', tplOpen: false };
   const A = window.A = window.A || {};
@@ -537,6 +537,14 @@
       + (st ? '<div class=row style="margin:0">' + sendBtn + photoBtn + '</div>' : sendBtn) + markBtns + undo + img + '</div>';
   }
 
+  A.draftTrash = () => {
+    const F = S.F; if (!F || !F.doc) return;
+    const k = Draft.key(F), t = F.doc.doc_type, w = F.doc.wo_type;
+    try { if (k) Draft.toTrash(k); } catch (x) { }
+    Draft._sig = ''; S.F = null; Extras.flags = null;
+    docForm(null, t + (w ? '.' + w : ''));
+    try { toast('المسودة اتشالت للسلة — بدأنا إذن جديد'); } catch (x) { }
+  };
   A.dropDraft = k => {
     const x = Draft.take(k); if (!x) return;
     const n = (x.F.lines || []).filter(l => ((l.description || '') + '').trim()).length;
@@ -675,9 +683,19 @@ ${Extras.homeCards('rest')}
     if (preset) { S.F = preset; S.F.keep = true; }
     else if (!id && S.F && S.F.keep && S.F.doc.isNew) { S.F.keep = false; }
     else if (!id) {
+      // مسودة محفوظة لنفس النوع؟ نرجّعها زي ما هي بدل ما نبدأ شاشة فاضية تمسح شغله
+      const tp1 = String(type).split('.'), t1 = tp1[0];
+      const k1 = Draft.key({ doc: { doc_type: t1, wo_type: tp1[1], isNew: true } });
+      let sv = null; try { sv = Draft.take(k1); } catch (x) { }
+      if (sv && sv.F && sv.F.doc && sv.F.doc.isNew && ((sv.F.lines || []).some(l => (l.description || '').trim()) || sv.F.doc.doc_no || (sv.F.doc.customer || '').trim() || sv.F.doc.eq_description)) {
+        S.F = JSON.parse(JSON.stringify(sv.F)); S.F.keep = true; Extras.flags = null;
+        renderForm(); try { toast('رجّعتلك المسودة اللي كنت شغال عليها'); } catch (x) { } return;
+      }
       const y = new Date().getFullYear(), tp = String(type).split('.'); type = tp[0];
       Extras.flags = null; S.F = { doc: { id: DB.uid(), isNew: true, doc_type: type, wo_type: type === 'wo' ? tp[1] : undefined, doc_year: y, doc_no: suggestNo(type, y, tp[1]), sys_no: suggestSys(), doc_date: U.today(), revision: 1, customer: '', eq_description: '', maintenance_name: '', warehouse_name: '', confirm_name: '', receiver: '', vehicle_no: '', driver: '', vehicle_note: '' }, lines: [blankLine()], orig: [] }; if (type === 'wo' || type === 'pr') S.F.lines[0].pr = '';
     } else if (!S.F || S.F.doc.id !== id) {
+      let sv2 = null; try { sv2 = Draft.take('edit.' + id); } catch (x) { }
+      if (sv2 && sv2.F && sv2.F.doc && sv2.F.doc.id === id) { S.F = JSON.parse(JSON.stringify(sv2.F)); S.F.keep = true; Extras.flags = null; renderForm(); return; }
       const d = S.docs.find(x => x.id === id) || (S.trashDocs || []).find(x => x.id === id); if (!d) return A.go('#/docs');
       Extras.flags = null; S.F = { doc: Object.assign({}, d), lines: linesOf(id).map(l => Object.assign({}, l)), orig: linesOf(id).map(l => l.id) };
     }
@@ -703,9 +721,10 @@ ${Extras.homeCards('rest')}
     const _y = keep ? window.scrollY : 0;
     const F = S.F, d = F.doc, dt = U.DOC_TYPES[d.doc_type] || {}; const T = Sheet.tpl(S.settings.template);
     const names = S.items.map(i => `<option value="${e(i.name)}">`).join('');
+    const draftBar = (F.keep && d.isNew) ? `<div class=card style="border:1.5px solid #F59E0B;background:#FFF8E7;margin:12px 14px 0;display:flex;align-items:center;gap:8px"><div class=sm style="flex:1">دي المسودة اللي كنت شغال عليها. شغلك زي ما هو.</div><button class="btn sm sec" style="margin:0" onclick="A.draftTrash()">🗑 امسحها وابدأ جديد</button></div>` : '';
     const trashBar = (S.trashOpen && S.trashOpen === d.id) ? `<div class=card style="border:1.5px solid #F59E0B;background:#FFF8E7;margin:12px 14px 0"><div class=sm>الإذن ده في السلة. تقدر تعدله أو ترجّعه.</div><button class="btn sm" style="margin-top:6px" onclick="A.undel('documents','${d.id}')">استعادة الإذن</button></div>` : '';
     const _loc = d.doc_type === 'extwh' ? (U.exwhName(d.wo_type) || '') : '';
-    setPage(top((d.isNew ? 'إذن جديد · ' : 'تعديل · ') + dt.ar + (_loc ? ' · ' + _loc : ''), 'كل حاجة تتعدل بعد الحفظ') + `${trashBar}${Extras.banner()}${d.isNew && !(Extras.flags) ? `<div class=qrb style="margin:12px 14px 0" onclick="A.psFor('${d.doc_type}')"><i>${'<svg viewBox="0 0 24 24" fill=none stroke=currentColor stroke-width=1.8 stroke-linecap=round stroke-linejoin=round><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx=12 cy=13 r=3.5 /></svg>'}</i><span>املا الإذن من صورة الورقة</span></div>` : ''}
+    setPage(top((d.isNew ? 'إذن جديد · ' : 'تعديل · ') + dt.ar + (_loc ? ' · ' + _loc : ''), 'كل حاجة تتعدل بعد الحفظ') + `${draftBar}${trashBar}${Extras.banner()}${d.isNew && !(Extras.flags) ? `<div class=qrb style="margin:12px 14px 0" onclick="A.psFor('${d.doc_type}')"><i>${'<svg viewBox="0 0 24 24" fill=none stroke=currentColor stroke-width=1.8 stroke-linecap=round stroke-linejoin=round><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx=12 cy=13 r=3.5 /></svg>'}</i><span>املا الإذن من صورة الورقة</span></div>` : ''}
 <div class=card><div class=row><div><label>رقم الإذن (NO)</label><input value="${e(d.doc_no)}" oninput="A.f('doc_no',this.value)" ${d.doc_type === 'pr' ? '' : 'inputmode=numeric'}></div><div><label>السنة</label><input value="${e(d.doc_year)}" oninput="A.f('doc_year',this.value)" inputmode=numeric></div></div>
 <div class=row><div><label>رقم السيستم (تكتبه بنفسك)</label><input placeholder="اتركه فاضي" value="${e(d.sys_no || '')}" oninput="A.f('sys_no',this.value)"></div><div><label>التاريخ</label><input class="${Extras.fl('doc_date').trim()}" type=date value="${e(d.doc_date || '')}" oninput="A.f('doc_date',this.value)"></div></div>
 <label>${d.doc_type === 'return' ? 'من (العميل / الجهة)' : 'العميل / الموقع'}</label><input class="${Extras.fl('customer').trim()}" value="${e(d.customer || '')}" oninput="A.f('customer',this.value)">
