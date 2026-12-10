@@ -1,5 +1,5 @@
 (function () {
-  window.APP_VER = 'v231';
+  window.APP_VER = 'v233';
   const e = U.e, app = document.getElementById('app');
   const S = { items: [], ids: [], docs: [], lines: [], settings: {}, F: null, filter: 'all', q: '', iq: '', itype: '', sq: '', tplOpen: false };
   const A = window.A = window.A || {};
@@ -149,8 +149,14 @@
   async function route() {
     try { if (!Draft._synced) { await Draft.sync(); Draft._synced = true; } } catch (x) { }
     const key = location.hash || '#/home';
-    // رجع لتبويب العمليات وفيه إذن كان شغال عليه؟ يفتح على نفس الإذن زي ما سابه
-    if (key === '#/docs' && !S._docsList && S.F && S.F.doc && formHasWork(S.F)) { location.hash = formHash(S.F); return; }
+    // بنفتكر آخر حاجة كان عليها جوه تبويب العمليات (إذن مفتوح / معاينة إذن / اختيار نوع)
+    if (/^#\/(doc|types)(\/|$)/.test(key)) S._lastDocs = key;
+    if (key === '#/docs') {
+      // لو جاي من بره التبويب (خانة تانية) نرجّعه لآخر حاجة وقف عليها. لو هو أصلاً جوه إذن وداس «العمليات» → القايمة
+      const cameFromDoc = /^#\/(doc|types)(\/|$)/.test(LASTKEY || '');
+      if (!S._docsList && !cameFromDoc && S._lastDocs && S._lastDocs !== '#/docs') { location.hash = S._lastDocs; return; }
+      S._lastDocs = '#/docs';
+    }
     if (key !== '#/docs') S._docsList = false;
     // remember where the shelf list was when an item is opened, and put him back there on return
     if (/^#\/equip\/[^/]+$/.test(key) && LASTKEY === '#/items') SHELF_Y = window.scrollY || 0;

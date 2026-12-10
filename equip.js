@@ -469,12 +469,16 @@
     if (IMG_P[n]) return IMG_P[n];
     IMG_P[n] = (async () => {
       let ok = false;
-      try {
-        if (!quiet) DL.start();
-        ok = await Q.mediaText('cat_img_' + n, quiet);
-        try { Q.patchImgs(); } catch (x) { }
-      } catch (e) { }
-      if (!ok) delete IMG_P[n];
+      // ٣ محاولات: النت بيفصل ويرجع، والملف اللي فشل مايخليش الصنف من غير صورة للأبد
+      for (let k = 0; k < 3 && !ok; k++) {
+        try {
+          if (!quiet) DL.start();
+          ok = await Q.mediaText('cat_img_' + n, quiet);
+          if (ok) { try { Q.patchImgs(); } catch (x) { } }
+        } catch (e) { }
+        if (!ok) await new Promise(r => setTimeout(r, 900 * (k + 1)));
+      }
+      if (!ok) { delete IMG_P[n]; Q._miss = (Q._miss || 0) + 1; }
       if (!quiet) DL.done();
       return ok;
     })();
@@ -663,11 +667,17 @@
         (IMG_SECS[b] === SEC ? -1 : 0)
     );
 
+    Q._miss = 0;
     for (const n of order) {
       await Q.loadImg(n);
       // no re-render here: each image file used to wipe and rebuild the shelf list (skeleton flash, lost taps)
       await new Promise(r => setTimeout(r, 120));
     }
+    BG = false;
+    // أي ملف صور فشل: بنعيد المحاولة لوحده بعد شوية بدل ما الأصناف تفضل من غير صورة (بحد أقصى ٤ مرات)
+    Q._pass = (Q._pass || 0) + 1;
+    if (Q._miss && Q._pass < 4) { Q._miss = 0; setTimeout(() => { try { bgImgs(); } catch (x) { } }, 20000); }
+    else Q._pass = 0;
   };
 
   // launch warm-up (after the first screen is drawn): load the data and save the shelf snapshot, so the very first open is instant
