@@ -164,6 +164,7 @@
 
   const PHFB = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120"><rect width="120" height="120" fill="#eef1f6"/><g fill="none" stroke="#9aa6bb" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><rect x="30" y="34" width="60" height="52" rx="7"/><circle cx="47" cy="51" r="5"/><path d="M31 79l16-16 12 12 9-9 15 13"/></g></svg>');
 
+  A.eqImgFail = el => { try { const d = document.createElement('div'); d.className = 'eqi eqn'; d.textContent = 'لا توجد صورة'; el.replaceWith(d); } catch (x) { try { el.style.display = 'none'; } catch (y) { } } };
   const img = (r, th) => {
     // الصورة اللي المستخدم رفعها بتغلب الصورة الأصلية المدمجة في الكود
     const mp = PH(r)[0];
@@ -174,8 +175,8 @@
       // (صورة الكتالوج مكانها غلط هنا: بتوهم إن دي صورة المعدة وهو مش شايف صورته)
       return `<img class="eqi ph" data-p="${e(mp)}" data-fb="${PHFB}" onerror="A.phFail(this)">`;
     }
-    if (!th && r.img_full) return `<img class=eqi loading=lazy decoding=async src="${e(r.img_full)}" data-full="1">`;
-    if (r.img_inline) return `<img class=eqi loading=lazy decoding=async src="${e(th && r.img_thumb ? r.img_thumb : r.img_inline)}" data-full="1">`;
+    if (!th && r.img_full) return `<img class=eqi loading=lazy decoding=async src="${e(r.img_full)}" data-full="1" onerror="A.eqImgFail(this)">`;
+    if (r.img_inline) return `<img class=eqi loading=lazy decoding=async src="${e(th && r.img_thumb ? r.img_thumb : r.img_inline)}" data-full="1" onerror="A.eqImgFail(this)">`;
     if (!IMGS_ON()) return '<div class="eqi eqn"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" style="opacity:.45"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="8.5" cy="9.5" r="1.6"/><path d="M4 17l4.5-4.5 3.5 3.5 3-3L20 17"/></svg></div>';
     return r.pend ? '<div class="eqi eqn" style="opacity:.4"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="8.5" cy="9.5" r="1.6"/><path d="M21 15l-5-5L5 21"/></svg></div>' : '<div class="eqi eqn">لا توجد صورة</div>';
   };
@@ -415,13 +416,14 @@
     } catch (e) { res(false); }
   });
   // ملف صور: من ذاكرة الموبايل الدائمة الأول، ولو مش موجود يجيبه من قاعدة البيانات ويسجّله
-  Q.mediaText = async (name, quiet) => {
+  // force = هات نسخة جديدة من السيرفر. القديمة ما بتتمسحش قبل ما الجديدة توصل وتشتغل
+  Q.mediaText = async (name, quiet, force) => {
     const key = 'img_' + name;
     let txt = null;
-    try { txt = (window.DB && DB.kvGet) ? await DB.kvGet(key) : null; } catch (e) { }
+    if (!force) { try { txt = (window.DB && DB.kvGet) ? await DB.kvGet(key) : null; } catch (e) { } }
     if (txt) { try { if (await runScriptText(txt)) return true; } catch (e) { } }
     try {
-      const r = await fetch(IMG_BASE + name + '.js', { cache: 'force-cache' });
+      const r = await fetch(IMG_BASE + name + '.js', { cache: force ? 'reload' : 'force-cache' });
       if (!r.ok) throw new Error('http ' + r.status);
       const total = +(r.headers.get('content-length') || 0);
       if (!quiet && total) DL.add(0, total);
@@ -433,37 +435,75 @@
     } catch (e) { return false; }
   };
 
-  // بيقارن حجم كل ملف صور في قاعدة البيانات بالنسخة اللي على الموبايل،
-  // ولو اتغيرت بيمسح القديمة عشان تنزل الجديدة أول ما يبقى فيه نت
+  // طابور الصور الناقصة: بيتحفظ على الموبايل نفسه، فأي ملف فشل بيرجع لوحده
+  // (أول ما النت يرجع / أول ما البرنامج يفتح / كل شوية في الخلفية) من غير ما يدوس حاجة
+  const QKEY = 'imgq';
+  const qGet = async () => { try { const v = await DB.kvGet(QKEY); const a = v ? JSON.parse(v) : []; return Array.isArray(a) ? a : []; } catch (e) { return []; } };
+  const qSet = async a => { try { await DB.kvPut(QKEY, JSON.stringify(a)); } catch (e) { } };
+  const qAdd = async nm => { try { const a = await qGet(); if (a.indexOf(nm) < 0) { a.push(nm); await qSet(a); } } catch (e) { } };
+  const qDel = async nm => { try { const a = await qGet(); const i = a.indexOf(nm); if (i >= 0) { a.splice(i, 1); await qSet(a); } } catch (e) { } };
+
+  // بيقارن حجم كل ملف صور في قاعدة البيانات بالنسخة اللي على الموبايل.
+  // لو اتغير: بيجيب الجديدة الأول، وبس لما توصل ويشتغل بيستبدلها.
+  // القديمة ما بتتمسحش قبل كده أبداً، وليستة ناقصة أو حجم صفر من السيرفر ما بيمسحش حاجة.
+  // (المسح قبل التنزيل + نت ضعيف = الصور تختفي، وده اللي كان بيحصل)
   const MEDIA_NAMES = ['cat_img_0','cat_img_1','cat_img_2','cat_img_3','cat_img_4','cat_img_5','cat_img_6','cat_img_7','cat_img_8','equip_thumb','equip_media'];
   let MCHK = false;
-  Q.mediaCheck = async () => {
-    if (MCHK) return;
+  Q.mediaCheck = async force => {
+    if (MCHK && !force) return;
     MCHK = true;
     try {
       const C = window.ERP_CONFIG || {}, K = C.SUPABASE_ANON_KEY, SB = C.SUPABASE_URL;
       if (!SB || !K || !(window.DB && DB.kvGet)) return;
+      // الفحص مرة كل ٢٤ ساعة بدل كل فتحة (كان بيسأل السيرفر كل مرة ويوقف الصور)
+      if (!force) { const t0 = +(await DB.kvGet('imgsz_chk') || 0); if (t0 && Date.now() - t0 < 86400000) return; }
       const r = await fetch(SB + '/storage/v1/object/list/equip-img', { method: 'POST', headers: { apikey: K, Authorization: 'Bearer ' + K, 'Content-Type': 'application/json' }, body: JSON.stringify({ prefix: '', limit: 200 }) });
       const j = await r.json();
-      if (!Array.isArray(j)) return;
+      if (!Array.isArray(j) || !j.length) return;
       const sz = {};
-      j.forEach(o => { const nm = String(o.name || '').replace(/\.js$/, ''); if (MEDIA_NAMES.indexOf(nm) >= 0) sz[nm] = (o.metadata && o.metadata.size) || 0; });
-      let changed = false;
+      j.forEach(o => { const nm = String(o.name || '').replace(/\.js$/, ''); const z = +((o.metadata || {}).size || 0); if (MEDIA_NAMES.indexOf(nm) >= 0 && z > 0) sz[nm] = z; });
+      await DB.kvPut('imgsz_chk', Date.now());
       for (const nm of MEDIA_NAMES) {
         if (!(nm in sz)) continue;
-        const key = 'imgsz_' + nm;
-        const have = await DB.kvGet(key);
+        const have = +(await DB.kvGet('imgsz_' + nm) || 0);
         if (have === sz[nm]) continue;
-        await DB.kvPut(key, sz[nm]);
-        await DB.kvPut('img_' + nm, '');
-        if (nm.indexOf('cat_img_') === 0) { const n = +nm.split('_')[2]; delete IMG_P[n]; }
-        if (nm === 'equip_thumb') window.EQUIP_THUMB = null;
-        if (nm === 'equip_media') window.EQUIP_MEDIA = null;
-        changed = true;
+        const ok = await Q.mediaText(nm, true, true);
+        if (!ok) { await qAdd(nm); continue; }
+        await DB.kvPut('imgsz_' + nm, sz[nm]);
+        if (nm.indexOf('cat_img_') === 0) { try { Q.patchImgs(); } catch (e) { } }
+        if (nm === 'equip_thumb') { try { applyMedia(TH(), false); } catch (e) { } }
+        if (nm === 'equip_media') { try { applyMedia(window.EQUIP_MEDIA, true); } catch (e) { } }
       }
-      if (changed) { Q._mp = null; BG = false; try { bgImgs(); } catch (e) { } }
     } catch (e) { }
   };
+
+  // بيعيد تنزيل اللي فشل لحد ما ينزل: أول ما النت يرجع، أول ما البرنامج يفتح، وبعدها كل شوية
+  let QRUN = false;
+  Q.retryMissing = async () => {
+    if (QRUN) return; QRUN = true;
+    try {
+      let wait = 0;
+      for (let round = 0; round < 10; round++) {
+        const q = await qGet();
+        if (!q.length) break;
+        if (navigator.onLine === false) { await new Promise(r => setTimeout(r, 4000)); continue; }
+        for (const nm of q) {
+          let ok = false;
+          try { ok = await Q.mediaText(nm, true); } catch (e) { }
+          if (!ok) continue;
+          await qDel(nm);
+          if (nm.indexOf('cat_img_') === 0) { try { Q.patchImgs(); } catch (e) { } }
+          if (nm === 'equip_thumb') { try { applyMedia(TH(), false); } catch (e) { } }
+          if (nm === 'equip_media') { try { applyMedia(window.EQUIP_MEDIA, true); } catch (e) { } }
+        }
+        if (!(await qGet()).length) break;
+        wait = Math.min(60000, wait ? wait * 2 : 5000);
+        await new Promise(r => setTimeout(r, wait));
+      }
+    } finally { QRUN = false; }
+  };
+  try { window.addEventListener('online', () => { try { Q.retryMissing(); } catch (x) { } }); } catch (x) { }
+  try { document.addEventListener('visibilitychange', () => { if (!document.hidden) { try { Q.retryMissing(); } catch (x) { } } }); } catch (x) { }
 
   Q.loadImg = (n, quiet) => {
     if (IMG_P[n]) return IMG_P[n];
@@ -478,7 +518,8 @@
         } catch (e) { }
         if (!ok) await new Promise(r => setTimeout(r, 900 * (k + 1)));
       }
-      if (!ok) { delete IMG_P[n]; Q._miss = (Q._miss || 0) + 1; }
+      if (!ok) { delete IMG_P[n]; Q._miss = (Q._miss || 0) + 1; try { await qAdd('cat_img_' + n); } catch (e) { } }
+      else { try { await qDel('cat_img_' + n); } catch (e) { } }
       if (!quiet) DL.done();
       return ok;
     })();
@@ -641,7 +682,7 @@
     if (!(window.EQUIP_SEED || []).some(s => s.photo === 1 || s.photo === '1' || s.photo === true)) return;
     // المصغّرات (390 كيلو) بتوصل الأول وبتظهر على طول، والصورة الكاملة (3 ميجا) بتيجي بعدها في الخلفية
     const th = window.EQUIP_THUMB ? true : await Q.mediaText('equip_thumb');
-    if (!th) { Q._mp = null; return; }
+    if (!th) { Q._mp = null; try { qAdd('equip_thumb'); } catch (x) { } return; }
     applyMedia(TH(), false);
     const ap = document.getElementById('app');
     if (ap && location.hash === '#/items' && !MQ && !SEC && !(Q._more && Q._more.n > 20)) {
@@ -674,15 +715,17 @@
       await new Promise(r => setTimeout(r, 120));
     }
     BG = false;
-    // أي ملف صور فشل: بنعيد المحاولة لوحده بعد شوية بدل ما الأصناف تفضل من غير صورة (بحد أقصى ٤ مرات)
-    Q._pass = (Q._pass || 0) + 1;
-    if (Q._miss && Q._pass < 4) { Q._miss = 0; setTimeout(() => { try { bgImgs(); } catch (x) { } }, 20000); }
-    else Q._pass = 0;
+    Q._pass = 0;
+    // اللي فشل بيفضل في الطابور وبيرجع لوحده لحد ما ينزل — مفيش حد أقصى للمحاولات
+    if ((await qGet()).length) { try { Q.retryMissing(); } catch (x) { } }
   };
 
   // launch warm-up (after the first screen is drawn): load the data and save the shelf snapshot, so the very first open is instant
   Q.warm = async () => {
     try {
+      // تخزين دائم: نطلب من الموبايل ما يمسحش صور المخزن لو المساحة قلت
+      try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (x) { }
+      setTimeout(() => { try { Q.retryMissing(); } catch (x) { } }, 1200);
       if (Q._cur) return;
       let have = ''; try { have = localStorage.getItem(SNAP) || ''; } catch (x) { }
       if (have) { Q.preload(); return; }
@@ -771,6 +814,10 @@
       `<div style="padding:10px 14px 0"><div class=sm style="line-height:1.7;margin-bottom:8px">كل اللي في المخزن في مكان واحد، مقسوم أقسام: الصورة والشرح، والرصيد والـ SN/PN والرف. أي معدة هنا بتتعامل كأنها في المخزن، وبتقارن بيها الصورة لما تصوّر.</div>${Extras.qrBtn()}${IMGS_ON() ? '' : '<div id=dlbtn onclick="A.eqDlAll()" title="نزّل كل الصور" style="position:fixed;left:18px;top:calc(32px + var(--sbh,0px));z-index:9998;width:44px;height:44px;border-radius:50%;background:#0F1B2D;color:#fff;display:flex;align-items:center;justify-content:center;box-shadow:0 10px 24px rgba(15,27,45,.34);cursor:pointer;-webkit-tap-highlight-color:transparent"><svg width=18 height=18 viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11"/><path d="M7 11l5 5 5-5"/><path d="M5 20h14"/></svg></div>'}<input placeholder="ابحث: اسم، SN، PN، مقاس..." value="${e(MQ)}" oninput="A.eqM(this.value)">${chips}</div><div class=eqg id=eql style="margin-top:8px">${body}</div>${Q._more ? '<div id=eqsent style="height:1px"></div>' : ''}<button class=btn onclick="A.eqNew()">+ إضافة معدة${secName ? ' (' + e(SEC) + ')' : ''}</button><button class="btn sec" onclick="A.itNew()">+ صنف مخزون (بـ SN/PN)</button>`
       , true
     );
+    // الصور اللي متخزنة على الموبايل بتوصل أسرع من رسم القايمة، فبتتلزق هنا بعد الرسم على طول.
+    // (كانت بتتحمّل قبل ما الصفوف تتولد، فما كانتش بتتلزق على حاجة والقايمة تفضل من غير صور)
+    try { if (window.EQUIP_THUMB) applyMedia(TH(), false); } catch (x) { }
+    try { Q.patchImgs(); } catch (x) { }
     Q.progressive();
   };
 
