@@ -406,7 +406,10 @@ ${jardPaper(false)}
   A.idSync = () => H().guard(async () => { await window.Local.load(); await window.Local.sync(p => idMsg('بجهّز الأصناف… ' + p.done + '/' + p.total)); const c = window.Local.count(); idMsg('اتجهز ' + c.ready + ' صنف ✓'); ident(); });
   A.idShoot = inp => H().guard(async () => {
     const f = inp.files[0]; if (!f) return;
+    try { inp.value = ''; } catch (x) { }
     if (window.Local) window.Local.ns(X.exMode ? 'ext' : 'main');
+    // الموديل مش منزّل؟ نقوله بدل ما الشاشة تتجمّد وهو بينزّل 150 ميجا في الخلفية
+    try { if (window.Local && Local.downloaded && !Local.downloaded()) { H().toast('موديل التعرّف مش منزّل — دوس «نزّل الموديل» في صفحة المخزن الخارجي الأول', 8000); return; } } catch (x) { }
     idMsg('بقرا الصورة…');
     const b = await U.resizeImage(f, 336);
     const url = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(b); });
@@ -586,6 +589,8 @@ ${jardPaper(false)}
     const nm = it.name_ar || it.name_en || '';
     q = +q;
     if (!(q > 0)) return H().toast('اكتب كمية صحيحة');
+    // مفيش خروج من غير رصيد: مينفعش تصرف أكتر من المتاح في الخارجي
+    if (type === 'delivery') { const have = exStock(id); if (q > have) return H().toast('المتاح في الخارجي ' + have + ' بس — اعمل استلام الأول', 6000); }
     const row = { id: DB.uid(), item_id: id, name: nm, type: type, qty: q, moved_on: U.today(), ts: Date.now() };
     if (CLOUD()) { try { await DB.save('ext_moves', row); } catch (x) { H().toast('مش قادر يحفظ: ' + String((x && x.message) || x), 8000); return; } }
     else { const a = lsGet(EXK); a.unshift(row); lsSet(EXK, a.slice(0, 500)); }
@@ -813,7 +818,8 @@ ${jardPaper(false)}
     try { if (DB.warmPhotos) DB.warmPhotos(its, 'photo_path'); } catch (x) { }
   }
   A.exShoot = inp => H().guard(async () => {
-    await exLoadItems();
+    // بنفتح الكاميرا على طول: تحميل الأصناف من النت ميعطّلش الزرار (كان بيخلّي الشاشة تبان واقفة)
+    try { await Promise.race([exLoadItems(), new Promise(r => setTimeout(r, 2500))]); } catch (x) { }
     X.exMode = true; if (window.Local) window.Local.ns('ext');
     if (!exItems().length) return H().toast('ضيف أصناف للخارجي الأول');
     A.idShoot(inp);

@@ -1,5 +1,5 @@
 (function () {
-  window.APP_VER = 'v217';
+  window.APP_VER = 'v221';
   const e = U.e, app = document.getElementById('app');
   const S = { items: [], ids: [], docs: [], lines: [], settings: {}, F: null, filter: 'all', q: '', iq: '', itype: '', sq: '', tplOpen: false };
   const A = window.A = window.A || {};
@@ -43,7 +43,15 @@
     } else t.textContent = m;
     document.body.appendChild(t); setTimeout(() => t.remove(), ms || 2200);
   }
-  async function guard(fn) { try { return await fn(); } catch (x) { console.error(x); alert('حصلت مشكلة: ' + (x.message || x) + '\nلو مفيش نت جرّب تاني لما يرجع.'); } }
+  // أي عملية بتاخد وقت: بعد ثانية ونص بنطلّع شارة «بيشتغل…» عشان الشاشة ما تبانش واقفة
+  const busyShow = () => { try { if (document.getElementById('busybar')) return; const d = document.createElement('div'); d.id = 'busybar'; d.style.cssText = 'position:fixed;z-index:2147483600;left:50%;transform:translateX(-50%);bottom:calc(110px + var(--nbh,0px));background:#0F1B2D;color:#fff;font:700 12.5px/1 system-ui;padding:11px 16px;border-radius:14px;box-shadow:0 8px 22px rgba(0,0,0,.3);direction:rtl'; d.textContent = 'بيشتغل…'; document.body.appendChild(d); } catch (x) { } };
+  const busyHide = () => { try { const d = document.getElementById('busybar'); if (d) d.remove(); } catch (x) { } };
+  async function guard(fn) {
+    let t = setTimeout(busyShow, 1500);
+    try { return await fn(); }
+    catch (x) { console.error(x); try { alert('حصلت مشكلة: ' + (x.message || x) + '\nلو مفيش نت جرّب تاني لما يرجع.'); } catch (y) { } }
+    finally { clearTimeout(t); busyHide(); }
+  }
   function applyData(r) {
     S.items = r[0] || []; S.ids = r[1] || []; S.docs = r[2] || []; S.lines = r[3] || []; S.settings = r[4] || {};
     __DV++; STASH.clear(); netDrop(); try { window.__DV = __DV; } catch (x) { }
@@ -176,6 +184,53 @@
     GOING = true;
     try { route(); } catch (x) { } finally { GOING = false; }
   };
+  // ---- شبكة أمان للتنقل: لو طبقة عالقة (شيت/معاينة/سحب-للتحديث) منعت اللمس على شريط الأزرار، نضّفها وروّح ----
+  const navClean = () => {
+    try { ['eqq', 'pdfPv'].forEach(id => { const n = document.getElementById(id); if (n) n.remove(); }); } catch (x) { }
+    try { document.querySelectorAll('.qsh').forEach(n => n.remove()); } catch (x) { }
+    try { const ap = document.getElementById('app'); if (ap) { ap.style.transform = ''; ap.classList.remove('ptr-anim'); } } catch (x) { }
+    try { const pv = document.getElementById('ptr'); if (pv) { pv.classList.remove('run', 'pass'); pv.style.opacity = 0; pv.style.transform = ''; } } catch (x) { }
+  };
+  try {
+    document.addEventListener('touchend', ev => {
+      const t = (ev.changedTouches && ev.changedTouches[0]) || null; if (!t) return;
+      const navEl = document.querySelector('.nav'); if (!navEl) return;
+      const r = navEl.getBoundingClientRect();
+      if (!(r.height > 0)) return;
+      if (t.clientY < r.top - 6 || t.clientY > r.bottom + 6) return;
+      const links = Array.prototype.slice.call(navEl.querySelectorAll('a'));
+      if (!links.length) return;
+      const rtl = (getComputedStyle(navEl).direction || 'rtl') === 'rtl';
+      const step = r.width / links.length;
+      const pos = rtl ? (r.right - t.clientX) : (t.clientX - r.left);
+      const i = Math.min(links.length - 1, Math.max(0, Math.floor(pos / step)));
+      const href = links[i].getAttribute('href') || '';
+      if (!href) return;
+      const h0 = location.hash || '#/home';
+      setTimeout(() => {
+        try {
+          if ((location.hash || '#/home') !== h0) return;  // التنقل حصل عادي
+          navClean();
+          if (href !== h0) { location.hash = href; } else { try { route(); } catch (x) { } }
+        } catch (x) { }
+      }, 450);
+    }, { passive: true });
+  } catch (x) { }
+
+  // ---- أي خطأ في الشاشة يظهر في شريط أحمر بدل ما الصفحة تتجمّد من غير ما نعرف السبب ----
+  const errBar = msg => {
+    try {
+      const old = document.getElementById('errbar'); if (old) old.remove();
+      const d = document.createElement('div'); d.id = 'errbar';
+      d.style.cssText = 'position:fixed;z-index:2147483646;top:0;left:0;right:0;background:#B00020;color:#fff;font:700 12px/1.6 system-ui;padding:10px 12px;direction:rtl;text-align:right';
+      d.textContent = 'خطأ: ' + String(msg).slice(0, 160) + ' — اضغط للإغلاق';
+      d.onclick = () => { try { d.remove(); } catch (x) { } };
+      document.body.appendChild(d);
+    } catch (x) { }
+  };
+  try { window.addEventListener('error', ev => { try { errBar((ev && ev.message) || 'خطأ غير معروف'); } catch (x) { } }); } catch (x) { }
+  try { window.addEventListener('unhandledrejection', ev => { try { const r = ev && ev.reason; errBar((r && (r.message || r)) || 'وعد فشل'); } catch (x) { } }); } catch (x) { }
+
   // the home avatar letter: green while the server is actually reachable. Any real connection failure spins it into a red dot at once; a light check every 12s (4s timeout, never blocks the UI) brings it back with the same sequence. navigator.onLine stays an extra signal
   let NT = [], SRV = true, SRV_SEQ = 0;
   const netDown = () => (window.DB && DB.offline && DB.offline()) || navigator.onLine === false || !SRV;
@@ -236,6 +291,8 @@
     const n = Date.now(); if (n - OFF_T < 8000) return; OFF_T = n;
     try { toast('اتحفظ على الموبايل · هيتسجل لما النت يرجع', 5000); } catch (x) { }
   });
+  // أول ما البرنامج يفتح وهو مسجّل: بنرفع أي حاجة قديمة معلّقة لوحدنا من غير ما يدوس حاجة
+  setTimeout(() => { try { if (window.DB && DB.flush && DB.user && !DB.offline()) DB.flush(true).catch(() => { }); } catch (x) { } }, 5000);
   window.addEventListener('offflush', e => {
     try { const d = (e && e.detail) || {}; if (d.done) toast('اترفع ' + d.done + ' حاجة على السيرفر ✓', 4500); if (d.left) toast('فاضل ' + d.left + ' مستنيين الرفع' + (d.err ? ' · ' + String(d.err).slice(0, 70) : ''), 8000); } catch (x) { }
   });
@@ -703,6 +760,74 @@ ${qtyRow(l, i)}
   A.doPaste = () => { const t = ($('#pt').value || '').split('\n').map(x => x.trim()).filter(Boolean); if (!t.length) return; if (S.F.lines.length === 1 && !S.F.lines[0].description) S.F.lines = []; t.forEach(x => { const l = blankLine(); l.description = x; S.F.lines.push(l); }); renderForm(true); Draft.touch(); };
   A.docPhoto = async inp => guard(async () => { const f = inp.files[0]; if (!f) return; const b = await U.resizeImage(f, 1600); S.F.doc.photo_path = await DB.uploadPhoto(b); renderForm(true); toast('الصورة اتحفظت'); });
 
+  // ===== توحيد الوصف: منع إن نفس الصنف يتسجل بأسماء مختلفة =====
+  const _bg = s => { const t = U.norm(s).replace(/[^0-9a-z\u0600-\u06FF]+/g, ' ').replace(/\s+/g, ' ').trim(); const o = []; for (let i = 0; i < t.length - 1; i++) o.push(t.slice(i, i + 2)); return o; };
+  const simScore = (a, b) => { const A = _bg(a), B = _bg(b); if (!A.length || !B.length) return 0; const m = new Map(); A.forEach(x => m.set(x, (m.get(x) || 0) + 1)); let hit = 0; B.forEach(x => { const c = m.get(x) || 0; if (c > 0) { hit++; m.set(x, c - 1); } }); return (2 * hit) / (A.length + B.length); };
+  const NEAR_MIN = 0.72;
+  // قاموس المرادفات: نفس الكلمة اللي الناس بتكتبها بأشكال مختلفة (عربي/إنجليزي)
+  const SYN = {
+    'سيفتي': 'امان', 'safety': 'امان', 'امان': 'امان',
+    'فالف': 'بلف', 'valve': 'بلف', 'صمام': 'بلف', 'بلف': 'بلف', 'بلفات': 'بلف',
+    'كنترول': 'تحكم', 'control': 'تحكم', 'تحكم': 'تحكم',
+    'جوان': 'جوان', 'جوانه': 'جوان', 'جاسكت': 'جوان', 'gasket': 'جوان',
+    'كاوتش': 'كاوتش', 'رابر': 'كاوتش', 'rubber': 'كاوتش',
+    'ماسوره': 'ماسوره', 'مواسير': 'ماسوره', 'بايب': 'ماسوره', 'pipe': 'ماسوره',
+    'فلانشه': 'فلانشه', 'فلنجه': 'فلانشه', 'flange': 'فلانشه',
+    'كوع': 'كوع', 'elbow': 'كوع',
+    'نحاس': 'نحاس', 'copper': 'نحاس',
+    'برنز': 'برنز', 'برونز': 'برنز', 'bronze': 'برنز',
+    'ستانلس': 'ستانلس', 'استانلس': 'ستانلس', 'stainless': 'ستانلس',
+    'بوصه': 'بوصه', 'انش': 'بوصه', 'inch': 'بوصه'
+  };
+  const STOPW = ['ال', 'و', 'في', 'من', 'علي', 'مع', 'او', 'الي', 'على'];
+  const canon = s => {
+    const out = new Set();
+    String(U.norm(s)).split(/[^0-9a-z\u0600-\u06FF]+/).forEach(w => {
+      if (!w || STOPW.indexOf(w) >= 0) return;
+      const x = SYN[w] || SYN[w.replace(/^ال/, '')] || w.replace(/^ال/, '');
+      if (x) out.add(x);
+    });
+    return out;
+  };
+  const nearItem = desc => {
+    const d = String(desc || '').trim(); if (d.length < 3) return null;
+    const dn = U.norm(d), cd = canon(d);
+    let best = null, bs = 0;
+    for (const it of (S.items || [])) {
+      const nm = it.name || ''; if (!nm) continue;
+      if (U.norm(nm) === dn) return { item: it, score: 1, exact: true };
+      let sc = simScore(d, nm);
+      const ci = canon(nm + ' ' + (it.item_type || ''));
+      if (cd.size >= 2 && ci.size >= 2) {
+        let sub = true, hit = 0;
+        cd.forEach(t => { if (ci.has(t)) hit++; else sub = false; });
+        const jac = hit / (cd.size + ci.size - hit);
+        if (sub) sc = Math.max(sc, 0.8 + 0.2 * (hit / Math.max(cd.size, ci.size)));
+        else if (jac >= 0.6) sc = Math.max(sc, 0.72 + 0.2 * jac);
+      }
+      if (sc > bs) { bs = sc; best = it; }
+    }
+    return (best && bs >= NEAR_MIN) ? { item: best, score: Math.min(bs, 1), exact: false } : null;
+  };
+  // مفيش خروج من غير رصيد: الرصيد = الدخول والمرتجع ناقص الصرف والعهدة والتسليم والفك
+  const OUT_TYPES = ['delivery', 'custody', 'site', 'disassembly'];
+  const isOutDoc = t => OUT_TYPES.indexOf(String(t)) >= 0;
+  const itemStock = (itemId, name) => {
+    const nm = name ? U.norm(name) : '';
+    const dm = new Map((S.docs || []).map(d => [d.id, d]));
+    let bal = 0;
+    for (const l of (S.lines || [])) {
+      if (l.struck) continue;
+      const doc = dm.get(l.document_id); if (!doc) continue;
+      const t = doc.doc_type;
+      if (t !== 'entry' && t !== 'return' && !isOutDoc(t)) continue;
+      const same = (itemId && l.item_id === itemId) || (nm && U.norm(l.description) === nm);
+      if (!same) continue;
+      const q = U.num(l.qty) || 0;
+      bal += (t === 'entry' || t === 'return') ? q : -q;
+    }
+    return bal;
+  };
   A.saveDoc = () => guard(async () => {
     if (navigator.onLine === false) { try { toast('محفوظ على الموبايل وهيتسجل لما النت يرجع', 6000); } catch (x) { } }
     const F = S.F, d = Object.assign({}, F.doc); const isNew = !!d.isNew; delete d.isNew; const dk = Draft.key(F);
@@ -710,6 +835,31 @@ ${qtyRow(l, i)}
     if (!d.doc_no) { if (!confirm('رقم الإذن فاضي. تحفظه كمسودة بدون رقم؟')) return; }
     const lines = F.lines.filter(l => (l.description || '').trim() || l.sn);
     if (!lines.length) return alert('ضيف بند واحد على الأقل.');
+    const nameMap = new Map((S.items || []).map(i => [U.norm(i.name), i.id]));
+    // (١) الاسم المطابق بالظبط بيتوصل بصنفه في السجل على طول
+    lines.forEach(l => { if (!l.item_id && l.description) { const id = nameMap.get(U.norm(l.description)); if (id) l.item_id = id; } });
+    // (٢) الاسم القريب من صنف موجود: بنسأله قبل ما يتعمل صنف جديد مكرر
+    for (const l of lines) {
+      if (l.item_id || !(l.description || '').trim()) continue;
+      const near = nearItem(l.description);
+      if (!near || near.exact) continue;
+      const pct = Math.round(near.score * 100);
+      if (confirm('«' + String(l.description).trim() + '» قريب من الصنف الموجود «' + near.item.name + '» (تشابه ' + pct + '%).\n\nتحب أستخدم الصنف الموجود بدل ما يتعمل صنف جديد؟')) {
+        l.description = near.item.name; l.item_id = near.item.id;
+      }
+    }
+    // (٣) ممنوع صرف أكتر من الرصيد
+    if (isOutDoc(d.doc_type)) {
+      const bad = [];
+      for (const l of lines) {
+        if (l.struck || !(l.description || '').trim()) continue;
+        const want = U.num(l.qty) || 0;
+        const id = l.item_id || nameMap.get(U.norm(l.description)) || null;
+        const have = itemStock(id, l.description);
+        if (want > have) bad.push('• ' + String(l.description).trim() + ' — المتاح: ' + have + ' · المطلوب: ' + want);
+      }
+      if (bad.length) { alert('مش هينفع تصرف أكتر من الرصيد:\n\n' + bad.join('\n') + '\n\nاعمل إذن دخول الأول، أو قلّل العدد.'); return; }
+    }
     const same = S.docs.filter(x => x.id !== d.id && x.doc_type === d.doc_type && (x.wo_type || '') === (d.wo_type || '') && x.doc_no === d.doc_no && x.doc_year === d.doc_year && d.doc_no);
     if (same.length) {
       const maxRev = Math.max.apply(null, same.map(x => x.revision || 1).concat([d.revision || 1]));
@@ -721,7 +871,6 @@ ${qtyRow(l, i)}
     const me = { id: (DB.user && DB.user.id) || null, name: ownerName() };
     if (isNew) { d.created_by = d.created_by || me.id; d.created_by_name = d.created_by_name || me.name; }
     d.updated_by = me.id; d.updated_by_name = me.name; d.updated_at = new Date().toISOString();
-    const nameMap = new Map(S.items.map(i => [U.norm(i.name), i.id]));
     const rows = lines.map((l, i) => ({ id: l.id, document_id: d.id, line_no: i + 1, pr: l.pr == null ? 'S.B' : l.pr, description: l.description, qty: U.num(l.qty), meters: U.num(l.meters), tons: U.num(l.tons), sn: l.sn || null, pn: l.pn || null, struck: !!l.struck, item_id: l.item_id || nameMap.get(U.norm(l.description)) || null, parent_line_id: l.parent_line_id || null })).map((r, k) => { const l = lines[k]; if (l.unit) r.unit = l.unit; if (l.origin) r.origin = l.origin; if (l.notes) r.notes = l.notes; return r; });
     delete d.created_at;
     const AUDF = ['created_by', 'created_by_name', 'updated_by', 'updated_by_name', 'updated_at'];
@@ -939,7 +1088,7 @@ ${!i.isNew ? Extras.timeline(i) : ''}
     const lock = !S.tplOpen ? 'disabled' : '';
     let PEND = 0, PENDINFO = [];
     try { PEND = (window.DB && DB.pending) ? DB.pending() : 0; PENDINFO = (window.DB && DB.pendingInfo) ? DB.pendingInfo() : []; } catch (x) { PEND = 0; PENDINFO = []; }
-    const pendCard = PEND ? `<div class=card style="border:1.5px solid #F5D08A;background:#FFFDF6"><div class=hd><b>مستني الرفع</b><span class=sm>${PEND} حاجة</span></div><div class=sm style="margin:6px 0">اتسجلوا على الموبايل ولسه ما وصلوش السيرفر. البرنامج بيحاول لوحده كل 25 ثانية.</div>${PENDINFO.slice(0, 3).map(p => `<div class=ln style="font-size:12px;display:flex;justify-content:space-between;gap:8px"><span>${e(p.t)}</span><span class=sm style="text-align:left;direction:ltr">${e(String(p.err || '').slice(0, 60) || 'مستنية')}</span></div>`).join('')}<button class="btn sm" style="margin-top:8px" onclick="A.syncNow()">ارفع دلوقتي</button></div>` : '';
+    const pendCard = ''; // الكارت ده اتشال بناءً على طلبه: الرفع بيحصل لوحده
     const cards = `
 ${pendCard}${Extras.settingsCard()}
 <div class=card><div class=hd><b>النسخ الاحتياطي</b><span class=sm>${bl.length ? 'آخر: ' + new Date(bl[0].created_at).toLocaleString('ar-EG') : 'مفيش'}</span></div>
@@ -967,7 +1116,9 @@ ${DB.mode === 'cloud' ? '<div class=card><button class="btn sm sec" onclick="A.c
     let n = 0;
     try { n = await DB.flush(true); } catch (x) { }
     const l = DB.pending ? DB.pending() : 0;
-    toast(n ? ('اترفع ' + n + ' ✓' + (l ? ' · فاضل ' + l : '')) : (l ? ('لسه ' + l + ' مرفوضين · شوف السبب تحت') : 'مفيش حاجة مستنية'), 6000);
+    let why = '';
+    try { const pi = (DB.pendingInfo ? DB.pendingInfo() : []).filter(p => p.err); why = pi.length ? String(pi[0].err).slice(0, 90) : ''; } catch (x) { }
+    toast(n ? ('اترفع ' + n + ' ✓' + (l ? ' · فاضل ' + l : '')) : (l ? ('لسه ' + l + ' · ' + (why || 'بيحاول لوحده')) : 'مفيش حاجة مستنية'), 6000);
     try { settings(true); } catch (x) { }
   });
   // ---------------- "حسابي": profile card + list rows (each row opens the same cards as before) ----------------
