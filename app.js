@@ -1,5 +1,5 @@
 (function () {
-  window.APP_VER = 'v208';
+  window.APP_VER = 'v216';
   const e = U.e, app = document.getElementById('app');
   const S = { items: [], ids: [], docs: [], lines: [], settings: {}, F: null, filter: 'all', q: '', iq: '', itype: '', sq: '', tplOpen: false };
   const A = window.A = window.A || {};
@@ -599,7 +599,7 @@ ${Extras.homeCards('rest')}
 ${d.doc_type === 'wo' ? '' : `<label>${d.doc_type === 'return' ? 'الى' : d.doc_type === 'pr' ? 'بيان (Description)' : 'بيان المعدة / العهدة'}</label><input class="${Extras.fl('eq_description').trim()}" value="${e(d.eq_description || '')}" oninput="A.f('eq_description',this.value)">`}</div>
 <datalist id=inames>${names}</datalist>
 <div class=card><div class=hd><b>البنود</b><span class=sm id=cnt>${F.lines.length} بند</span></div><div id=lines>${F.lines.map(lineHTML).join('')}</div>
-<button class="btn sm" onclick="A.pickStore()">+ من المخزن</button><button class="btn sm sec" onclick="A.addLine()">+ بند يدوي</button><button class="btn sm sec" onclick="A.pasteLines()">لصق قائمة</button>
+<button class="btn sm" onclick="A.pickStore()">${(d.doc_type === 'extwh' || String(d.warehouse_name || '').indexOf('خارجي') >= 0) ? '+ من المخزن الخارجي' : '+ من المخزن'}</button><button class="btn sm sec" onclick="A.addLine()">+ بند يدوي</button><button class="btn sm sec" onclick="A.pasteLines()">لصق قائمة</button>
 <div id=pastebox></div>
 <div class=hd style="margin-top:8px"><span>الإجمالي</span><span class=mtot id=tot>${Sheet.totals(F.lines) || 0}</span></div><div class=sm id=words>${e(U.tafqeet(Sheet.totals(F.lines)))} فقط · قطعة لا غير</div></div>
 ${nameCard(d, T)}<div class=card><b>صورة الورقة الأصلية</b><div style="margin-top:6px">${d.photo_path ? `<img class=ph data-p="${e(d.photo_path)}">` : '<div class=sm>مفيش صورة</div>'}</div><input type=file accept="image/*" capture=environment style="margin-top:6px" onchange="A.docPhoto(this)"></div>
@@ -639,28 +639,41 @@ ${qtyRow(l, i)}
   let PQ = '';
   A.pickStore = () => {
     PQ = '';
-    const eq = (S.equip || []).filter(r => !r.deleted_at);
+    // إذن المخازن الخارجية: البنود بتيجي من أصناف الخارجي بس، مش من المخزن الرئيسي
+    const dd = (S.F && S.F.doc) || {};
+    const onlyExt = String(dd.doc_type || '') === 'extwh' || String(dd.warehouse_name || '').indexOf('خارجي') >= 0;
+    const eq = onlyExt ? [] : (S.equip || []).filter(r => !r.deleted_at);
     const ext = (window.Extras && Extras.extItems) ? (Extras.extItems() || []) : [];
     const rows = [];
     eq.forEach(r => rows.push({ kind: 'eq', r, name: (r.name_ar || '') + (r.name_en ? ' - ' + r.name_en : ''), d: PDESC(r), sns: PSN(r) }));
     ext.forEach(r => rows.push({ kind: 'ext', r, name: r.name_ar || '', d: String(r.descr || r.name_en || r.name_ar || ''), sns: [] }));
     const list = rows;
+    const card = (x) => {
+      const r = x.r || {};
+      const im = r.photo_path ? `<img class=eqi ph data-p="${e(r.photo_path)}">`
+        : r.img_thumb ? `<img class=eqi loading=lazy decoding=async src="${e(r.img_thumb)}">`
+          : '<div class="eqi eqn">لا توجد صورة</div>';
+      return `<div class=eqc onclick="A.pickAdd(${list.indexOf(x)})">${im}<b>${e(x.name)}</b>${x.d && x.d !== x.name ? `<div class=sm style="font-size:11.5px;margin-top:2px" dir=ltr>${e(x.d.slice(0, 60))}</div>` : ''}<div style="margin-top:6px"><span class=chip style="margin:0;font-size:11.5px">+ ضيف البند</span></div></div>`;
+    };
     const draw = () => {
       const q = PQ.trim().toLowerCase();
       const show = (q ? list.filter(x => (x.name + ' ' + x.d + ' ' + (x.sns || []).join(' ')).toLowerCase().indexOf(q) >= 0) : list).slice(0, 80);
       const el = document.getElementById('pklist');
       if (!el) return;
-      el.innerHTML = show.length ? show.map((x, i) => `<div class=ln onclick="A.pickAdd(${list.indexOf(x)})" style="display:flex;gap:10px;align-items:center;padding:11px 2px;border-bottom:1px solid var(--line);cursor:pointer"><div style="flex:1;min-width:0"><b style="font-size:14px">${e(x.name)}</b>${x.d && x.d !== x.name ? `<div class=sm style="font-size:11.5px;margin-top:2px" dir=ltr>${e(x.d.slice(0, 70))}</div>` : ''}${x.sns.length ? `<div class=sm style="font-size:11px;margin-top:2px" dir=ltr>SN: ${e(x.sns.slice(0, 3).join(', '))}</div>` : ''}</div><span style="font-size:22px;color:#0F1B2D">+</span></div>`).join('') : '<div class=sm style="padding:16px 2px">مفيش نتيجة.</div>';
+      el.innerHTML = show.length ? (onlyExt ? `<div class=eqg style="padding:2px 0">${show.map(card).join('')}</div>` : show.map((x, i) => `<div class=ln onclick="A.pickAdd(${list.indexOf(x)})" style="display:flex;gap:10px;align-items:center;padding:11px 2px;border-bottom:1px solid var(--line);cursor:pointer"><div style="flex:1;min-width:0"><b style="font-size:14px">${e(x.name)}</b>${x.d && x.d !== x.name ? `<div class=sm style="font-size:11.5px;margin-top:2px" dir=ltr>${e(x.d.slice(0, 70))}</div>` : ''}${x.sns.length ? `<div class=sm style="font-size:11px;margin-top:2px" dir=ltr>SN: ${e(x.sns.slice(0, 3).join(', '))}</div>` : ''}</div><span style="font-size:22px;color:#0F1B2D">+</span></div>`).join('')) : '<div class=sm style="padding:16px 2px">مفيش نتيجة.</div>';
+      if (onlyExt) { try { el.querySelectorAll('img[data-p]').forEach(im => { DB.photoLocal(im.dataset.p).then(u => { if (u) im.src = u; }).catch(() => { }); }); } catch (x) { } }
     };
     const box = document.createElement('div');
     box.id = 'pksheet';
     box.style.cssText = 'position:fixed;inset:0;z-index:10000;background:rgba(15,27,45,.45);display:flex;align-items:flex-end';
-    box.innerHTML = `<div style="background:#fff;width:100%;max-height:88vh;border-radius:18px 18px 0 0;padding:14px 16px 20px;box-sizing:border-box;display:flex;flex-direction:column"><div class=hd><b>ضيف من المخزن</b><span class=sm style="cursor:pointer" onclick="document.getElementById('pksheet').remove()">إغلاق ✕</span></div><input placeholder="ابحث بالاسم أو الوصف أو الـ SN" oninput="A.pickQ(this.value)" style="width:100%;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--bg2);font-family:inherit;font-size:15px;margin:8px 0"><div id=pklist style="overflow:auto;flex:1"></div></div>`;
+    box.innerHTML = `<div style="background:#fff;width:100%;max-height:88vh;border-radius:18px 18px 0 0;padding:14px 16px 20px;box-sizing:border-box;display:flex;flex-direction:column"><div class=hd><b>${onlyExt ? 'ضيف من المخزن الخارجي' : 'ضيف من المخزن'}</b><span class=sm style="cursor:pointer" onclick="document.getElementById('pksheet').remove()">إغلاق ✕</span></div><input placeholder="ابحث بالاسم أو الوصف أو الـ SN" oninput="A.pickQ(this.value)" style="width:100%;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--bg2);font-family:inherit;font-size:15px;margin:8px 0"><div id=pklist style="overflow:auto;flex:1"></div></div>`;
     document.body.appendChild(box);
+    window.__PKDRAW = draw;
+    if (!list.length) { const el = document.getElementById('pklist'); if (el) el.innerHTML = '<div class=sm style="padding:16px 2px">' + (onlyExt ? 'مفيش أصناف في الخارجي لسه. ضيفهم من صفحة «خارجي».' : 'مفيش أصناف.') + '</div>'; }
     window.__PK = list;
     draw();
   };
-  A.pickQ = v => { PQ = v || ''; const el = document.getElementById('pklist'); if (!el) return; const q = PQ.trim().toLowerCase(); const list = window.__PK || []; const show = (q ? list.filter(x => (x.name + ' ' + x.d + ' ' + (x.sns || []).join(' ')).toLowerCase().indexOf(q) >= 0) : list).slice(0, 80); el.innerHTML = show.length ? show.map(x => `<div class=ln onclick="A.pickAdd(${list.indexOf(x)})" style="display:flex;gap:10px;align-items:center;padding:11px 2px;border-bottom:1px solid var(--line);cursor:pointer"><div style="flex:1;min-width:0"><b style="font-size:14px">${e(x.name)}</b>${x.d && x.d !== x.name ? `<div class=sm style="font-size:11.5px;margin-top:2px" dir=ltr>${e(x.d.slice(0, 70))}</div>` : ''}${x.sns.length ? `<div class=sm style="font-size:11px;margin-top:2px" dir=ltr>SN: ${e(x.sns.slice(0, 3).join(', '))}</div>` : ''}</div><span style="font-size:22px;color:#0F1B2D">+</span></div>`).join('') : '<div class=sm style="padding:16px 2px">مفيش نتيجة.</div>'; };
+  A.pickQ = v => { PQ = v || ''; const el = document.getElementById('pklist'); if (!el) return; if (window.__PKDRAW) return window.__PKDRAW(); const q = PQ.trim().toLowerCase(); const list = window.__PK || []; const show = (q ? list.filter(x => (x.name + ' ' + x.d + ' ' + (x.sns || []).join(' ')).toLowerCase().indexOf(q) >= 0) : list).slice(0, 80); el.innerHTML = show.length ? show.map(x => `<div class=ln onclick="A.pickAdd(${list.indexOf(x)})" style="display:flex;gap:10px;align-items:center;padding:11px 2px;border-bottom:1px solid var(--line);cursor:pointer"><div style="flex:1;min-width:0"><b style="font-size:14px">${e(x.name)}</b>${x.d && x.d !== x.name ? `<div class=sm style="font-size:11.5px;margin-top:2px" dir=ltr>${e(x.d.slice(0, 70))}</div>` : ''}${x.sns.length ? `<div class=sm style="font-size:11px;margin-top:2px" dir=ltr>SN: ${e(x.sns.slice(0, 3).join(', '))}</div>` : ''}</div><span style="font-size:22px;color:#0F1B2D">+</span></div>`).join('') : '<div class=sm style="padding:16px 2px">مفيش نتيجة.</div>'; };
   A.pickAdd = idx => {
     const x = (window.__PK || [])[idx];
     if (!x) return;

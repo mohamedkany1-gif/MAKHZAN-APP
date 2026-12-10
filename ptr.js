@@ -3,8 +3,8 @@
   var APP = window.APP;
   if (!APP || !APP.reload || !APP.route) return;
   var OK = /^#\/(home|items|ext|docs|settings|equip|search)(\/|$)/;
-  var TH = 64;        // المسافة اللي بعدها التحديث يتنفذ
-  var MAX = 108;      // أقصى مسافة السحب
+  var TH = 34;        // المسافة اللي بعدها التحديث يتنفذ (سحبة صغيرة)
+  var MAX = 62;       // أقصى مسافة السحب
   var app = document.getElementById('app');
   if (!app) return;
 
@@ -23,7 +23,7 @@
   function paint(d) {
     dist = d;
     app.style.transform = d ? 'translateY(' + d + 'px)' : '';
-    ind.style.transform = 'translateY(' + (d ? Math.min(d, TH + 10) : 0) + 'px)';
+    ind.style.transform = 'translateY(' + (d ? Math.min(d, TH + 6) : 0) + 'px)';
     ind.style.opacity = d ? Math.min(1, d / (TH * 0.55)) : 0;
     var pass = d >= TH;
     arw.style.transform = 'rotate(' + (pass ? 180 : Math.max(0, Math.min(180, d / TH * 170))) + 'deg)';
@@ -75,7 +75,7 @@
     if (dy <= 0 || dx > dy + 8) { if (dist) { release(true); } on = false; return; }
     if ((window.scrollY || 0) > 0) { release(true); on = false; return; }
     ev.preventDefault();
-    var d = dy < MAX ? dy * 0.62 : MAX * 0.62 + (dy - MAX) * 0.14;
+    var d = dy < MAX ? dy * 0.9 : MAX * 0.9 + (dy - MAX) * 0.16;
     if (d > MAX) d = MAX;
     pend = d;
     if (!raf) raf = requestAnimationFrame(function () { raf = 0; paint(pend); });
