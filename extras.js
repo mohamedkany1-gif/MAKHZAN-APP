@@ -1,6 +1,15 @@
 // Extras: QR labels + scan, item history, overdue custody, monthly chart, paper-permit scan (review only, never auto-saved)
 (function () {
   const H = () => window.APP, e = s => U.e(s), A = (window.A = window.A || {});
+
+  // أي عملية طويلة بتعدي من هنا. لو نسخة البرنامج اتلخبطت (ملف قديم مع ملف جديد) ومفيش guard،
+  // بنعمل تحديث للصفحة مرة واحدة بدل ما نرمي خطأ للمستخدم.
+  const G = fn => {
+    const g = (window.APP || {}).guard;
+    if (typeof g === 'function') return g(fn);
+    try { if (!sessionStorage.getItem('sgReload1')) { sessionStorage.setItem('sgReload1', '1'); location.reload(); } } catch (x) { }
+    return Promise.resolve().then(fn).catch(err => { try { console.error(err); } catch (y) { } });
+  };
   const X = window.Extras = {};
   const OUT = ['delivery', 'custody', 'site', 'disassembly'], IN = ['entry', 'return'];
   const dirOf = t => OUT.includes(t) ? 'out' : IN.includes(t) ? 'in' : 'n';
@@ -71,7 +80,7 @@
   const inFilt = (r, f) => !FT[f][1] || FT[f][1].includes(r.t);
   X.tblXlsx = async (headers, rows, name, file) => { await window.Lib.load('exceljs'); const wb = new ExcelJS.Workbook(), ws = wb.addWorksheet(name); ws.views = [{ rightToLeft: true }]; ws.addRow(headers).font = { bold: true }; rows.forEach(r => ws.addRow(r)); ws.columns.forEach(c => c.width = 22); U.download(new Blob([await wb.xlsx.writeBuffer()]), file); };
   X.tblPrint = (title, sub, headers, rows) => { const html = `<div class=rptp><h2>${e(title)}</h2><div class=rs>${e(sub)}</div><table><thead><tr><th>#</th>${headers.map(h => `<th>${e(h)}</th>`).join('')}</tr></thead><tbody>${rows.map((r, k) => `<tr><td>${k + 1}</td>${r.map(c => `<td>${e(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`; return X.showPdf((title || 'report').replace(/[\\\/:*?"<>|]/g, ' ').trim().slice(0, 40) + '.pdf', html); };
-  X.showPdf = (name, html) => H().guard(async () => { try { await U.pdfPreview(name, html); } catch (z) { U.pdfFail(z); } });
+  X.showPdf = (name, html) => G(async () => { try { await U.pdfPreview(name, html); } catch (z) { U.pdfFail(z); } });
   const HDR = ['التاريخ', 'النوع', 'رقم الإذن', 'الصنف', 'SN', 'الكمية', 'الطرف'];
   const rowVals = r => [U.fmtDate(r.date), r.type, r.no, r.desc, r.sn, r.qty, r.who];
   function repSel() { const all = rowsAll(), rows = all.filter(r => inMonth(r, R.m) && inFilt(r, R.f)); return rows; }
@@ -88,7 +97,7 @@
   }
   A.rpM = v => { R.m = v; report(); }; A.rpF = v => { R.f = v; report(); };
   const rpName = () => 'سجل الحركات - ' + FT[R.f][0] + ' - ' + (R.m === 'all' ? 'كل الفترة' : R.m);
-  A.rpX = () => H().guard(async () => X.tblXlsx(HDR, repSel().map(rowVals), 'سجل الحركات', 'movements_' + R.f + '_' + R.m + '.xlsx'));
+  A.rpX = () => G(async () => X.tblXlsx(HDR, repSel().map(rowVals), 'سجل الحركات', 'movements_' + R.f + '_' + R.m + '.xlsx'));
   A.rpP = () => {
     const rows = repSel(), mo = R.m === 'all' ? 'كل الفترة' : R.m, fl = FT[R.f][0];
     const cin = rows.filter(r => r.k === 'in').reduce((a, r) => a + r.qty, 0), cout = rows.filter(r => r.k === 'out').reduce((a, r) => a + r.qty, 0);
@@ -121,7 +130,7 @@
   };
   const HDR2 = ['التاريخ', 'النوع', 'رقم الإذن', 'SN', 'الكمية', 'الطرف'], iv = r => [U.fmtDate(r.date), r.type, r.no, r.sn, r.qty, r.who];
   const itOf = id => S().items.find(x => x.id === id);
-  A.itX = id => H().guard(async () => { const i = itOf(id); X.tblXlsx(HDR2, itemRows(i).map(iv), 'سجل الصنف', 'item_history_' + (i.name || '').slice(0, 20) + '.xlsx'); });
+  A.itX = id => G(async () => { const i = itOf(id); X.tblXlsx(HDR2, itemRows(i).map(iv), 'سجل الصنف', 'item_history_' + (i.name || '').slice(0, 20) + '.xlsx'); });
   A.itP = id => { const i = itOf(id); X.tblPrint('سجل حركة الصنف', i.name || '', HDR2, itemRows(i).map(iv)); };
 
   // ---------- yellow flags for scanned permits ----------
@@ -143,7 +152,7 @@ ${reportTable()}`, 'home');
     page('العهدة المفتوحة', `الحد ${N} يوم · بيتغير من الإعدادات`, od.length ? od.map(x => `<div class="pc" style="--c:${x.late ? '#ff5d6a' : '#6ee7a8'};--t:${x.late ? '#ff5d6a1f' : '#6ee7a81f'}" onclick="A.go('#/doc/${x.d.id}')"><div class=pi>${ic(x.late ? ICON.warn : ICON.ok)}</div><div class=pb><div class=pt><b class=pn style="font-size:20px">${x.days} يوم</b><span class=tg>${x.late ? 'متأخرة' : 'في الميعاد'}</span></div><div class=pcu>${e(x.l.description || '')}</div><div class=pe>${e(x.d.receiver || x.d.customer || '')}${x.l.sn ? ' · SN ' + e(x.l.sn) : ''}</div><div class=pm><span>عهدة ${e(x.d.doc_no || '')}</span><span>${e(U.fmtDate(x.d.doc_date))}</span></div></div></div>`).join('') + '<div class=card><div class=sm>البند بيعتبر راجع لما يتسجل في إذن مرتجع أو دخول بعد تاريخ العهدة بنفس SN (أو نفس الوصف لو مفيش SN). لو اتسجل بشكل تاني هيفضل ظاهر هنا.</div></div>' : '<div class=card><div class=sm>مفيش عهدة مفتوحة.</div></div>', 'home');
   }
   X.settingsCard = () => `<div class=card><b>تنبيه العهدة المتأخرة</b><div class=sm style="margin:4px 0 8px">لو عهدة عدّت المدة دي من غير مرتجع، بتظهر بعلامة حمرا في الرئيسية.</div><div class=row><div><label>عدد الأيام</label><input type=number inputmode=numeric min=1 value="${days()}" id=odd></div><div style="flex:0 0 110px;align-self:end"><button class="btn sm" style="margin:0;width:100%" onclick="A.saveOd()">حفظ</button></div></div></div>`;
-  A.saveOd = () => H().guard(async () => { const n = parseInt(document.getElementById('odd').value); if (!(n > 0)) return H().toast('اكتب رقم صحيح'); const s = S(); s.settings = Object.assign({}, s.settings, { overdue_days: n }); await DB.saveSettings(s.settings); H().toast('اتحفظ: ' + n + ' يوم'); });
+  A.saveOd = () => G(async () => { const n = parseInt(document.getElementById('odd').value); if (!(n > 0)) return H().toast('اكتب رقم صحيح'); const s = S(); s.settings = Object.assign({}, s.settings, { overdue_days: n }); await DB.saveSettings(s.settings); H().toast('اتحفظ: ' + n + ' يوم'); });
 
   // ---------- QR labels ----------
   const qrSvg = (txt, size) => { const q = qrcode(0, 'M'); q.addData(txt); q.make(); return q.createImgTag(size || 4, 0); };
@@ -162,7 +171,7 @@ ${reportTable()}`, 'home');
     page('ملصق QR', e(i.name), `<div class=card><div class=lbls1>${labelHTML(i)}</div><label>عدد الملصقات في الصفحة</label><select onchange="A.lnSet(this.value,'${id}')">${[1, 6, 12, 24].map(n => `<option${n === LN ? ' selected' : ''}>${n}</option>`).join('')}</select><div class=sm style="margin-top:8px">لما تمسح الـQR بالكاميرا من التطبيق بيفتح كارت الصنف وسجل حركته.</div></div><button class="btn red" onclick="A.lnPrint('${id}')">طباعة</button><button class="btn sec" onclick="history.back()">رجوع</button>`, 'items');
   }
   A.lnSet = (v, id) => { LN = +v; };
-  A.lnPrint = id => { const i = anyItem(id); document.getElementById('printRoot').innerHTML = `<div class=lbls>${Array(LN).fill(labelHTML(i)).join('')}</div>`; H().guard(async () => { try { await U.pdf('labels.pdf', document.getElementById('printRoot').innerHTML); } catch (z) { U.pdfFail(z); } }); };
+  A.lnPrint = id => { const i = anyItem(id); document.getElementById('printRoot').innerHTML = `<div class=lbls>${Array(LN).fill(labelHTML(i)).join('')}</div>`; G(async () => { try { await U.pdf('labels.pdf', document.getElementById('printRoot').innerHTML); } catch (z) { U.pdfFail(z); } }); };
 
   // ---------- QR scan (camera + file) ----------
   let stream = null, raf = 0, pre = null;
@@ -193,7 +202,7 @@ ${reportTable()}`, 'home');
       tick();
     } catch (x) { const m = document.getElementById('qmsg'); if (m) m.textContent = 'الكاميرا مش متاحة (' + (x.name || 'خطأ') + '). استخدم الصورة من تحت.'; }
   }
-  A.qrFile = inp => H().guard(async () => {
+  A.qrFile = inp => G(async () => {
     const f = inp.files[0]; if (!f) return; const bmp = await createImageBitmap(f); const sc = Math.min(1, 1400 / Math.max(bmp.width, bmp.height)); const cv = document.createElement('canvas'); cv.width = Math.round(bmp.width * sc); cv.height = Math.round(bmp.height * sc); const cx = cv.getContext('2d'); cx.drawImage(bmp, 0, 0, cv.width, cv.height); const d = cx.getImageData(0, 0, cv.width, cv.height); const r = jsQR(d.data, d.width, d.height);
     if (r && r.data) handleQR(r.data); else H().toast('مقدرتش أقرا QR في الصورة');
   });
@@ -214,7 +223,7 @@ ${reportTable()}`, 'home');
   // رجوع = نرجع لأول الشاشة: نقدر نصوّر صورة جديدة من غير ما نخرج
   A.psReset = () => { try { if (PS && PS.url) URL.revokeObjectURL(PS.url); } catch (x) { } PS = { img: '', busy: false, err: '', r: null, type: (PS && PS.type) || 'delivery', du: '' }; renderPS(); };
   A.psType = v => { PS.type = v; };
-  A.psPick = inp => H().guard(async () => {
+  A.psPick = inp => G(async () => {
     const f = inp.files[0]; if (!f) return;
     // الصورة بتظهر على طول من الملف نفسه؛ التصغير والقراءة بعد كده في الخلفية
     try { if (PS.url) URL.revokeObjectURL(PS.url); } catch (x) { }
@@ -229,7 +238,7 @@ ${reportTable()}`, 'home');
     } catch (x) { PS.err = 'القراءة فشلت: ' + (x.message || x) + '. تقدر تعمل الإذن بإيدك.'; }
     PS.busy = false; renderPS();
   });
-  A.psRetry = () => H().guard(async () => { if (!PS || !PS.du || PS.busy) return; PS.err = ''; PS.busy = true; renderPS(); try { PS.r = await X.readPermit(PS.du); } catch (x) { PS.err = 'القراءة فشلت: ' + (x.message || x) + '. تقدر تعمل الإذن بإيدك.'; } PS.busy = false; renderPS(); });
+  A.psRetry = () => G(async () => { if (!PS || !PS.du || PS.busy) return; PS.err = ''; PS.busy = true; renderPS(); try { PS.r = await X.readPermit(PS.du); } catch (x) { PS.err = 'القراءة فشلت: ' + (x.message || x) + '. تقدر تعمل الإذن بإيدك.'; } PS.busy = false; renderPS(); });
   X.parsePermit = function (txt) {
     let o; try { o = JSON.parse(String(txt).replace(/^```json|```$/g, '').trim()); } catch (x) { throw new Error('الرد مش مفهوم'); }
     const t = v => String(v == null ? '' : v).trim(), date = /^\d{4}-\d{2}-\d{2}$/.test(t(o.doc_date)) ? t(o.doc_date) : '';
@@ -332,7 +341,7 @@ ${jardPaper(false)}
 <button onclick="A.jardPrint()" style="display:block;width:100%;background:#0f766e;color:#fff;border:0;border-radius:14px;padding:14px;font-family:inherit;font-weight:800;font-size:15px;margin-top:12px">مشاركة PDF</button>
 </div>`, 'items');
   }
-  A.jardPrint = () => H().guard(async () => X.showPdf('جرد ' + JY() + '.pdf', jardPaper(true)));
+  A.jardPrint = () => G(async () => X.showPdf('جرد ' + JY() + '.pdf', jardPaper(true)));
 
   // ---------- visual finder: اعرف القطعة من صورتها ----------
   let SH_CAT = 'الكل', SH_Q = '';
@@ -388,7 +397,7 @@ ${jardPaper(false)}
     const top = ranked[0], exact = top && top.d <= 6;
     box.innerHTML = `<div class=card><div class=hd><b>${exact ? 'لقيت مطابقة' : 'أقرب أصناف لصورتك'}</b><span class=sm>${exact ? 'أكّدها تتحفظ' : 'دوس «دي هي» على الصح'}</span></div><div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">${ranked.map(r => `<div class=eqc><img class=eqi loading=lazy src="${e(imgOf(r.i))}" onclick="A.go('#/equip/${r.i.id}')"><b style="font-size:13px" onclick="A.go('#/equip/${r.i.id}')">${e(r.i.name_ar || r.i.name_en || '')}</b><button class="btn sec sm" style="margin:6px 0 0;width:100%;padding:6px" onclick="A.shLearn('${r.i.id}')">دي هي ✓</button></div>`).join('') || '<div class="sm" style="grid-column:1/-1">مفيش نتائج — جرّب صورة أوضح.</div>'}</div><div class=sm style="margin-top:8px">كل مرة تأكد، التطبيق يحفظ الصورة دي للصنف، والمرة الجاية يتعرف عليها فورًا.</div></div>`;
   }
-  A.shLearn = id => H().guard(async () => {
+  A.shLearn = id => G(async () => {
     if (!LAST_H) return H().toast('صوّر الأول');
     const L = learnLoad(), a = L[id] = L[id] || [];
     if (!a.includes(LAST_H)) a.push(LAST_H);
@@ -399,7 +408,7 @@ ${jardPaper(false)}
     if (box) box.innerHTML = `<div class=card style="background:#EAF9F0;border-color:#9AD9B4"><b>تمام، حفظت الصورة دي لـ ${e(it.name_ar || it.name_en || '')}</b><div class=sm style="margin-top:4px">بقى عندك ${a.length} صورة محفوظة للصنف. لو صوّرته تاني هيتعرف عليه على طول.</div><button class="btn sec" style="margin-top:8px" onclick="A.go('#/equip/${id}')">افتح كارت الصنف</button></div>`;
     box && box.scrollIntoView({ behavior: 'smooth', block: 'start' });
   });
-  A.shoot = inp => H().guard(async () => {
+  A.shoot = inp => G(async () => {
     const f = inp.files[0]; if (!f) return;
     const box = document.getElementById('shr'); if (box) box.innerHTML = '<div class="card"><div class=sm>بيدوّر في أصنافك على الموبايل...</div></div>';
     const im = await loadImg(URL.createObjectURL(f));
@@ -444,9 +453,9 @@ ${jardPaper(false)}
     page('المخزن الخارجي', 'صوّر القطعة واصرف أو استلم على طول', `<div class=card><div class=hd><b>${ok ? 'جاهز على الموبايل' : 'تشغيل مرة واحدة'}</b><span class=sm>${ok ? 'بيشتغل بدون نت' : 'محتاج نت أول مرة'}</span></div><div class=sm>${ok ? `متجهز ${c.ready} صنف من ${c.items}، وفيه ${c.field} صورة سجلتها انت.` : 'هننزّل موديل صغير مرة واحدة، وبعد كده كل حاجة على الموبايل بدون نت.'}</div><div class=row style="margin-top:10px">${ok ? `<button class="btn sec" onclick="A.idSync()">جهّز الأصناف</button>` : `<button class=btn id=idldbtn onclick="A.idLoad()">نزّل الموديل</button>`}</div><div class=sm id=idmsg style="margin-top:8px"></div></div><div class=card><b style="font-size:14px">صوّر القطعة</b><div class=sm style="margin:2px 0 8px">يطلّع أقرب أصناف ونسبة الثقة، وانت تأكد.</div><label class="btn" style="display:block;text-align:center;margin:0">صوّر أو اختار صورة<input type=file accept="image/*" capture=environment hidden onchange="A.idShoot(this)"></label></div><div id=idr>${idResHTML()}</div>`, 'items');
     if (L && L.downloaded()) setTimeout(() => { try { L.load().then(() => { const c2 = L.count(); return c2.ready < c2.items ? L.sync() : null; }).catch(() => { }); } catch (x) { } }, 500);
   }
-  A.idLoad = () => H().guard(async () => { idMsg(''); btnMsg('idldbtn', 'بنزّل الموديل… 0%'); await window.Local.load(p => btnMsg('idldbtn', 'بنزّل الموديل… ' + (p.pct || 0) + '%')); btnMsg('idldbtn', 'الموديل جاهز ✓'); setTimeout(() => ident(), 900); });
-  A.idSync = () => H().guard(async () => { await window.Local.load(); await window.Local.sync(p => idMsg('بجهّز الأصناف… ' + p.done + '/' + p.total)); const c = window.Local.count(); idMsg('اتجهز ' + c.ready + ' صنف ✓'); ident(); });
-  A.idShoot = inp => H().guard(async () => {
+  A.idLoad = () => G(async () => { idMsg(''); btnMsg('idldbtn', 'بنزّل الموديل… 0%'); await window.Local.load(p => btnMsg('idldbtn', 'بنزّل الموديل… ' + (p.pct || 0) + '%')); btnMsg('idldbtn', 'الموديل جاهز ✓'); setTimeout(() => ident(), 900); });
+  A.idSync = () => G(async () => { await window.Local.load(); await window.Local.sync(p => idMsg('بجهّز الأصناف… ' + p.done + '/' + p.total)); const c = window.Local.count(); idMsg('اتجهز ' + c.ready + ' صنف ✓'); ident(); });
+  A.idShoot = inp => G(async () => {
     const f = inp.files[0]; if (!f) return;
     try { inp.value = ''; } catch (x) { }
     if (window.Local) window.Local.ns(X.exMode ? 'ext' : 'main');
@@ -467,7 +476,7 @@ ${jardPaper(false)}
   A.idCmp = (id, conf, why) => { ID.cmp = { id, conf, why }; const r = document.getElementById('idr'); if (r) r.innerHTML = idResHTML(); };
   A.idCmpBack = () => { ID.cmp = null; const r = document.getElementById('idr'); if (r) r.innerHTML = idResHTML(); };
   A.idNoMatch = () => { if (ID.cmp) ID.rej = (ID.rej || []).concat([ID.cmp.id]); ID.cmp = null; const r = document.getElementById('idr'); if (r) r.innerHTML = idResHTML(); };
-  A.idPick = id => H().guard(async () => {
+  A.idPick = id => G(async () => {
     await window.Local.addPhoto(id, ID.photo);
     ID.done = { id }; ID.res = null;
     const r = document.getElementById('idr'); if (r) r.innerHTML = idResHTML();
@@ -505,7 +514,7 @@ ${jardPaper(false)}
     if (ex) ex.qty = q; else CART.lines.push({ item_id: id, name: it.name_ar || it.name_en || '', qty: q });
     shelf(code);
   };
-  A.shGo = type => H().guard(async () => {
+  A.shGo = type => G(async () => {
     const lines = cartOf(); if (!lines.length) return H().toast('اختار قطعة واكتب الكمية الأول');
     const y = new Date().getFullYear();
     const L = lines.map(l => { const it = (S().equip || []).find(x => x.id === l.item_id) || {}; return { id: DB.uid(), pr: 'S.B', description: String(it.descr || it.name_en || l.name || ''), qty: l.qty, meters: '', tons: '', sn: '', pn: '', struck: false, item_id: l.item_id }; });
@@ -541,7 +550,7 @@ ${jardPaper(false)}
     page('الرفوف', codes.length + ' رف', `<div class=card><div class=hd><b>الرفوف</b><span class=sm>${codes.length} رف</span></div><div class=sm style="margin:0 0 6px">كل رف ياخد ملصق QR، وأي حد يمسحه يشوف اللي في الرف. الأصناف تختارها بالصور.</div>${rows}</div><div class=row style="margin:0 14px 8px"><button class=btn onclick="A.shAdd()">رف جديد</button></div><div class=row style="margin:0 14px 8px"><button class="btn sec" onclick="A.shAuto()">رتّب تلقائي بالأنواع</button></div>${codes.length ? `<div class=row style="margin:0 14px 8px"><button class="btn sec" onclick="A.shPrintAll()">طبع ملصقات كل الرفوف</button></div>` : ''}`, 'items');
   }
 
-  A.shAuto = () => H().guard(async () => {
+  A.shAuto = () => G(async () => {
     const m = shfAll(), items = shAll();
     const cats = Array.from(new Set(items.map(i => i.category).filter(Boolean)));
     if (!cats.length) return H().toast('مفيش أنواع في الأصناف');
@@ -621,7 +630,7 @@ ${jardPaper(false)}
     o.querySelector('#exqplus').onclick = () => { QS.q = Math.min(99999, (+QS.q || 0) + 1); paint(); };
     o.querySelectorAll('.qchips .chip').forEach(c => { c.onclick = () => { QS.q = +c.dataset.n; paint(); }; });
     inp.oninput = () => { const v = +String(inp.value).replace(/[^\d.]/g, ''); QS.q = isFinite(v) ? v : 0; };
-    ok.onclick = () => { const i2 = QS.id, t2 = QS.type, q2 = QS.q; o.remove(); H().guard(() => exSaveQty(i2, t2, q2)); };
+    ok.onclick = () => { const i2 = QS.id, t2 = QS.type, q2 = QS.q; o.remove(); G(() => exSaveQty(i2, t2, q2)); };
     document.body.appendChild(o);
     try { o.querySelectorAll('img[data-p]').forEach(async i => { try { i.src = await DB.photoLocal(i.dataset.p); } catch (x) { } }); } catch (x) { }
     setTimeout(() => { try { inp.focus(); inp.select(); } catch (x) { } }, 80);
@@ -720,11 +729,11 @@ ${jardPaper(false)}
     const rows = cart.map((c, i) => `<div class=ln style="display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line)"><div style="flex:1;min-width:0"><b style="font-size:14px">${e(c.name || '')}</b><div class=sm style="font-size:11px">كمية ${e(String(c.qty))}</div></div><span style="font-size:12px;font-weight:800;line-height:1;padding:7px 12px;border-radius:10px;font-family:inherit;background:${c.type === 'delivery' ? '#FFF1E0' : '#EAF9F0'};color:${c.type === 'delivery' ? '#8A5A00' : '#1B7A45'}">${c.type === 'delivery' ? 'خروج' : 'دخول'}</span><button style="margin:0;border:0;cursor:pointer;font-size:12px;font-weight:800;line-height:1;padding:7px 12px;border-radius:10px;font-family:inherit;color:#D32F2F;background:#FDECEC" onclick="A.exCartDel(${i})">حذف</button></div>`).join('');
     return `<div class=card><div class=hd><b>سلة الإذن</b><span class=sm>${cart.length} بند</span></div><div style="max-height:260px;overflow:auto">${rows}</div>${EXASK ? `<div class=sm style="margin:10px 0 6px;font-weight:800">الإذن ده يطلع دخول ولا خروج؟</div><div class=row><button class=btn onclick="A.exMakeDoc('entry')">إذن دخول</button><button class=btn onclick="A.exMakeDoc('delivery')">إذن خروج</button></div><div class=row style="margin-top:8px"><button class="btn sec" onclick="A.exMakeAskCancel()">إلغاء</button></div>` : `<button class=btn style="margin-top:10px" onclick="A.exMakeAsk()">عمل إذن</button>`}${(inN && outN) ? '<div class=sm style="margin-top:8px">السلة فيها دخول وخروج — الإذن بيتعمل لنوع واحد، فشيل البنود الزيادة أو اعمل إذنين.</div>' : ''}</div>`;
   }
-  A.exCartDel = i => H().guard(async () => { const a = exCart(); a.splice(i, 1); exCartSet(a); extPage(); });
+  A.exCartDel = i => G(async () => { const a = exCart(); a.splice(i, 1); exCartSet(a); extPage(); });
   let EXASK = false;
   A.exMakeAsk = () => { EXASK = true; extPage(); };
   A.exMakeAskCancel = () => { EXASK = false; extPage(); };
-  A.exMakeDoc = t => H().guard(async () => {
+  A.exMakeDoc = t => G(async () => {
     const cart = exCart();
     EXASK = false;
     if (!cart.length) { extPage(); return H().toast('السلة فاضية'); }
@@ -859,23 +868,23 @@ ${jardPaper(false)}
     if (first && CLOUD()) exLoadItems().then(() => { if ((location.hash || '').indexOf('#/ext') === 0) exListPage(); });
     try { if (DB.warmPhotos) DB.warmPhotos(its, 'photo_path'); } catch (x) { }
   }
-  A.exShoot = inp => H().guard(async () => {
+  A.exShoot = inp => G(async () => {
     // بنفتح الكاميرا على طول: تحميل الأصناف من النت ميعطّلش الزرار (كان بيخلّي الشاشة تبان واقفة)
     try { await Promise.race([exLoadItems(), new Promise(r => setTimeout(r, 2500))]); } catch (x) { }
     X.exMode = true; if (window.Local) window.Local.ns('ext');
     if (!exItems().length) return H().toast('ضيف أصناف للخارجي الأول');
     A.idShoot(inp);
   });
-  A.exLoad = () => H().guard(async () => { if (window.Local) window.Local.ns('ext'); await exLoadItems(); idMsg(''); btnMsg('exldbtn', 'بنزّل الموديل… 0%'); await window.Local.load(p => btnMsg('exldbtn', 'بنزّل الموديل… ' + (p.pct || 0) + '%')); btnMsg('exldbtn', 'الموديل جاهز ✓'); setTimeout(() => extPage(), 900); });
-  A.exSync = () => H().guard(async () => { if (window.Local) window.Local.ns('ext'); await exLoadItems(); await window.Local.load(); await window.Local.sync(p => idMsg('بجهّز الأصناف… ' + p.done + '/' + p.total)); const c = window.Local.count(); idMsg('اتجهز ' + c.ready + ' صنف ✓'); extPage(); });
-  A.exItemPhoto = inp => H().guard(async () => {
+  A.exLoad = () => G(async () => { if (window.Local) window.Local.ns('ext'); await exLoadItems(); idMsg(''); btnMsg('exldbtn', 'بنزّل الموديل… 0%'); await window.Local.load(p => btnMsg('exldbtn', 'بنزّل الموديل… ' + (p.pct || 0) + '%')); btnMsg('exldbtn', 'الموديل جاهز ✓'); setTimeout(() => extPage(), 900); });
+  A.exSync = () => G(async () => { if (window.Local) window.Local.ns('ext'); await exLoadItems(); await window.Local.load(); await window.Local.sync(p => idMsg('بجهّز الأصناف… ' + p.done + '/' + p.total)); const c = window.Local.count(); idMsg('اتجهز ' + c.ready + ' صنف ✓'); extPage(); });
+  A.exItemPhoto = inp => G(async () => {
     const f = inp.files[0]; if (!f) return;
     const b = await U.resizeImage(f, 700);
     const url = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(b); });
     EXF.img = url;
     const pv = document.getElementById('exwrap'); if (pv) pv.innerHTML = exPhotoBox();
   });
-  A.exItemSave = () => H().guard(async () => {
+  A.exItemSave = () => G(async () => {
     const qEl = document.getElementById('exqty');
     const q0 = Math.max(0, Math.min(99999, parseInt(String((qEl && qEl.value) || '0').replace(/[^\d]/g, ''), 10) || 0));
     const nm = (document.getElementById('exname').value || '').trim();
@@ -951,7 +960,7 @@ ${jardPaper(false)}
     }, 800);
   };
   let EXDL = false;
-  A.exPhotos = () => H().guard(async () => {
+  A.exPhotos = () => G(async () => {
     if (EXDL) return; EXDL = true;
     try {
       const its = (exItems() || []).slice();
@@ -976,7 +985,7 @@ ${jardPaper(false)}
       H().toast(up || dn ? 'اتزامن ' + (up + dn) + ' صورة ✓' : 'كل صور الخارجي موجودة ✓', 3500);
     } finally { EXDL = false; }
   });
-  A.exItemDel = (id, back) => H().guard(async () => {
+  A.exItemDel = (id, back) => G(async () => {
     if (!confirm('تشيل الصنف ده من الخارجي؟ هيتمسح من السيرفر كمان.')) return;
     const victim = (EXC.items || []).find(x => x.id === id) || {};
     const y = window.scrollY || 0;

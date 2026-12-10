@@ -1,5 +1,5 @@
 (function () {
-  window.APP_VER = 'v251';
+  window.APP_VER = 'v252';
   const e = U.e, app = document.getElementById('app');
   const S = { items: [], ids: [], docs: [], lines: [], settings: {}, F: null, filter: 'all', q: '', iq: '', itype: '', sq: '', tplOpen: false };
   const A = window.A = window.A || {};
@@ -269,7 +269,16 @@
       document.body.appendChild(d);
     } catch (x) { }
   };
-  try { window.addEventListener('error', ev => { try { errBar((ev && ev.message) || 'خطأ غير معروف'); } catch (x) { } }); } catch (x) { }
+  try {
+    window.addEventListener('error', ev => {
+      const msg = (ev && ev.message) || 'خطأ غير معروف';
+      // نسخة ملفات متلخبطة (ملف جديد مع ملف قديم من الكاش): بنحدّث الصفحة مرة واحدة بدل ما نوريه خطأ
+      if (/guard/i.test(msg) && /is not a function/i.test(msg)) {
+        try { if (!sessionStorage.getItem('sgReload2')) { sessionStorage.setItem('sgReload2', '1'); location.reload(); return; } } catch (x) { }
+      }
+      try { errBar(msg); } catch (x) { }
+    });
+  } catch (x) { }
   try { window.addEventListener('unhandledrejection', ev => { try { const r = ev && ev.reason; errBar((r && (r.message || r)) || 'وعد فشل'); } catch (x) { } }); } catch (x) { }
 
   // the home avatar letter: green while the server is actually reachable. Any real connection failure spins it into a red dot at once; a light check every 12s (4s timeout, never blocks the UI) brings it back with the same sequence. navigator.onLine stays an extra signal
@@ -1652,6 +1661,7 @@ ${dev ? '' : '<div class=lgl><span onclick="A.forgot()">كلم مدير المخ
       }).catch(() => { });
     }
   }
-  boot();
+  // APP بيتعرّف قبل boot: أي كود بيشتغل أثناء التشغيل (معدات، إضافات، تصوير) بيلاقي guard موجود
   window.APP = { S, toast, guard, reload, setPage, top, route, go: A.go, blankLine };
+  boot();
 })();

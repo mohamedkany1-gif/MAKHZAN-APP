@@ -2,6 +2,15 @@
 // The key lives ONLY on this phone (localStorage), never in backups, exports, cloud tables or code.
 (function () {
   const H = () => window.APP, e = s => U.e(s);
+
+  // أي عملية طويلة بتعدي من هنا. لو نسخة البرنامج اتلخبطت (ملف قديم مع ملف جديد) ومفيش guard،
+  // بنعمل تحديث للصفحة مرة واحدة بدل ما نرمي خطأ للمستخدم.
+  const G = fn => {
+    const g = (window.APP || {}).guard;
+    if (typeof g === 'function') return g(fn);
+    try { if (!sessionStorage.getItem('sgReload1')) { sessionStorage.setItem('sgReload1', '1'); location.reload(); } } catch (x) { }
+    return Promise.resolve().then(fn).catch(err => { try { console.error(err); } catch (y) { } });
+  };
   const KEY = 'sg_vkey', MODEL = 'sg_vmodel', DEF_MODEL = 'gemini-3.5-flash-lite', SURE = 85;
   const V = window.Vision = {};
   V.key = () => localStorage.getItem(KEY) || '';
@@ -119,7 +128,7 @@
     const show = L.filter((m, i) => i === 0 || m.conf >= 15);
     return `<div id=vloc class="card exc${sure ? '' : ' unsure'}"><div class=hd><b>${sure ? 'على الأغلب ده' : maybe ? 'ممكن يكون، راجع بنفسك' : 'مش متأكد من الصورة'}</b><span class="bdg ask">من الموبايل (من غير إنترنت)</span></div>${show.map((m, i) => row(m, !i && maybe)).join('')}<div class=sm>${ST.localMs ? 'المطابقة خدت ' + ST.localMs + ' مللي ثانية. ' : ''}دوس "ده هو ✓" لو صح، وهيفتكر شكله الميداني وتتحسن المرة الجاية.</div>${maybe ? '' : '<button class="btn sm" style="background:#f59e0b;color:#0F1B2D" onclick="Vision.addLib()">مش في المكتبة؟ أضيفه</button>'}</div>`;
   };
-  V.isIt = id => H().guard(async () => { if (ST.img && Local.downloaded()) { try { await Local.addPhoto(id, ST.img, ST.vec); H().toast('اتسجّلت صورتك للصنف ✓'); } catch (x) { H().toast('ما اتسجلتش: ' + (x.message || x)); } } H().go('#/equip/' + id); });
+  V.isIt = id => G(async () => { if (ST.img && Local.downloaded()) { try { await Local.addPhoto(id, ST.img, ST.vec); H().toast('اتسجّلت صورتك للصنف ✓'); } catch (x) { H().toast('ما اتسجلتش: ' + (x.message || x)); } } H().go('#/equip/' + id); });
   V.dl = async function () {
     const el = () => document.getElementById('lmst'), set = s => { const x = el(); if (x) x.textContent = s; };
     try {
@@ -148,7 +157,7 @@
 <button class="btn sm" onclick="Vision.teach()">احفظ ده اسمه</button></div>`;
   };
   const dataBlob = d => { const a = d.split(','), m = (a[0].match(/:(.*?);/) || [])[1] || 'image/jpeg', bs = atob(a[1]), u = new Uint8Array(bs.length); for (let i = 0; i < bs.length; i++) u[i] = bs.charCodeAt(i); return new Blob([u], { type: m }); };
-  V.teach = () => H().guard(async () => {
+  V.teach = () => G(async () => {
     const ar = (document.getElementById('tn').value || '').trim(), en = (document.getElementById('te').value || '').trim();
     if (!ar) return H().toast('اكتب الاسم الأول');
     if (window.Equip) { try { await Equip.load(); } catch (x) { } }
@@ -305,7 +314,7 @@ ${V.webHtml()}${V.actHtml()}${V.listHtml()}</div>`, 'home');
   V.clearList = () => { V.list = []; V.render(); };
   V.mkDoc = t => { const h = H(), y = new Date().getFullYear(); if (!V.list.length) return; window.Extras.flags = null; h.S.F = { doc: { id: DB.uid(), isNew: true, doc_type: t, doc_year: y, doc_no: '', sys_no: '', doc_date: U.today(), revision: 1, customer: '', eq_description: '', maintenance_name: '', warehouse_name: '', confirm_name: '', receiver: '', vehicle_no: '', driver: '', vehicle_note: '' }, lines: V.list.map(x => Object.assign(h.blankLine(), { description: x.description, qty: x.qty, sn: x.sn, pn: x.pn })), orig: [], keep: true }; V.list = []; ST = null; const hs = '#/doc/new/' + t; if (location.hash === hs) h.route(); else location.hash = hs; };
   V.set = (k, v) => { const rd = (ST.read || {})[k]; ST.fixes = ST.fixes || {}; if (rd && rd.v) ST.fixes[k] = { from: rd.v, to: v.trim() }; ST.f[k] = { v, c: v.trim() ? 100 : 0, manual: true }; };
-  V.pick = inp => H().guard(async () => { const f = inp.files[0]; if (!f) return; const b = await U.resizeImage(f, 640, 0.68); ST.img = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(b); }); ST.res = null; ST.lib = null; ST.libErr = ''; ST.rate = false; ST.web = null; ST.ex = null; ST.read = null; ST.fixes = {}; FIELDS.forEach(([k]) => ST.f[k] = { v: '', c: 0 }); ST.err = ''; inp.value = ''; V.render(); if (V.key() || (window.Local && Local.downloaded() && Local.mode() !== 'online')) await V.read(); });
+  V.pick = inp => G(async () => { const f = inp.files[0]; if (!f) return; const b = await U.resizeImage(f, 640, 0.68); ST.img = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(b); }); ST.res = null; ST.lib = null; ST.libErr = ''; ST.rate = false; ST.web = null; ST.ex = null; ST.read = null; ST.fixes = {}; FIELDS.forEach(([k]) => ST.f[k] = { v: '', c: 0 }); ST.err = ''; inp.value = ''; V.render(); if (V.key() || (window.Local && Local.downloaded() && Local.mode() !== 'online')) await V.read(); });
   // ---------- ONE request per photo: text read + what-is-it + library match in a single call; cached; 429-safe ----------
   const CK = 'sg_vcache', hash = s => { let h = 2166136261, n = s.length; for (let i = 0; i < n; i += 7) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36) + n.toString(36); };
   V.cacheGet = k => { try { return (JSON.parse(localStorage.getItem(CK) || '{}')[k] || {}).d || null; } catch (x) { return null; } };
@@ -413,10 +422,10 @@ ${m.sure ? '' : '<div class=sm style="color:#ffc857">الثقة أقل من ' + 
     if (r.some(m => m.sure)) return cards;
     return cards + `<div class=card><b>${r.length ? 'مش هو؟' : 'مفيش صنف مطابق في المخزن'}</b><div class=sm>تقدر تحفظه كصنف جديد بالخانات اللي فوق. الفاضي يفضل فاضي، والصورة مش بتتحفظ كصورة صنف.</div><button class="btn sm" onclick="Vision.saveNew()">حفظ كصنف جديد</button></div>`;
   };
-  V.yes = id => H().guard(async () => { await V.learn(id); H().go('#/item/' + id); });
-  V.refresh = () => H().guard(async () => { await H().reload(); H().toast('اتحدّثت البيانات ✓'); V.render(); });
+  V.yes = id => G(async () => { await V.learn(id); H().go('#/item/' + id); });
+  V.refresh = () => G(async () => { await H().reload(); H().toast('اتحدّثت البيانات ✓'); V.render(); });
   V.no = i => { ST.res.splice(i, 1); V.render(); };
-  V.saveNew = () => H().guard(async () => {
+  V.saveNew = () => G(async () => {
     const f = ST.f; const nm = (f.name.v || f.item_type.v || '').trim(); if (!nm) return alert('اكتب الاسم أو النوع الأول.');
     const id = DB.uid(); const src = Object.values(f).filter(x => x.web && x.web.url).map(x => x.web.url); const desc = [src.length && 'Source: ' + Array.from(new Set(src)).join(' '), f.brand.v && 'Brand: ' + f.brand.v, f.pressure.v && 'Rating: ' + f.pressure.v, f.material.v && 'Material: ' + f.material.v, f.mfg_date.v && 'Mfg date: ' + f.mfg_date.v, f.batch.v && 'Batch: ' + f.batch.v].filter(Boolean).join(' | ');
     await DB.save('items', { id, name: nm, item_type: f.item_type.v, model: f.model.v, size: f.size.v, dims: '', part_no: f.part_no.v, description: desc, used_for: (ST.ex && ST.ex.used.v) || '', used_for_general: !(ST.ex && ST.ex.manual) });

@@ -2,6 +2,15 @@
 // Equipment library: picture + name + function + short explanation.
 (function () {
   const H = () => window.APP, S = () => H().S, e = s => U.e(s), A = (window.A = window.A || {});
+
+  // أي عملية طويلة بتعدي من هنا. لو نسخة البرنامج اتلخبطت (ملف قديم مع ملف جديد) ومفيش guard،
+  // بنعمل تحديث للصفحة مرة واحدة بدل ما نرمي خطأ للمستخدم.
+  const G = fn => {
+    const g = (window.APP || {}).guard;
+    if (typeof g === 'function') return g(fn);
+    try { if (!sessionStorage.getItem('sgReload1')) { sessionStorage.setItem('sgReload1', '1'); location.reload(); } } catch (x) { }
+    return Promise.resolve().then(fn).catch(err => { try { console.error(err); } catch (y) { } });
+  };
   const Q = window.Equip = {};
   let EF = null, q = '', GI = 0, GII = 0;
   const TB = 'equipment';
@@ -538,7 +547,7 @@
         if (!r.img_inline && !r.image_path) { r.img_inline = M[r.seed_key]; r.pend = false; ch.push(r); }
       }
     });
-    if (!ch.length) return;
+    if (!ch.length) { try { Q.dlSync(); } catch (x) { } return; }
     const ids = new Set(ch.map(r => r.id));
     document.querySelectorAll('.eqc[onclick*="#/equip/"]').forEach(c => {
       const id = ((c.getAttribute('onclick') || '').match(/#\/equip\/([^']+)/) || [])[1];
@@ -581,6 +590,14 @@
     b.style.background = 'conic-gradient(#F5B942 ' + p + '%, #0F1B2D 0)';
     b.innerHTML = '<b style="font:800 11px/1 system-ui,-apple-system,sans-serif;letter-spacing:-.3px">' + p + '%</b>';
   };
+  // ظهور الزرار: بس لما يبقى فيه صور لسه ناقصة فعلاً (بعد ما محاولة تحميل الصور تخلص)
+  Q.dlSync = () => {
+    const b = document.getElementById('dlbtn'); if (!b) return;
+    let need = false;
+    try { need = !!(Q._dlSettled && (S().equip || []).some(r => r && r.pend)); } catch (e) { }
+    if (!need) { b.style.display = 'none'; return; }
+    b.style.display = 'flex'; b.style.opacity = '1'; b.style.transform = 'scale(1)';
+  };
   // خلص تحميل: علامة صح، وبعدها الزرار يختفي بحركة ناعمة
   const dlDone = id => {
     const b = document.getElementById(id); if (!b) return;
@@ -612,7 +629,7 @@
   });
 
   let DLALL = false;
-  A.eqDlAll = () => H().guard(async () => {
+  A.eqDlAll = () => G(async () => {
     if (DLALL) return;
     DLALL = true;
     try {
@@ -645,7 +662,7 @@
       DL.done();
       dlDone('dlbtn');
       H().toast('الصور نزلت وظهرت ✓', 4000);
-    } finally { DLALL = false; Q._force = false; DL.hook(null); DL.fixed(false); DL.mute(false); dlBtn(null); }
+    } finally { DLALL = false; Q._force = false; DL.hook(null); DL.fixed(false); DL.mute(false); dlBtn(null); Q._dlSettled = true; try { Q.dlSync(); } catch (e) { } }
   });
 
   // photos (3MB) are a separate file: loaded in the background, then patched into the rows and the drawn cards in place
@@ -676,6 +693,7 @@
       const o = c.querySelector('.eqi'); if (o) o.outerHTML = img(r, 1);
       if (r.gallery && r.gallery.length > 1 && !c.querySelector('.eqgc')) c.insertAdjacentHTML('afterbegin', `<span class=eqgc>${r.gallery.length} صور</span>`);
     });
+    try { Q.dlSync(); } catch (x) { }
   };
 
   const media0 = () => Q._mp || (Q._mp = (async () => {
@@ -692,7 +710,11 @@
     else if (location.hash !== '#/items' && !Q._cur) { try { Q._dry = true; await Q._main(); } catch (x) { } finally { Q._dry = false; } }
   })());
   // الصور بتتحمّل بس لو نزّلها قبل كده، أو لما يدوس الزرار
-  Q.media = () => (IMGS_ON() || Q._force) ? media0() : Promise.resolve(false);
+  Q.media = () => {
+    const settle = () => { Q._dlSettled = true; try { Q.dlSync(); } catch (x) { } };
+    if (!(IMGS_ON() || Q._force)) { settle(); return Promise.resolve(false); }
+    return media0().then(r => { settle(); return r; }, () => { settle(); return false; });
+  };
 
   let BG = false;
 
@@ -811,7 +833,7 @@
     page(
       'المخزن',
       `${eq.length + its.length} معدة في المخزن`,
-      `<div style="padding:10px 14px 0"><div class=sm style="line-height:1.7;margin-bottom:8px">كل اللي في المخزن في مكان واحد، مقسوم أقسام: الصورة والشرح، والرصيد والـ SN/PN والرف. أي معدة هنا بتتعامل كأنها في المخزن، وبتقارن بيها الصورة لما تصوّر.</div>${Extras.qrBtn()}${(S().equip || []).some(r => r && r.pend) ? '<div id=dlbtn onclick="A.eqDlAll()" title="نزّل كل الصور" style="position:fixed;left:18px;top:calc(32px + var(--sbh,0px));z-index:9998;width:44px;height:44px;border-radius:50%;background:#0F1B2D;color:#fff;display:flex;align-items:center;justify-content:center;box-shadow:0 10px 24px rgba(15,27,45,.34);cursor:pointer;-webkit-tap-highlight-color:transparent"><svg width=18 height=18 viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11"/><path d="M7 11l5 5 5-5"/><path d="M5 20h14"/></svg></div>' : ''}<input placeholder="ابحث: اسم، SN، PN، مقاس..." value="${e(MQ)}" oninput="A.eqM(this.value)">${chips}</div><div class=eqg id=eql style="margin-top:8px">${body}</div>${Q._more ? '<div id=eqsent style="height:1px"></div>' : ''}<button class=btn onclick="A.eqNew()">+ إضافة معدة${secName ? ' (' + e(SEC) + ')' : ''}</button><button class="btn sec" onclick="A.itNew()">+ صنف مخزون (بـ SN/PN)</button>`
+      `<div style="padding:10px 14px 0"><div class=sm style="line-height:1.7;margin-bottom:8px">كل اللي في المخزن في مكان واحد، مقسوم أقسام: الصورة والشرح، والرصيد والـ SN/PN والرف. أي معدة هنا بتتعامل كأنها في المخزن، وبتقارن بيها الصورة لما تصوّر.</div>${Extras.qrBtn()}'<div id=dlbtn onclick="A.eqDlAll()" title="نزّل كل الصور" style="position:fixed;left:18px;top:calc(32px + var(--sbh,0px));z-index:9998;width:44px;height:44px;border-radius:50%;background:#0F1B2D;color:#fff;display:none;align-items:center;justify-content:center;box-shadow:0 10px 24px rgba(15,27,45,.34);cursor:pointer;-webkit-tap-highlight-color:transparent"><svg width=18 height=18 viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11"/><path d="M7 11l5 5 5-5"/><path d="M5 20h14"/></svg></div>'}<input placeholder="ابحث: اسم، SN، PN، مقاس..." value="${e(MQ)}" oninput="A.eqM(this.value)">${chips}</div><div class=eqg id=eql style="margin-top:8px">${body}</div>${Q._more ? '<div id=eqsent style="height:1px"></div>' : ''}<button class=btn onclick="A.eqNew()">+ إضافة معدة${secName ? ' (' + e(SEC) + ')' : ''}</button><button class="btn sec" onclick="A.itNew()">+ صنف مخزون (بـ SN/PN)</button>`
       , true
     );
     // الصور اللي متخزنة على الموبايل بتوصل أسرع من رسم القايمة، فبتتلزق هنا بعد الرسم على طول.
@@ -901,7 +923,7 @@
     document.body.appendChild(d);
   };
 
-  A.eqSnSave = id => H().guard(async () => {
+  A.eqSnSave = id => G(async () => {
     const r = S().equip.find(x => x.id === id);
     if (!r) return;
 
@@ -1199,7 +1221,7 @@
   };
 
   // ضيف صور أجزاء داخلية من كارت المعدة نفسه (نفس اختيار الصور المتعدد)
-  A.eqAddIn = (inp, id) => H().guard(async () => {
+  A.eqAddIn = (inp, id) => G(async () => {
     const fl = Array.prototype.slice.call(inp.files || []);
     if (!fl.length) return;
     const row = (S().equip || []).find(x => x.id === id);
@@ -1302,7 +1324,7 @@
     try { if (path && window.DB && DB.delFile) await DB.delFile('equip-img', path); } catch (x) { }
   };
 
-  A.eqPhoto = inp => H().guard(async () => {
+  A.eqPhoto = inp => G(async () => {
     const fl = Array.prototype.slice.call(inp.files || []);
     if (!fl.length) return;
     const a = PH(EF).slice();
@@ -1339,7 +1361,7 @@
   });
 
   // صور الأجزاء الداخلية: أكتر من صورة مرة واحدة
-  A.eqPhotoMore = inp => H().guard(async () => {
+  A.eqPhotoMore = inp => G(async () => {
     const fl = Array.prototype.slice.call(inp.files || []);
     if (!fl.length) return;
     const a = PH(EF).slice();
@@ -1357,7 +1379,7 @@
     if (n) H().toast('اتضافت ' + n + ' صورة للداخل ✓');
   });
 
-  A.eqMoreDel = i => H().guard(async () => {
+  A.eqMoreDel = i => G(async () => {
     const a = PH(EF).slice();
     const p = a[i + 1];
     if (!p) return;
@@ -1367,7 +1389,7 @@
     draw();
   });
 
-  A.eqPhotoDel = () => H().guard(async () => {
+  A.eqPhotoDel = () => G(async () => {
     const a = PH(EF);
     if (!a.length && !EF.img_inline) return H().toast('مفيش صورة');
     if (!confirm('تشيل صورة المعدة؟')) return;
@@ -1378,7 +1400,7 @@
     draw();
   });
 
-  A.eqSave = () => H().guard(async () => {
+  A.eqSave = () => G(async () => {
     if (Q.offline) return H().toast(await netSay());
     if (String(EF.id).startsWith('seed-')) return H().toast('الصنف ده من الكتالوج الجاهز ومش بيتحفظ في مخزنك.');
 
@@ -1470,7 +1492,7 @@
   A.eqDel = () => A.askOnce(
     'حذف المعدة',
     e(EF.name_ar || 'المعدة') + '<br>سيتم نقل المعدة إلى السلة، ويمكن استعادتها من «السلة» في حسابي.',
-    () => H().guard(async () => {
+    () => G(async () => {
       await DB.remove(TB, EF.id);
       Q.invalidate();
       await H().reload();
