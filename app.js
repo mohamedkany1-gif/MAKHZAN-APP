@@ -1,5 +1,5 @@
 (function () {
-  window.APP_VER = 'v242';
+  window.APP_VER = 'v248';
   const e = U.e, app = document.getElementById('app');
   const S = { items: [], ids: [], docs: [], lines: [], settings: {}, F: null, filter: 'all', q: '', iq: '', itype: '', sq: '', tplOpen: false };
   const A = window.A = window.A || {};
@@ -835,10 +835,60 @@ ${qtyRow(l, i)}
     "قارون بولت 12-1 Qarun bolt",
     "ABO ELgharadeq TMU 9",
     "قارون كرامة Karama Test Unit 0010",
-    "KPC Test Unit 0010"
+    "KPC Test Unit 0010",
+    "El-Hamra/2-1-2024/Job1-2024 Res (Moh.Fathy)",
+    "Wepco/OPR#111-2022/Job2-2024 -Res (Mah.sobhy)",
+    "TMU006/QPC- KPC/14 A(20)/Job3-2024- Res (Mah.sobhy)",
+    "Frac chock/QPC 14 A(20)/Job4-2024- Res (Mah.sobhy)",
+    "TAGOil/ TPEL-SO-006-23/JOb5-2024- Res (Moh.Fathy)",
+    "Morocco MCF/20-4-2024/Job6-2024- Res (Moh.Hashem)",
+    "El-Hamra/OPR#305/2024/Job8-2024 Res (Ah. Gamal)",
+    "SDX / Oil – treatment/Job9-2024 Res (Moh.Hegazy)",
+    "Alamein EAS-E1X/063-2023/Job10-2024 Res (Moh.Fathy)",
+    "T.M.U007/Daleel-oman/Job11-2024 Res (Moh. Sheta)",
+    "T.M.U002/NO. TPC 89-(23)/Job12-2024- Res (Mah.sobhy)",
+    "RAZZAK/KPT 9-2009/Job13-2024 Res (Ah. Hamoda)",
+    "Mahroussa/KPT 9-2009/Job 14-2024 Res (Moh.Fathy)",
+    "Petroshahd/14-8-2024/Job15-2024 Res (Moh.Fathy)",
+    "Zareef/TPC-95B(19)/Job 16-2024 Res (Moh.Fathy)",
+    "WD K1X/ KPT 9-2009/ Job17-2024 Res (Moh.Fathy)",
+    "Marina/MCO3-2024/Job18-2024 Res (Ah. Gamal)",
+    "Aghar/TPC-95 B(19)/Job19-2024 Res (Moh.Fathy)",
+    "Eshpetco/OP-6-24/job20-2024 RES(Moh-Fathy)",
+    "Alamin EAS-Z / TPC-220 A(24) / Job21-2024 RES(Moh-Fathy)",
+    "Petroshahd (SEP) / TPC-93 (23) / Job22-2024 RES (Moh-Fathy)",
+    "Petroshahd (H.T) / TPC-93 (23) / Job23-2024 RES (Moh-Fathy)",
+    "BOLT-113 / QPC 14 A (20) / Job24-2024 Res (Mah.sobhy)",
+    "Libya / Mabruk Project/ Job25-2024 Res (Ah. Gamal)",
+    "Tunisia (PGS) / DG-037 / Job26-2024) RES: (Mohamed Hashem)",
+    "T.M.U 007 / 14 A (20)/ Job1-2025 RES:MAH:SOBHY-M.SHETA",
+    "KSA(Petrojistik)/Compression Station/Job2-2025(under signature)RES:M.HASHEM",
+    "El-Hamra(AEB#11)/OPR#305/2025/Job3-2025 RES:Mahmoud Fayez",
+    "El-Hamra / TPC 126 A (22) / Job4-2025 (Ahmed Gaber)",
+    "El-Hamra (YID#12) / OPR#305 / Job5-2025 (Mahmoud sobhy)",
+    "Petroshahd / 9-3-2025 / Job6-2025 (Mahmoud sobhy)",
+    "El-Hamra (YID#9) / OPR#305 / Job7-2025 (Mahmoud fayez)",
+    "Fajr (PetroFarah)/TPC-95 B (19)/Job8-2025 (Moh-Fathy)",
+    "Sultan S-1X / Khalda (ULPP) / Job9-2025",
+    "AG Sag / Khalda (ULPP) / Job10-2025",
+    "Petrofayoum / RIG 43 / Job11-2025 (Mahmoud sobhy)",
+    "T.M.U 002 /Petrobel (16-7-2025)/ Job12-2025",
+    "Libya / HWP ENERGY (Messla) / Job13-2025 Res (Ah. Gamal)",
+    "PhPC (Glycol Treatment)/ops-25-2472/ job 14-2025 (محطه تحضير صقر 1 )(Mahmoud Sobhy)"
   ];
+  const SITES_VER = 2;
   const siteN = t => String(t || '').replace(/\s+/g, ' ').trim().toLowerCase();
-  A.sites = () => { const st = S.settings; if (!Array.isArray(st.sites) || !st.sites.length) { st.sites = SITE_SEED.slice(); } return st.sites; };
+  A.sites = () => {
+    const st = S.settings;
+    if (!Array.isArray(st.sites) || !st.sites.length) { st.sites = SITE_SEED.slice(); }
+    // كل ما القايمة الأصلية تكبر: نضيف الناقص مرة واحدة بس (من غير ما نرجّع اللي انت مسحته بعد كده)
+    if (st.sitesVer !== SITES_VER) {
+      st.sitesVer = SITES_VER; let n = 0;
+      SITE_SEED.forEach(x => { if (!st.sites.some(y => siteN(y) === siteN(x))) { st.sites.push(x); n++; } });
+      if (n) DB.saveSettings(st).catch(() => { });
+    }
+    return st.sites;
+  };
   A.siteMatch = t => { const n = siteN(t); if (!n) return ''; const a = A.sites(); let hit = a.find(x => siteN(x) === n); if (hit) return hit; hit = a.find(x => { const k = siteN(x); return k.length > 3 && (n.indexOf(k) >= 0 || k.indexOf(n) >= 0); }); return hit || ''; };
   A.siteClose = () => { const b = document.getElementById('sitelist'); if (b) { b.style.display = 'none'; b.innerHTML = ''; } };
   A.siteOff = () => { const st = S.settings; if (!Array.isArray(st.sitesOff)) st.sitesOff = []; return st.sitesOff; };
@@ -849,7 +899,7 @@ ${qtyRow(l, i)}
     const n = siteN(q), a = A.sites();
     const hits = n ? a.filter(x => siteN(x).indexOf(n) >= 0) : a;
     const rows = hits.map(x => { const k = a.indexOf(x), off = A.siteIsOff(x); return `<div class="srow${off ? ' off' : ''}"><span class=sn onclick="A.sitePick(${k})">${e(x)}</span><span class="so" onclick="A.siteToggle(${k})">${off ? '\u21ba' : '\u2298'}</span><span class=si onclick="A.siteEdit(${k})">\u270e</span><span class=sx onclick="A.siteDel(${k})">\u2715</span></div>`; }).join('');
-    box.innerHTML = '<div class=sadd><input id=sitenew placeholder="موقع جديد" autocomplete=off><button type=button class="btn sm" onclick="A.siteAdd()">إضافة</button></div>' + (rows || '<div class=srow><span class=sm>مفيش موقع بالاسم ده — اكتبه فوق ودوس إضافة</span></div>');
+    box.innerHTML = '<div class=sadd><input id=sitenew placeholder="موقع جديد" autocomplete=off><button type=button class="btn sm" onclick="A.siteAdd()">إضافة</button></div>' + (rows || '<div class=srow><span class=sm>مفيش موقع بالاسم ده — اكتبه فوق ودوس إضافة</span></div>') + '<div class=srst><span onclick="A.siteRestore()">رجّع المواقع الأصلية</span></div>';
     box.style.display = 'block';
   };
   A.siteOpen = () => { const el = document.getElementById('siteinp'); A.siteList(el ? el.value : ''); };
@@ -858,7 +908,22 @@ ${qtyRow(l, i)}
   A.sitePick = k => { const x = A.sites()[k]; if (!x) return; if (A.siteIsOff(x)) { try { toast('الموقع ده منتهي — مش بيتضاف لإذن جديد'); } catch (e) { } return; } S.F.doc.site = x; const el = document.getElementById('siteinp'); if (el) el.value = x; A.siteClose(); Draft.touch(); };
   A.siteAdd = () => { const el = document.getElementById('sitenew'); const v = String((el && el.value) || '').replace(/\s+/g, ' ').trim(); if (!v) return; const a = A.sites(); if (!a.some(x => siteN(x) === siteN(v))) a.push(v); const oo = A.siteOff(), oi = oo.indexOf(v); if (oi >= 0) oo.splice(oi, 1); S.F.doc.site = v; const inp = document.getElementById('siteinp'); if (inp) inp.value = v; DB.saveSettings(S.settings).catch(() => { }); A.siteList(v); };
   A.siteEdit = k => { const a = A.sites(), cur = a[k] || ''; if (!cur) return; const v = window.prompt('اسم الموقع', cur); if (v == null) return; const nv = String(v).replace(/\s+/g, ' ').trim(); if (!nv) return; a[k] = nv; if (S.F.doc.site === cur) { S.F.doc.site = nv; const inp = document.getElementById('siteinp'); if (inp) inp.value = nv; } DB.saveSettings(S.settings).catch(() => { }); A.siteList(nv); };
-  A.siteDel = k => { const a = A.sites(), cur = a[k] || ''; if (!cur) return; a.splice(k, 1); if (S.F.doc.site === cur) { S.F.doc.site = ''; const inp = document.getElementById('siteinp'); if (inp) inp.value = ''; } DB.saveSettings(S.settings).catch(() => { }); A.siteList(''); };
+  A.siteDel = k => {
+    const cur = A.sites()[k] || ''; if (!cur) return;
+    A.askOnce('حذف موقع', 'هيتحذف «' + e(cur) + '» من القايمة نهائي.<br>لو العقد خلص بس عايزه يفضل مسجل، استخدم ⊘ بدل الحذف.', () => {
+      const a = A.sites(), i = a.indexOf(cur); if (i >= 0) a.splice(i, 1);
+      const o = A.siteOff(), oi = o.indexOf(cur); if (oi >= 0) o.splice(oi, 1);
+      if (S.F && S.F.doc && S.F.doc.site === cur) { S.F.doc.site = ''; const inp = document.getElementById('siteinp'); if (inp) inp.value = ''; }
+      DB.saveSettings(S.settings).catch(() => { }); A.siteList('');
+    });
+  };
+  A.siteRestore = () => {
+    const a = A.sites(); let n = 0;
+    SITE_SEED.forEach(x => { if (!a.some(y => siteN(y) === siteN(x))) { a.push(x); n++; } });
+    DB.saveSettings(S.settings).catch(() => { });
+    A.siteList('');
+    try { toast(n ? 'رجّعت ' + n + ' موقع للقايمة' : 'القايمة كاملة أصلاً'); } catch (e) { }
+  };
   A.l = (i, k, v) => { S.F.lines[i][k] = v; if (k === 'description') { try { A.dsug(i, v); } catch (x) { } } try { event.target.classList.remove('yl'); } catch (x) { } Extras.clr(k, i); if (['qty', 'struck'].includes(k)) { const t = Sheet.totals(S.F.lines); $('#tot').textContent = t || 0; $('#words').textContent = U.tafqeet(t) + ' فقط · قطعة لا غير'; } Draft.touch(); };
   A.addLine = () => { S.F.lines.push(blankLine()); renderForm(); Draft.touch(); setTimeout(() => window.scrollTo(0, document.body.scrollHeight / 2), 50); };
 
