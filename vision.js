@@ -80,7 +80,7 @@
   // ---------- identify against the equipment library (candidates are sent to the model; it must pick from them or say none) ----------
   V.libCands = async function () {
     if (window.Equip && !(H().S.equip || []).length) { try { await Equip.load(); } catch (x) { } }
-    return (H().S.equip || []).filter(r => !r.deleted_at).slice(0, 80).map(r => ({ id: r.id, ar: r.name_ar || '', en: r.name_en || '', cat: r.category || '' }));
+    return (H().S.equip || []).filter(r => !r.deleted_at).map(r => ({ id: r.id, ar: r.name_ar || '', en: r.name_en || '', cat: r.category || '' }));
   };
   V.libPrompt = c => 'You see a photo of a real piece of oilfield/industrial equipment taken in the field. It may look different from catalog pictures (dirty, painted, different make). Decide which ONE entry of this equipment library it is, judging by function and shape. Library (id | Arabic | English | category):\n' + c.map(x => x.id + ' | ' + x.ar + ' | ' + x.en + ' | ' + x.cat).join('\n') + '\nReturn ONLY JSON: {"best":{"id":"<id from the list or empty string>","c":0-100},"alts":[{"id":"<id from the list>","c":0-100}],"seen":"what you see in 6 words max, English"}. Use an empty id for best if the object is not in the library or you cannot tell. Never invent an id. alts: up to 2 other plausible entries.';
   V.parseLib = function (txt, cands) {
@@ -305,7 +305,7 @@ ${V.webHtml()}${V.actHtml()}${V.listHtml()}</div>`, 'home');
   V.clearList = () => { V.list = []; V.render(); };
   V.mkDoc = t => { const h = H(), y = new Date().getFullYear(); if (!V.list.length) return; window.Extras.flags = null; h.S.F = { doc: { id: DB.uid(), isNew: true, doc_type: t, doc_year: y, doc_no: '', sys_no: '', doc_date: U.today(), revision: 1, customer: '', eq_description: '', maintenance_name: '', warehouse_name: '', confirm_name: '', receiver: '', vehicle_no: '', driver: '', vehicle_note: '' }, lines: V.list.map(x => Object.assign(h.blankLine(), { description: x.description, qty: x.qty, sn: x.sn, pn: x.pn })), orig: [], keep: true }; V.list = []; ST = null; const hs = '#/doc/new/' + t; if (location.hash === hs) h.route(); else location.hash = hs; };
   V.set = (k, v) => { const rd = (ST.read || {})[k]; ST.fixes = ST.fixes || {}; if (rd && rd.v) ST.fixes[k] = { from: rd.v, to: v.trim() }; ST.f[k] = { v, c: v.trim() ? 100 : 0, manual: true }; };
-  V.pick = inp => H().guard(async () => { const f = inp.files[0]; if (!f) return; const b = await U.resizeImage(f, 720, 0.7); ST.img = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(b); }); ST.res = null; ST.lib = null; ST.libErr = ''; ST.rate = false; ST.web = null; ST.ex = null; ST.read = null; ST.fixes = {}; FIELDS.forEach(([k]) => ST.f[k] = { v: '', c: 0 }); ST.err = ''; inp.value = ''; V.render(); if (V.key() || (window.Local && Local.downloaded() && Local.mode() !== 'online')) await V.read(); });
+  V.pick = inp => H().guard(async () => { const f = inp.files[0]; if (!f) return; const b = await U.resizeImage(f, 640, 0.68); ST.img = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(b); }); ST.res = null; ST.lib = null; ST.libErr = ''; ST.rate = false; ST.web = null; ST.ex = null; ST.read = null; ST.fixes = {}; FIELDS.forEach(([k]) => ST.f[k] = { v: '', c: 0 }); ST.err = ''; inp.value = ''; V.render(); if (V.key() || (window.Local && Local.downloaded() && Local.mode() !== 'online')) await V.read(); });
   // ---------- ONE request per photo: text read + what-is-it + library match in a single call; cached; 429-safe ----------
   const CK = 'sg_vcache', hash = s => { let h = 2166136261, n = s.length; for (let i = 0; i < n; i += 7) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36) + n.toString(36); };
   V.cacheGet = k => { try { return (JSON.parse(localStorage.getItem(CK) || '{}')[k] || {}).d || null; } catch (x) { return null; } };
@@ -370,7 +370,9 @@ ${V.webHtml()}${V.actHtml()}${V.listHtml()}</div>`, 'home');
       } else if (mode === 'local') ST.err = 'الموديل الداخلي لسه متنزّلش. نزّله من الإعدادات (واي فاي، حوالي 150MB).';
       const online = mode !== 'local' && !confident && V.key();
       if (online) {
-        const cands = await V.libCands(), ck = hash(ST.img) + '|' + (ST.focus || 'full') + '|' + V.model() + '|' + cands.length;
+        // القايمة بتتحمّل في الخلفية بالتوازي: القراءة بتبدأ على طول مش مستنية حاجة
+        const candsP = V.libCands().catch(() => []);
+        const ck = hash(ST.img) + '|' + (ST.focus || 'full') + '|' + V.model();
         let d = V.cacheGet(ck), fromCache = !!d;
         try {
           if (!d) {
@@ -378,8 +380,8 @@ ${V.webHtml()}${V.actHtml()}${V.listHtml()}</div>`, 'home');
             if (!navigator.onLine) throw new Error('مفيش إنترنت دلوقتي');
             const rd = await V.askRead(ST.img);
             V.applyRead(rd); ST.readMs = Math.round((performance.now() - T0) / 100) / 10;
-            V.more(ST.img, cands, ck);
-          } else { V.applyRead(d.read); ST.ex = d.ex; ST.lib = d.lib; }
+            const img = ST.img; candsP.then(c => V.more(img, c, ck));
+          } else { V.applyRead(d.read); ST.ex = d.ex; ST.lib = d.lib; candsP.then(() => { }); }
           if (fromCache) H().toast('نتيجة محفوظة (من غير استهلاك)');
         } catch (x) {
           if (x.rate) { ST.rate = true; const s2 = x.rate, tm = s2 >= 60 ? Math.ceil(s2 / 60) + ' دقيقة' : s2 + ' ثانية'; ST.err = 'وصلت للحد المجاني من Google دلوقتي. جرّب تاني بعد ' + tm + '.' + (ST.local ? ' المعروض تحت من الموديل الداخلي.' : ' اكتب الـPN أو الموديل بإيدك ودوس "طابق مع المخزن"، أو غيّر الموديل من الإعدادات.'); }
