@@ -1,5 +1,5 @@
 (function () {
-  window.APP_VER = 'v223';
+  window.APP_VER = 'v226';
   const e = U.e, app = document.getElementById('app');
   const S = { items: [], ids: [], docs: [], lines: [], settings: {}, F: null, filter: 'all', q: '', iq: '', itype: '', sq: '', tplOpen: false };
   const A = window.A = window.A || {};
@@ -25,6 +25,8 @@
   // أي موديل تاني بيعدل بيانات (زي المعدات) بينادي ده عشان الشاشات المحفوظة تتلغي
   try { window.__bumpData = () => { __DV++; STASH.clear(); netDrop(); }; } catch (x) { }
   const stashNow = () => {
+    // مش بنحفظ الصفحة اللي احنا رايحينلها (إعادة رسم نفس الشاشة) عشان ما نرجعش لنسخة قديمة منها
+    if (STASH_KEY === (location.hash || '#/home')) return;
     if (!STASH_KEY || !STASHABLE.test(STASH_KEY) || !app.firstChild) return;
     const frag = document.createDocumentFragment(); const STASH_Y = window.scrollY || 0;
     while (app.firstChild) frag.appendChild(app.firstChild);
@@ -91,7 +93,7 @@
   const SIG = '<div class=msig>' + LOGO + '</div>';
   const top = (h, p) => `<div class=top><h1>${e(h)}</h1>${p ? '<p>' + p + '</p>' : ''}</div>` ;
   const TESTMODE = () => !!(window.ERP_CONFIG && window.ERP_CONFIG.TEST_MODE);
-  function setPage(html, on) { document.body.classList.remove('lg'); app.innerHTML = (TESTMODE() ? '<div class=tmode>وضع الاختبار · البيانات على الموبايل بس (مفيش سيرفر)</div>' : '') + html + (on ? nav(on) : ''); STASH_KEY = location.hash || '#/home'; hydrate(); window.scrollTo(0, 0); }
+  function setPage(html, on) { stashNow(); document.body.classList.remove('lg'); app.innerHTML = (TESTMODE() ? '<div class=tmode>وضع الاختبار · البيانات على الموبايل بس (مفيش سيرفر)</div>' : '') + html + (on ? nav(on) : ''); STASH_KEY = location.hash || '#/home'; hydrate(); window.scrollTo(0, 0); }
   function shellMetrics() {
     try {
       const t = app.querySelector(':scope > .top'), n = app.querySelector(':scope > .nav'), r = document.documentElement.style;
@@ -136,12 +138,12 @@
       const st = STASH.get(key);
       if (st && st.dv === __DV) {
         stashNow(); STASH.delete(key);
-        document.body.classList.remove('lg'); app.innerHTML = ''; app.appendChild(st.node); shellMetrics();
+        document.body.classList.remove('lg'); app.replaceChildren(st.node); shellMetrics();
         STASH_KEY = key; hydrate(); netTint(); window.scrollTo(0, st.y || 0);
         return;
       }
     }
-    stashNow();
+    // مبنفضّيش الشاشة قبل ما الصفحة الجديدة تجهز — الصفحة القديمة تفضل ظاهرة لحد اللحظة اللي بنبدّل فيها
     const h = (location.hash || '#/home').replace(/^#\/?/, '').split('/');
     try {
       // slow network: equip.js may still be loading when the first screen is already drawn; wait for it instead of falling back to the old page
@@ -432,6 +434,40 @@
   A.askOnce = askOnce;
 
   // ---------- موافقة طلب الشراء (PUF-10-01) ----------
+  // الوصف بقى بحث: وانت بتكتب بيطلعلك الصنف الموجود بالكود والرصيد، وتختاره بضغطة
+  A.dsug = (i, v) => {
+    const box = document.getElementById('dsug' + i); if (!box) return;
+    const q = String(v || '').trim();
+    if (q.length < 2) { box.innerHTML = ''; return; }
+    const qn = U.norm(q), cq = canon(q);
+    const out = [];
+    for (const it of (S.items || [])) {
+      if (!it || !it.name) continue;
+      let sc = simScore(q, it.name);
+      if (U.norm(it.name) === qn) sc = 1.2;
+      else if (cq.size) { const ci = canon(it.name + ' ' + (it.item_type || '')); let hit = 0; cq.forEach(t => { if (ci.has(t)) hit++; }); if (hit) sc = Math.max(sc, 0.55 + 0.45 * (hit / cq.size)); }
+      if (sc >= 0.45) out.push([sc, it]);
+    }
+    out.sort((a, b) => b[0] - a[0]);
+    const top = out.slice(0, 5);
+    if (!top.length) { box.innerHTML = '<div class=sm style="padding:4px 2px">مفيش صنف بالاسم ده — هيتسجل صنف جديد.</div>'; return; }
+    box.innerHTML = top.map(function (p) {
+      const it = p[1];
+      const code = (idsOf(it.id).filter(function (x) { return x.kind === 'SN' || x.kind === 'PN'; }).map(function (x) { return x.value; })[0]) || it.part_no || '';
+      const bal = itemStock(it.id, it.name);
+      return '<button type=button class=dsb onclick="A.dsPick(' + i + ',\'' + it.id + '\')"><b>' + e(it.name) + '</b>' + (code ? '<span class=sm dir=ltr>' + e(code) + '</span>' : '') + '<span style="margin-inline-start:auto;font-weight:800;font-size:12px;color:' + (bal > 0 ? '#15803D' : '#B91C1C') + '">' + (bal > 0 ? 'رصيد ' + bal : 'مفيش رصيد') + '</span></button>';
+    }).join('');
+  };
+  A.dsPick = (i, id) => {
+    const it = (S.items || []).find(function (x) { return x.id === id; }); if (!it) return;
+    const l = S.F.lines[i]; if (!l) return;
+    l.description = it.name; l.item_id = it.id; Draft.touch();
+    const tas = document.querySelectorAll('#lines textarea.ldesc');
+    if (tas[i]) { tas[i].value = it.name; try { tas[i].classList.remove('yl'); } catch (x) { } }
+    const box = document.getElementById('dsug' + i); if (box) box.innerHTML = '';
+    const bal = itemStock(it.id, it.name);
+    try { toast(bal > 0 ? 'الرصيد الحالي: ' + bal : 'الصنف ده رصيده صفر'); } catch (x) { }
+  };
   const apprAll = () => { S.settings = S.settings || {}; S.settings.appr = S.settings.appr || {}; return S.settings.appr; };
   const apprOf = id => apprAll()[id] || null;
   const apprSet = (id, patch) => { const o = apprAll(); o[id] = Object.assign({}, o[id] || {}, patch); DB.saveSettings(S.settings).catch(() => { }); };
@@ -694,13 +730,13 @@ ${nameCard(d, T)}<div class=card><b>صورة الورقة الأصلية</b><div
   }
   function lineHTML(l, i) {
     return `<div class=line><span class=x onclick="A.delLine(${i})">✕</span><span class=sm>بند ${i + 1}</span>
-<textarea rows=2 class="ldesc ${Extras.fl('description', i).trim()}" list=inames oninput="A.l(${i},'description',this.value)">${e(l.description)}</textarea>
+<textarea rows=2 class="ldesc ${Extras.fl('description', i).trim()}" list=inames oninput="A.l(${i},'description',this.value)">${e(l.description)}</textarea><div class=dsug id="dsug${i}"></div>
 ${qtyRow(l, i)}
 <div class="row snrow"><div><label>Serial Number</label><input value="${e(l.sn || '')}" oninput="A.l(${i},'sn',this.value)"></div><div><label>Part Number / Model Number</label><input value="${e(l.pn || '')}" oninput="A.l(${i},'pn',this.value)"></div></div>
 <label style="display:flex;gap:6px;align-items:center"><input type=checkbox style="width:auto" ${l.struck ? 'checked' : ''} onchange="A.l(${i},'struck',this.checked)">بند مشطوب (يفضل ظاهر ومش بيتحسب)</label></div>`;
   }
   A.f = (k, v) => { S.F.doc[k] = v; try { event.target.classList.remove('yl'); } catch (x) { } Extras.clr(k); Draft.touch(); };
-  A.l = (i, k, v) => { S.F.lines[i][k] = v; try { event.target.classList.remove('yl'); } catch (x) { } Extras.clr(k, i); if (['qty', 'struck'].includes(k)) { const t = Sheet.totals(S.F.lines); $('#tot').textContent = t || 0; $('#words').textContent = U.tafqeet(t) + ' فقط · قطعة لا غير'; } Draft.touch(); };
+  A.l = (i, k, v) => { S.F.lines[i][k] = v; if (k === 'description') { try { A.dsug(i, v); } catch (x) { } } try { event.target.classList.remove('yl'); } catch (x) { } Extras.clr(k, i); if (['qty', 'struck'].includes(k)) { const t = Sheet.totals(S.F.lines); $('#tot').textContent = t || 0; $('#words').textContent = U.tafqeet(t) + ' فقط · قطعة لا غير'; } Draft.touch(); };
   A.addLine = () => { S.F.lines.push(blankLine()); renderForm(); Draft.touch(); setTimeout(() => window.scrollTo(0, document.body.scrollHeight / 2), 50); };
 
   // اختيار البنود من المخزن (الرئيسي والخارجي) من جوه الإذن نفسه

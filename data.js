@@ -179,7 +179,7 @@
   const offFire = () => { try { window.dispatchEvent(new CustomEvent('offsave')); } catch (e) { } };
   const cleanRow = r => {
     const o = Object.assign({}, r);
-    delete o.img_inline; delete o.img_thumb; delete o.gallery; delete o.pend;
+    delete o.img_inline; delete o.gallery; delete o.pend;
     delete o._oldPhoto; delete o.isNew;
     // created_at مطلوب (not null) في جداول زي document_lines. لو مش موجود بنحطه دلوقتي،
     // ولو الجدول مفيهوش العمود أصلاً الـ upHeal بيشيله لوحده.
