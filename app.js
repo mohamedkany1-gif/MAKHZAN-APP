@@ -1,5 +1,5 @@
 (function () {
-  window.APP_VER = 'v216';
+  window.APP_VER = 'v217';
   const e = U.e, app = document.getElementById('app');
   const S = { items: [], ids: [], docs: [], lines: [], settings: {}, F: null, filter: 'all', q: '', iq: '', itype: '', sq: '', tplOpen: false };
   const A = window.A = window.A || {};
@@ -237,7 +237,7 @@
     try { toast('اتحفظ على الموبايل · هيتسجل لما النت يرجع', 5000); } catch (x) { }
   });
   window.addEventListener('offflush', e => {
-    try { const d = (e && e.detail) || {}; if (d.done) toast('اترفع ' + d.done + ' حاجة على السيرفر ✓', 4500); if (d.left) toast('فاضل ' + d.left + ' مستنيين الرفع', 4500); } catch (x) { }
+    try { const d = (e && e.detail) || {}; if (d.done) toast('اترفع ' + d.done + ' حاجة على السيرفر ✓', 4500); if (d.left) toast('فاضل ' + d.left + ' مستنيين الرفع' + (d.err ? ' · ' + String(d.err).slice(0, 70) : ''), 8000); } catch (x) { }
   });
   // مش بنحول أحمر غير لما السيرفر يفشل مرتين ورا بعض، عشان أول فحص على نت بطيء ميعملش وميض أوفلاين
   let SRV_FAIL = 0;
@@ -937,8 +937,11 @@ ${!i.isNew ? Extras.timeline(i) : ''}
     const bl = bl0 || [], dd = dd0 || [], di = di0 || [], de = de0 || [];
     const T = Sheet.tpl(S.settings.template);
     const lock = !S.tplOpen ? 'disabled' : '';
+    let PEND = 0, PENDINFO = [];
+    try { PEND = (window.DB && DB.pending) ? DB.pending() : 0; PENDINFO = (window.DB && DB.pendingInfo) ? DB.pendingInfo() : []; } catch (x) { PEND = 0; PENDINFO = []; }
+    const pendCard = PEND ? `<div class=card style="border:1.5px solid #F5D08A;background:#FFFDF6"><div class=hd><b>مستني الرفع</b><span class=sm>${PEND} حاجة</span></div><div class=sm style="margin:6px 0">اتسجلوا على الموبايل ولسه ما وصلوش السيرفر. البرنامج بيحاول لوحده كل 25 ثانية.</div>${PENDINFO.slice(0, 3).map(p => `<div class=ln style="font-size:12px;display:flex;justify-content:space-between;gap:8px"><span>${e(p.t)}</span><span class=sm style="text-align:left;direction:ltr">${e(String(p.err || '').slice(0, 60) || 'مستنية')}</span></div>`).join('')}<button class="btn sm" style="margin-top:8px" onclick="A.syncNow()">ارفع دلوقتي</button></div>` : '';
     const cards = `
-${Extras.settingsCard()}
+${pendCard}${Extras.settingsCard()}
 <div class=card><div class=hd><b>النسخ الاحتياطي</b><span class=sm>${bl.length ? 'آخر: ' + new Date(bl[0].created_at).toLocaleString('ar-EG') : 'مفيش'}</span></div>
 <div class=sm style="margin:6px 0">نسخة تلقائية يومية + نسخة قبل أي استعادة. الأذون المحذوفة بتروح للسلة بس.</div>
 <button class="btn sm" onclick="A.backupNow()">نسخة دلوقتي</button><button class="btn sm sec" onclick="A.fullExport()">تصدير كامل (ZIP)</button>
@@ -959,6 +962,14 @@ ${window.Vision ? Vision.settingsCard() : ''}
 <div class=card><b>الحفظ التلقائي للمسودات</b><div class=sm style="margin:4px 0">أي إذن جديد بيتحفظ لوحده على الموبايل وانت بتكتب، من غير نت. لو البرنامج اتقفل أو النت قطع، تفتحه تاني وتلاقي زرار يرجّعك لنفس النقطة.</div><div class=ln>الحالة: <b>${Draft.on() ? 'شغال' : 'متوقف'}</b><button class="btn sm ${Draft.on() ? 'sec' : ''}" style="float:left;margin:0" onclick="A.draftToggle()">${Draft.on() ? 'إيقاف' : 'تشغيل'}</button></div>${Draft.list().length ? `<div class=sm style="margin-top:6px">مسودات محفوظة دلوقتي: ${Draft.list().length}</div>` : '<div class=sm style="margin-top:6px">مفيش مسودات محفوظة دلوقتي.</div>'}</div>
 ${DB.mode === 'cloud' ? '<div class=card><button class="btn sm sec" onclick="A.chgPw()">تغيير كلمة السر</button><button class="btn sm sec" onclick="A.logout()">تسجيل خروج</button></div>' : ''}`; setPage(A.acctPage(cards), 'settings');
   }
+  A.syncNow = () => guard(async () => {
+    toast('بيرفع...', 2000);
+    let n = 0;
+    try { n = await DB.flush(true); } catch (x) { }
+    const l = DB.pending ? DB.pending() : 0;
+    toast(n ? ('اترفع ' + n + ' ✓' + (l ? ' · فاضل ' + l : '')) : (l ? ('لسه ' + l + ' مرفوضين · شوف السبب تحت') : 'مفيش حاجة مستنية'), 6000);
+    try { settings(true); } catch (x) { }
+  });
   // ---------------- "حسابي": profile card + list rows (each row opens the same cards as before) ----------------
   const AI = {
     bell: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 8 3 8H3s3-1 3-8"/><path d="M10.3 20a2 2 0 0 0 3.4 0"/></svg>',

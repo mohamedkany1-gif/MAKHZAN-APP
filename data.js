@@ -183,12 +183,16 @@
     delete o._oldPhoto; delete o.isNew;
     return o;
   };
-  DB.flush = async function () {
+  DB.pendingInfo = () => qGet().map(op => ({ t: op.t, id: op.id, op: op.op, err: op.err || '', stuck: !!op.stuck }));
+  DB.flush = async function (force) {
     if (!cloud || DB.offline()) return 0;
-    const a = qGet(); if (!a.length) return 0;
+    let a = qGet(); if (!a.length) return 0;
+    // «ارفع دلوقتي» بيمسح علامة التعليق ويجرّب كل حاجة من جديد
+    if (force) { a = a.map(o => { const c = Object.assign({}, o); delete c.stuck; delete c.bad; delete c.err; return c; }); qSet(a); }
     let done = 0;
     for (const op of a) {
-      let r;
+      if (op.stuck) continue;
+      let r, err = '';
       try {
         if (op.op === 'up') r = await sb.from(op.t).upsert(op.rows ? op.rows.map(cleanRow) : cleanRow(op.row));
         else if (op.op === 'del') r = await sb.from(op.t).update({ deleted_at: op.val }).eq('id', op.id).eq('workspace_id', DB.ws);
@@ -196,13 +200,26 @@
         else if (op.op === 'settings') r = await sb.from('settings').upsert({ workspace_id: DB.ws, data: op.data, updated_at: now() });
         else if (op.op === 'photo') { const src = op.data || (await phGetOne(op.name)); const bl = await (await fetch(src)).blob(); try { await upRaw(op.name, bl); try { KV.put('ph:' + op.name, ''); } catch (e) { } } catch (e) { } }
         else { qSet(qGet().filter(x => x !== op)); continue; }
-      } catch (e) { break; }
-      if (r && r.error) break;
+      } catch (e) { err = String((e && e.message) || e || 'الشبكة'); }
+      if (r && r.error) err = String(r.error.message || r.error.details || r.error.hint || r.error.code || 'مرفوض من السيرفر');
+      if (err) {
+        // السيرفر رفض: بنسجّل السبب ونكمّل الباقي بدل ما نوقف الطابور كله.
+        // بعد 5 محاولات بنعلّمها «معلّقة» ومش بنعيدها لوحدها، لحد ما يدوس «ارفع دلوقتي».
+        const net = !(r && r.error);
+        qSet(qGet().map(x => {
+          if (!(x.t === op.t && x.id === op.id && x.op === op.op)) return x;
+          const c = Object.assign({}, x, { err: err });
+          if (!net) { c.bad = (+x.bad || 0) + 1; if (c.bad >= 5) c.stuck = true; }
+          return c;
+        }));
+        continue;
+      }
       done++;
       qSet(qGet().filter(x => !(x.t === op.t && x.id === op.id && x.op === op.op)));
     }
     if (done) { try { Object.keys(INF).forEach(k => delete INF[k]); } catch (e) { } }
-    try { window.dispatchEvent(new CustomEvent('offflush', { detail: { done: done, left: qGet().length } })); } catch (e) { }
+    const left = qGet();
+    try { window.dispatchEvent(new CustomEvent('offflush', { detail: { done: done, left: left.length, err: (left[0] && left[0].err) || '' } })); } catch (e) { }
     return done;
   };
   // نسخة طازة من السيرفر تتخزن على الموبايل (بتتنادى في الخلفية لما يتقفل الأوفلاين)
