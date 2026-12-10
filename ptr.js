@@ -47,10 +47,11 @@
     var t0 = Date.now();
     Promise.resolve()
       .then(function () { return APP.reload(true); })
-      .then(function () { return APP.route(); })
+      // لو مفيش حاجة اتغيرت على السيرفر، مفيش إعادة رسم: الشاشة تفضل زي ما هي
+      .then(function (changed) { if (changed !== false) return APP.route(); })
       .catch(function () { try { APP.toast('مفيش نت، اللي على الجهاز زي ما هو'); } catch (x) { } })
       .then(function () {
-        var w = Math.max(0, 450 - (Date.now() - t0));
+        var w = Math.max(0, 300 - (Date.now() - t0));
         setTimeout(function () {
           ind.classList.remove('run');
           app.classList.add('ptr-anim');

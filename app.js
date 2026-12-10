@@ -1,5 +1,5 @@
 (function () {
-  window.APP_VER = 'v226';
+  window.APP_VER = 'v227';
   const e = U.e, app = document.getElementById('app');
   const S = { items: [], ids: [], docs: [], lines: [], settings: {}, F: null, filter: 'all', q: '', iq: '', itype: '', sq: '', tplOpen: false };
   const A = window.A = window.A || {};
@@ -69,15 +69,22 @@
     clearTimeout(BC_T);
     BC_T = setTimeout(() => { try { DB.kvPut('sg_boot_cache', JSON.stringify({ v: 1, ts: Date.now(), user: { id: DB.user.id, email: DB.user.email, user_metadata: DB.user.user_metadata }, ws: DB.ws, isAdmin: DB.isAdmin, items: S.items, ids: S.ids, docs: S.docs, lines: S.lines, settings: S.settings })); } catch (x) { } }, 400);
   }
-  const dataSig = () => [S.items, S.ids, S.docs, S.lines].map(a => a.length + ':' + a.reduce((m, r) => { const t = r.updated_at || r.created_at || ''; return t > m ? t : m; }, '')).join('|') + '|' + JSON.stringify(S.settings).length;
+  // بصمة البيانات: بتتغير بس لما يحصل تعديل حقيقي — عشان التحديث ما يعيدش رسم الشاشة من غير داعي
+  const sigOf = (items, ids, docs, lines, settings) => [items, ids, docs, lines].map(a => (a || []).length + ':' + (a || []).reduce((m, r) => { const t = r.updated_at || r.created_at || ''; return t > m ? t : m; }, '')).join('|') + '|' + JSON.stringify(settings || {}).length;
+  const dataSig = () => sigOf(S.items, S.ids, S.docs, S.lines, S.settings);
   // الحفظ بيظهر على طول: بنحدّث نسخة الموبايل بنفس اللي اتكتب، والتحديث الكامل من السيرفر يكمل وراه
   const mergeRows = (arr, rows) => { const m = new Map(rows.map(r => [r.id, r])); const seen = new Set(); const out = arr.map(r => { if (m.has(r.id)) { seen.add(r.id); return Object.assign({}, r, m.get(r.id)); } return r; }); rows.forEach(r => { if (!seen.has(r.id)) out.push(r); }); return out; };
   const quickApply = (p) => { try { applyData([p.items || S.items, p.ids || S.ids, p.docs || S.docs, p.lines || S.lines, S.settings]); saveBootCache(); } catch (x) { } setTimeout(() => { reload().catch(() => { }); }, 400); };
   async function reload(bg) {
     const L = bg && DB.raw ? DB.raw : DB;
+    const before = dataSig();
     const r = await Promise.all([L.list('items'), L.list('item_ids'), L.list('documents'), L.list('document_lines'), L.getSettings()]);
+    const after = sigOf(r[0], r[1], r[2], r[3], r[4]);
+    // مفيش أي تغيير على السيرفر: منلمسش الشاشة ولا نعيد رسم الكروت والصور
+    if (before === after && S.items) { saveBootCache(); return false; }
     applyData(r);
     saveBootCache();
+    return true;
   }
   const linesOf = id => PERF.lineMap.get(id) || [];
   const idsOf = id => PERF.idMap.get(id) || [];
