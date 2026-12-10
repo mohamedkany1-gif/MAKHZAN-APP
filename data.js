@@ -181,9 +181,28 @@
     const o = Object.assign({}, r);
     delete o.img_inline; delete o.img_thumb; delete o.gallery; delete o.pend;
     delete o._oldPhoto; delete o.isNew;
+    // created_at مطلوب (not null) في جداول زي document_lines. لو مش موجود بنحطه دلوقتي،
+    // ولو الجدول مفيهوش العمود أصلاً الـ upHeal بيشيله لوحده.
+    if (o.created_at == null) o.created_at = now();
     return o;
   };
   DB.pendingInfo = () => qGet().map(op => ({ t: op.t, id: op.id, op: op.op, err: op.err || '', stuck: !!op.stuck }));
+  // السيرفر بيرفض الصف لو فيه عمود مش موجود في الجدول (PGRST204).
+  // بدل ما الصف يفضل مرفوض للأبد: بنشيل العمود الغلط ونعيد المحاولة لوحده لحد ما يعدّي.
+  const colFromErr = m => { const t = String(m || ''); const x = /'([A-Za-z0-9_]+)' column/.exec(t) || /column "([A-Za-z0-9_]+)"/.exec(t) || /'([A-Za-z0-9_]+)'/.exec(t); return x ? x[1] : ''; };
+  const hasCol = (row, col) => Array.isArray(row) ? row.some(r => r && Object.prototype.hasOwnProperty.call(r, col)) : !!(row && Object.prototype.hasOwnProperty.call(row, col));
+  const dropCol = (row, col) => { if (Array.isArray(row)) return row.map(r => { const c = Object.assign({}, r); delete c[col]; return c; }); const c = Object.assign({}, row); delete c[col]; return c; };
+  const upHeal = async (t, rows) => {
+    let cur = rows, dropped = [];
+    for (let k = 0; k < 8; k++) {
+      const r = await sb.from(t).upsert(cur);
+      if (!r || !r.error) return { r: r, dropped: dropped };
+      const col = colFromErr(r.error.message || r.error.details || r.error.hint);
+      if (!col || !hasCol(cur, col)) return { r: r, dropped: dropped };
+      dropped.push(col); cur = dropCol(cur, col);
+    }
+    return { r: { error: { message: 'تعذر الحفظ' } }, dropped: dropped };
+  };
   DB.flush = async function (force) {
     if (!cloud || DB.offline()) return 0;
     let a = qGet(); if (!a.length) return 0;
@@ -191,10 +210,11 @@
     if (force) { a = a.map(o => { const c = Object.assign({}, o); delete c.stuck; delete c.bad; delete c.err; return c; }); qSet(a); }
     let done = 0;
     for (const op of a) {
-      if (op.stuck) continue;
+      // المرفوض بيتعاد لوحده كل دقيقتين، مش بيقف مستني زرار
+      if (op.stuck && !force && Date.now() - (+op.last || 0) < 120000) continue;
       let r, err = '';
       try {
-        if (op.op === 'up') r = await sb.from(op.t).upsert(op.rows ? op.rows.map(cleanRow) : cleanRow(op.row));
+        if (op.op === 'up') { const h = await upHeal(op.t, op.rows ? op.rows.map(cleanRow) : cleanRow(op.row)); r = h.r; if (h.dropped.length && !(r && r.error)) { try { console.warn('اتشال عمود مش موجود: ' + h.dropped.join(',')); } catch (x) { } } }
         else if (op.op === 'del') r = await sb.from(op.t).update({ deleted_at: op.val }).eq('id', op.id).eq('workspace_id', DB.ws);
         else if (op.op === 'delwhere') r = await sb.from(op.t).update({ deleted_at: now() }).eq(op.col, op.val).eq('workspace_id', DB.ws).is('deleted_at', null);
         else if (op.op === 'settings') r = await sb.from('settings').upsert({ workspace_id: DB.ws, data: op.data, updated_at: now() });
@@ -209,7 +229,7 @@
         qSet(qGet().map(x => {
           if (!(x.t === op.t && x.id === op.id && x.op === op.op)) return x;
           const c = Object.assign({}, x, { err: err });
-          if (!net) { c.bad = (+x.bad || 0) + 1; if (c.bad >= 5) c.stuck = true; }
+          if (!net) { c.bad = (+x.bad || 0) + 1; c.last = Date.now(); if (c.bad >= 5) c.stuck = true; }
           return c;
         }));
         continue;

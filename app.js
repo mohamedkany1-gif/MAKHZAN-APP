@@ -1,5 +1,5 @@
 (function () {
-  window.APP_VER = 'v221';
+  window.APP_VER = 'v223';
   const e = U.e, app = document.getElementById('app');
   const S = { items: [], ids: [], docs: [], lines: [], settings: {}, F: null, filter: 'all', q: '', iq: '', itype: '', sq: '', tplOpen: false };
   const A = window.A = window.A || {};
@@ -218,8 +218,17 @@
   } catch (x) { }
 
   // ---- أي خطأ في الشاشة يظهر في شريط أحمر بدل ما الصفحة تتجمّد من غير ما نعرف السبب ----
+  // رسايل مش أخطاء حقيقية: تحديث الـ Service Worker، وقطع شبكة/إلغاء طلب بقصد (timeout).
+  // مش بنعرضها في الشريط الأحمر عشان ما ترهبش المستخدم من غير سبب.
+  const ERR_NOISE = /service\s*worker|serviceworker|failed to update|sw\.js|signal is aborted|abort|the operation was aborted|aborterror|failed to fetch|networkerror|load failed|resizeobserver|script error|play\(\)|cancelled|canceled|تم إلغاء/i;
+  let ERR_LAST = '', ERR_LAST_AT = 0;
   const errBar = msg => {
     try {
+      const t = String(msg || '');
+      if (ERR_NOISE.test(t)) return;
+      const n = Date.now();
+      if (t === ERR_LAST && n - ERR_LAST_AT < 20000) return;
+      ERR_LAST = t; ERR_LAST_AT = n;
       const old = document.getElementById('errbar'); if (old) old.remove();
       const d = document.createElement('div'); d.id = 'errbar';
       d.style.cssText = 'position:fixed;z-index:2147483646;top:0;left:0;right:0;background:#B00020;color:#fff;font:700 12px/1.6 system-ui;padding:10px 12px;direction:rtl;text-align:right';
@@ -314,7 +323,7 @@
     const p = _fetch0(u, o);
     try {
       const url = typeof u === 'string' ? u : (u && u.url) || '';
-      if (url.indexOf('supabase.co') >= 0) p.catch(x => { if (++SRV_FAIL >= 2) netSet(false); throw x; });
+      if (url.indexOf('supabase.co') >= 0) p.catch(x => { if (x && (x.name === 'AbortError' || /abort/i.test(String(x.message || '')))) return; if (++SRV_FAIL >= 2) netSet(false); });
     } catch (x) { }
     return p;
   };
@@ -535,7 +544,11 @@
   }
 
   async function home() {
-    const dr = Draft.list();
+    // مسودة فاضية (مفيش بنود ولا بيانات) مش بنعرضها — كانت بتطلع كارت «إذن مفتوح · 0 بند» من غير فايدة
+    const dr = Draft.list().filter(x => {
+      const F = (x && x.F) || {}, L = F.lines || [], d = F.doc || {};
+      return L.some(l => ((l && l.description) || '').trim()) || !!d.doc_no || !!d.customer || !!d.eq_description;
+    });
     const draftCard = dr.length ? `<div class=card style="border:1.5px solid #F59E0B;background:#FFF8E7"><div class=hd><b>إذن مفتوح (مسودة محفوظة)</b><span class=sm>${new Date(dr[0].ts).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })}</span></div>
 ${dr.map(x => { const tt = (U.DOC_TYPES[x.F.doc.doc_type] || {}).title || x.type; const n = x.F.lines.filter(l => ((l.description || '') + '').trim()).length; const isEd = String(x.type).indexOf('edit.') === 0; return `<div class=drw><div class=drwt>${isEd ? 'تعديل ' : ''}${e(tt)}${x.F.doc.doc_no ? ' ' + e(x.F.doc.doc_no) : ''}${x.F.doc.wo_type ? ' · ' + e((Forms.WO_TYPES[x.F.doc.wo_type] || {}).ar || x.F.doc.wo_type) : ''} · ${n} بند</div><div class=drwb><button class="btn sm" onclick="A.restoreDraft('${x.type}')">استكمال</button><button class="btn sm sec" onclick="A.dropDraft('${x.type}')">مسح</button></div></div>`; }).join('')}
 <div class=sm style="margin-top:5px">بيتحفظ لوحده على الموبايل وانت بتكتب، ويفضل موجود لو النت قطع أو البرنامج اتقفل.</div></div>` : '';
