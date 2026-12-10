@@ -23,22 +23,27 @@
   // Gemini spends seconds "thinking" before it answers; for reading text off a photo that is wasted time.
   const THINK = () => (localStorage.getItem('sg_vthink') === '0' ? {} : { thinkingConfig: { thinkingBudget: 0 } });
   const noThink = () => { try { localStorage.setItem('sg_vthink', '0'); } catch (x) { } };
+  // الخدمة مشغولة (503/429/500): نجرّب موديل تاني من القايمة بدل ما نقف
+  const BUSY = st => st === 429 || st === 500 || st === 502 || st === 503 || st === 504;
+  const gurl = m => 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(m) + ':generateContent';
+  const galts = () => { const cur = V.model(); return MODELS.filter(m => m !== cur).slice(0, 3); };
   const gpost = async function (mk) {
-    const u = 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(V.model()) + ':generateContent';
     const h = { 'Content-Type': 'application/json', 'x-goog-api-key': V.key() };
-    let r = await fetch(u, { method: 'POST', headers: h, body: JSON.stringify(mk(THINK())) });
-    if (r.status === 400 && localStorage.getItem('sg_vthink') !== '0') { noThink(); r = await fetch(u, { method: 'POST', headers: h, body: JSON.stringify(mk({})) }); }
-    // اسم موديل غلط: نرجّعه للافتراضي ونجرب مرة واحدة تاني
+    let r = await fetch(gurl(V.model()), { method: 'POST', headers: h, body: JSON.stringify(mk(THINK())) });
+    if (r.status === 400 && localStorage.getItem('sg_vthink') !== '0') { noThink(); r = await fetch(gurl(V.model()), { method: 'POST', headers: h, body: JSON.stringify(mk({})) }); }
     if (r.status === 400 || r.status === 404) {
       let msg = ''; try { msg = String(((await r.clone().json()).error || {}).message || ''); } catch (x) { }
-      if (/model/i.test(msg) && V.model() !== DEF_MODEL) { V.fixModel(); r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(DEF_MODEL) + ':generateContent', { method: 'POST', headers: h, body: JSON.stringify(mk({})) }); }
+      if (/model/i.test(msg) && V.model() !== DEF_MODEL) { V.fixModel(); r = await fetch(gurl(DEF_MODEL), { method: 'POST', headers: h, body: JSON.stringify(mk({})) }); }
+    }
+    if (BUSY(r.status)) {
+      for (const m of galts()) { const r2 = await fetch(gurl(m), { method: 'POST', headers: h, body: JSON.stringify(mk({})) }); r = r2; if (!BUSY(r2.status)) break; }
     }
     return r;
   };
   V.askGemini = async function (dataUrl) {
     const b64 = dataUrl.split(',')[1];
     const r = await gpost(extra => ({ contents: [{ parts: [{ text: PROMPT + FOCUS[ST.focus || 'full'] }, { inline_data: { mime_type: 'image/jpeg', data: b64 } }] }], generationConfig: Object.assign({ temperature: 0, responseMimeType: 'application/json' }, extra) }));
-    if (!r.ok) { let m = ''; try { m = (await r.json()).error.message; } catch (x) { } throw new Error('الخدمة رجّعت خطأ ' + r.status + (m ? ': ' + m : '')); }
+    if (!r.ok) { let m = ''; try { m = (await r.json()).error.message; } catch (x) { } if (BUSY(r.status)) throw new Error('جوجل مشغول دلوقتي (' + r.status + ') — جرّب تاني بعد لحظة'); throw new Error('الخدمة رجّعت خطأ ' + r.status + (m ? ': ' + m : '')); }
     const j = await r.json(); const t = (((j.candidates || [])[0] || {}).content || {}).parts; if (!t || !t[0]) throw new Error('الرد فاضي');
     return V.parse(t[0].text);
   };
