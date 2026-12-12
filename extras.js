@@ -180,6 +180,8 @@ ${reportTable()}`, 'home');
   window.addEventListener('hashchange', stopCam);
   function handleQR(txt) {
     const s = S(); txt = String(txt || '').trim(); stopCam();
+    // جاي من شاشة «إذن بالسريال»؟ نرجّع القيمة لها بدل ما نفتح البحث
+    try { if (typeof window.__snBack === 'function') { const f = window.__snBack; window.__snBack = null; f(txt); return; } } catch (x) { }
     if (txt.startsWith('ERPITEM:')) { const id = txt.slice(8); if (s.items.find(x => x.id === id)) return A.go('#/item/' + id); if ((s.equip || []).find(x => x.id === id)) return A.go('#/equip/' + id); H().toast('الصنف ده مش موجود في المخزن'); return A.go('#/items'); }
     if (txt.startsWith('ERPSHELF:')) { const c = decodeURIComponent(txt.slice(9)); if ((S().settings.shelves || {})[c]) return A.go('#/shelf/' + encodeURIComponent(c)); H().toast('الرف ده مش موجود'); return A.go('#/shelves'); }
     s.sq = txt; A.go('#/search');
@@ -586,7 +588,10 @@ ${jardPaper(false)}
     if (CLOUD()) {
       try {
         const a = await DB.list('ext_items');
-        if (Array.isArray(a)) { EXC.items = a; lsSet(EXI, a); } // نسخة على الموبايل: الشاشة تفتح فورًا بالمخزن من غير ما تستنى السيرفر
+        // ما نمسحش النسخة اللي على الموبايل لو السيرفر رجّع فاضي أو وقع (كانت الأصناف بتختفي وتظهر «مفيش أصناف»)
+        const loc = lsGet(EXI);
+        if (Array.isArray(a) && (a.length || !loc.length)) { EXC.items = a; lsSet(EXI, a); } else if (loc.length) { EXC.items = loc; }
+        else if (Array.isArray(a)) { EXC.items = a; lsSet(EXI, a); }
       } catch (x) { }
     }
     if (!EXC.items) EXC.items = lsGet(EXI);
@@ -596,7 +601,8 @@ ${jardPaper(false)}
     if (CLOUD()) {
       try {
         const a = await DB.list('ext_moves');
-        if (Array.isArray(a)) { EXC.moves = a; lsSet(EXK, a.slice(0, 500)); }
+        const locM = lsGet(EXK);
+        if (Array.isArray(a) && (a.length || !locM.length)) { EXC.moves = a; lsSet(EXK, a.slice(0, 500)); } else if (locM.length) { EXC.moves = locM; }
       } catch (x) { }
     }
     if (!EXC.moves) EXC.moves = lsGet(EXK);

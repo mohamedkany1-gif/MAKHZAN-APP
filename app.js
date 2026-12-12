@@ -1,5 +1,5 @@
 (function () {
-  window.APP_VER = 'v267';
+  window.APP_VER = 'v270';
   const e = U.e, app = document.getElementById('app');
   const S = { items: [], ids: [], docs: [], lines: [], settings: {}, F: null, filter: 'all', q: '', iq: '', itype: '', sq: '', tplOpen: false };
   const A = window.A = window.A || {};
@@ -23,7 +23,14 @@
   const STASH = new Map(); let STASH_KEY = '';
   // آخر مكان وقف عليه المستخدم في كل شاشة (بنحدّثه مع كل تمرير، فإعادة الرسم ما تضيّعوش)
   const KEEP_Y = {};
-  try { window.addEventListener('scroll', () => { if (STASH_KEY) KEEP_Y[STASH_KEY] = window.scrollY || 0; }, { passive: true }); } catch (x) { }
+  // المتصفح بيرجّع مكان السكرول بنفسه عند الرجوع، وده كان بيعاند مكان البرنامج ويرجّع لأول الصفحة
+  try { if ('scrollRestoration' in history) history.scrollRestoration = 'manual'; } catch (x) { }
+  // بنسجّل مكان الوقوف من تمرير المستخدم بس — مش من التمرير اللي بيحصل جوه الرسم
+  // (لما الصفحة تترسم قصيرة لحظة، المتصفح بيرجّعها لصفر وده كان بيمسح المكان الصح)
+  let PAINT_UNTIL = 0;
+  // مكان مطلوب الرجوع له بعد أي رسمة (رجوع من صفحة معدة) — أي إعادة رسم خلال الفترة دي تحترمه
+  let WANT_Y = -1, WANT_HASH = '', WANT_UNTIL = 0;
+  try { window.addEventListener('scroll', () => { if (STASH_KEY && Date.now() > PAINT_UNTIL) { KEEP_Y[STASH_KEY] = window.scrollY || 0; WANT_Y = -1; } }, { passive: true }); } catch (x) { }
   const STASHABLE = /^#\/(home|docs|items|search|settings|types|ext)(\/|$)/;
   // أي موديل تاني بيعدل بيانات (زي المعدات) بينادي ده عشان الشاشات المحفوظة تتلغي
   try { window.__bumpData = () => { __DV++; STASH.clear(); netDrop(); }; } catch (x) { }
@@ -105,12 +112,22 @@
   const SIG = '<div class=msig>' + LOGO + '</div>';
   const top = (h, p) => `<div class=top><h1>${e(h)}</h1>${p ? '<p>' + p + '</p>' : ''}</div>` ;
   const TESTMODE = () => !!(window.ERP_CONFIG && window.ERP_CONFIG.TEST_MODE);
-  function setPage(html, on) { const same = STASH_KEY === (location.hash || '#/home'); const y0 = (same && KEEP_Y[STASH_KEY] != null) ? KEEP_Y[STASH_KEY] : (window.scrollY || 0); stashNow(); document.body.classList.remove('lg'); app.innerHTML = (TESTMODE() ? '<div class=tmode>وضع الاختبار · البيانات على الموبايل بس (مفيش سيرفر)</div>' : '') + html + (on ? nav(on) : ''); STASH_KEY = location.hash || '#/home'; hydrate();
-    if (!same) { window.scrollTo(0, 0); return; }
-    // نفس الشاشة بتترسم تاني (تحديث صور/بيانات): نرجّعه لنفس المكان بعد ما التخطيط يستقر
-    const keep = () => { try { window.scrollTo(0, y0); } catch (x) { } };
-    requestAnimationFrame(keep); setTimeout(keep, 60); setTimeout(keep, 250); setTimeout(keep, 700); setTimeout(keep, 1500);
+  function setPage(html, on) {
+    PAINT_UNTIL = Date.now() + 1500;
+    // مكان الوقوف بيتحدد من ذاكرة الشاشة نفسها — مش من مكان الصفحة الحالية ولا من المتصفح
+    // (ده اللي كان بيرجّع لأول الصفحة لجزء من الثانية عند الحذف أو الرجوع)
+    const h = location.hash || '#/home';
+    const y0 = (KEEP_Y[h] != null ? KEEP_Y[h] : 0);
+    stashNow(); document.body.classList.remove('lg');
+    app.innerHTML = (TESTMODE() ? '<div class=tmode>وضع الاختبار · البيانات على الموبايل بس (مفيش سيرفر)</div>' : '') + html + (on ? nav(on) : '');
+    STASH_KEY = h; hydrate();
+    window.scrollTo(0, y0);
+    if (y0 > 0) {
+      const keep = () => { try { if ((location.hash || '#/home') === h) window.scrollTo(0, y0); } catch (x) { } };
+      requestAnimationFrame(keep); setTimeout(keep, 60); setTimeout(keep, 250); setTimeout(keep, 700); setTimeout(keep, 1500);
+    }
   }
+
   function shellMetrics() {
     try {
       const t = app.querySelector(':scope > .top'), n = app.querySelector(':scope > .nav'), r = document.documentElement.style;
@@ -186,7 +203,20 @@
       if (st && st.dv === __DV) {
         stashNow(); STASH.delete(key);
         document.body.classList.remove('lg'); app.replaceChildren(st.node); shellMetrics();
-        STASH_KEY = key; hydrate(); netTint(); window.scrollTo(0, st.y || 0);
+        STASH_KEY = key; PAINT_UNTIL = Date.now() + 1500; hydrate(); netTint();
+        // بنرجّع المكان أكتر من مرة: الصفحة المحفوظة ساعات بتكون قصيرة (اتحفظت قبل ما القايمة تكمّل)
+        // فالمتصفح بيرجّعها لصفر، وبعد ما الصور/الكروت تكمل بنرجّع المكان الصح
+        const y = st.y || 0;
+        if (y > 0) KEEP_Y[key] = y;
+        WANT_Y = y; WANT_HASH = key; WANT_UNTIL = Date.now() + 4000;
+        // بنطوّل الصفحة لحظيًا لارتفاع المكان المطلوب، عشان المتصفح ما يقصّرش السكرول ويرجّعه لفوق
+        const wrap = document.getElementById('app');
+        if (wrap && y > 0) { try { wrap.style.minHeight = (y + (window.innerHeight || 700)) + 'px'; } catch (x) { } setTimeout(() => { try { wrap.style.minHeight = ''; } catch (x) { } }, 1800); }
+        const put = () => { try { window.scrollTo(0, y); } catch (x) { } };
+        put(); requestAnimationFrame(put); setTimeout(put, 60); setTimeout(put, 250); setTimeout(put, 800); setTimeout(put, 1600);
+        if (y > 0 && document.body.scrollHeight < y + window.innerHeight) {
+          try { if (key === '#/items' && window.Equip) setTimeout(() => { try { Equip.main(); } catch (x) { } }, 120); } catch (x) { }
+        }
         return;
       }
     }
@@ -215,6 +245,7 @@
       if (h[0] === 'search') return search();
       if (h[0] === 'equip' && window.Equip) return Equip.go(h);
       if (h[0] === 'scan') return window.Vision ? Vision.scan() : home();
+      if (h[0] === 'sn') return snPage();
       if (window.Extras && Extras.has(h[0])) return Extras.go(h);
       if (h[0] === 'settings') return settings();
       return home();
@@ -658,7 +689,7 @@ ${dr.map(x => { const tt = (U.DOC_TYPES[x.F.doc.doc_type] || {}).title || x.type
 <div class=hv-sr onclick="A.go('#/search')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><span>دوّر على صنف أو إذن أو SN</span></div>
 <div class=hv-big><div class="hv-row in" onclick="A.psFor('entry')"><div class=hv-ic><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 11l5 5 5-5M5 21h14"/></svg></div><div class=hv-t><b>استلام</b><span>صوّر المعدة وسجّلها في المخزن</span></div><svg class=hv-ch viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg></div><div class="hv-row out" onclick="A.psFor('delivery')"><div class=hv-ic><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21V9M7 13l5-5 5 5M5 3h14"/></svg></div><div class=hv-t><b>تسليم</b><span>صوّر المعدة وسلّمها للعميل</span></div><svg class=hv-ch viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg></div></div>
 <input type=file id=impf accept=".xlsx" hidden onchange="A.importDoc(this)">
-<div class=hv-mini><div onclick="A.go('#/scan')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg> تعرّف بالكاميرا</div><div onclick="try{Extras.qrWarm()}catch(e){};A.go('#/qr')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h3v3h-3zM20 14v6h-3"/></svg> مسح QR</div><div onclick="A.go('#/types')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg> إذن جديد</div></div>
+<div class=hv-mini><div onclick="A.go('#/scan')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg> تعرّف بالكاميرا</div><div onclick="try{Extras.qrWarm()}catch(e){};A.go('#/qr')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h3v3h-3zM20 14v6h-3"/></svg> مسح QR</div><div onclick="A.go('#/types')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg> إذن جديد</div><div onclick="A.go('#/sn')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6v12M8 6v12M12 6v12M16 6v12M20 6v12"/></svg> إذن بالسريال</div></div>
 <div class=hv-st><div><b>${S.docs.length}</b><span>إذن</span></div><div><b>${month}</b><span>الشهر ده</span></div><div class=${open ? '' : 'hz'}><b>${open}</b><span>${open ? 'عهدة مفتوحة' : 'مفيش عهدة ✓'}</span></div></div>
 ${Extras.homeCards('alert')}
 <div class=hv-h>آخر العمليات<a onclick="A.go('#/docs')">كل الأذون ›</a></div>
@@ -684,7 +715,7 @@ ${Extras.homeCards('rest')}
       : k === 'extwh'
       ? `<div class=big style="padding:18px 6px" onclick="A.go('#/types/extwh')"><span style="font-size:15px;color:var(--tx);font-weight:800;margin-top:0">${v.ar}</span><span>${v.en}</span></div>`
       : `<div class=big style="padding:18px 6px" onclick="A.go('#/doc/new/${k}')"><span style="font-size:15px;color:var(--tx);font-weight:800;margin-top:0">${v.ar}</span><span>${v.en}</span></div>`).join('');
-    setPage(top('إذن جديد', 'اختار نوع الورقة (الرقم بيتقترح وتعدله)') + Extras.pscanCard() + '<div class=grid>' + cards + '</div>', 'docs');
+    setPage(top('إذن جديد', 'اختار نوع الورقة (الرقم بيتقترح وتعدله)') + `<div style="padding:0 16px 10px"><div class=card style="display:flex;align-items:center;gap:10px;padding:12px 14px;cursor:pointer" onclick="A.go('#/sn')"><div style="width:38px;height:38px;border-radius:12px;background:#0F1B2D;display:flex;align-items:center;justify-content:center;flex:none"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"><path d="M4 6v12M8 6v12M12 6v12M16 6v12M20 6v12"/></svg></div><div style="flex:1"><b style="font-size:14px">ابدأ بالسريال</b><div class=sm style="margin:2px 0 0">اكتب أو امسح السريال، ونعبّي الإذن لوحده</div></div><span style="font-size:16px;color:#9AA6B2">‹</span></div></div>` + Extras.pscanCard() + '<div class=grid>' + cards + '</div>', 'docs');
   }
   function docText(d) { return [d.doc_no, d.sys_no, d.site, d.customer, d.eq_description, d.maintenance_name, d.warehouse_name, d.receiver, d.driver, (U.DOC_TYPES[d.doc_type] || {}).ar].concat(linesOf(d.id).map(l => [l.description, l.sn, l.pn].join(' '))).join(' '); }
   function docs() {
@@ -973,6 +1004,108 @@ ${qtyRow(l, i)}
   const PSN = r => { try { return (window.Equip && Equip.stockOf ? (Equip.stockOf(r) || []) : []).map(i => (S.item_ids || S.ids || []).filter(x => x.item_id === i.id && x.kind === 'SN').map(x => x.value)).reduce((a, b) => a.concat(b), []).filter(Boolean); } catch (x) { return []; } };
   const PDESC = r => String(r.descr || r.name_en || r.name_ar || '').trim();
   let PQ = '';
+
+  // ---------- إذن بالسريال: اكتب/امسح السريال → نأكد المعدة → سلة → إذن واحد ----------
+  const SNCK = 'sg_sn_cart', SNTK = 'sg_sn_type';
+  const snCart = () => { try { const a = JSON.parse(localStorage.getItem(SNCK) || '[]'); return Array.isArray(a) ? a : []; } catch (x) { return []; } };
+  const snCartSet = a => { try { localStorage.setItem(SNCK, JSON.stringify(a)); } catch (x) { } };
+  const SNS = { q: '', last: null, type: 'delivery', none: false, multi: [] };
+  const snN = v => String(v == null ? '' : v).toUpperCase().replace(/\s+/g, '');
+  function snFind(q) {
+    const n = snN(q); if (!n) return [];
+    const out = [];
+    (S.equip || []).forEach(r => {
+      if (r.deleted_at) return;
+      const sns = PSN(r);
+      const hit = sns.filter(x => snN(x).indexOf(n) >= 0);
+      if (hit.length) out.push({ k: 'eq', id: r.id, name: (r.name_ar || '') + (r.name_en ? ' - ' + r.name_en : ''), desc: PDESC(r), sn: hit[0], pn: r.part_no || '', ph: r.photo_path || '' });
+    });
+    (S.items || []).forEach(i => {
+      if (i.deleted_at) return;
+      const ids = (S.ids || []).filter(x => x.item_id === i.id && x.kind === 'SN').map(x => x.value);
+      const hit = ids.filter(x => snN(x).indexOf(n) >= 0);
+      const pnHit = snN(i.part_no || '').indexOf(n) >= 0 && n.length >= 3;
+      if (hit.length || pnHit) out.push({ k: 'it', id: i.id, name: i.name || '', desc: i.description || i.name || '', sn: hit[0] || '', pn: i.part_no || '', ph: i.photo_path || '' });
+    });
+    return out.slice(0, 20);
+  }
+  const snIn = c => snCart().some(x => snN(x.sn || '') === snN(c.sn || '') && x.id === c.id);
+  A.snLive = v => {
+    SNS.q = v; SNS.none = false;
+    const box = document.getElementById('snres'); if (!box) return;
+    const res = snFind(v);
+    SNS.multi = res;
+    SNS.none = !!(snN(v) && !res.length);
+    box.innerHTML = !snN(v) ? '' : (res.length
+      ? `<div class=card style="padding:8px 10px">${res.map((c, i) => `<div onclick="A.snPick(${i})" style="display:flex;align-items:center;gap:10px;padding:10px 4px;border-bottom:1px solid var(--line);cursor:pointer"><div style="flex:1;min-width:0"><b style="font-size:13.5px">${e(c.name)}</b><div class=sm style="font-size:11px;direction:ltr;text-align:right">${e(c.sn || c.pn || '')}</div></div><span style="font-size:16px;color:#9AA6B2">‹</span></div>`).join('')}</div>`
+      : `<div class=card><div class=sm style="text-align:center;padding:6px 0">مفيش معدّة بالسريال ده</div></div>`);
+  };
+  A.snPick = i => { SNS.last = (SNS.multi || [])[i] || null; snPage(); };
+  A.snOk = () => {
+    const c = SNS.last; if (!c) return;
+    if (snIn(c)) { toast('السريال ده في السلة خلاص'); return; }
+    const a = snCart(); a.push(c); snCartSet(a);
+    SNS.last = null; SNS.q = ''; toast('اتضافت للسلة ✓');
+    snPage();
+  };
+  A.snDrop = i => { const a = snCart(); a.splice(i, 1); snCartSet(a); snPage(); };
+  A.snTypeSel = v => { SNS.type = v; try { localStorage.setItem(SNTK, v); } catch (x) { } };
+  A.snGo = () => {
+    const a = snCart(); if (!a.length) { toast('السلة فاضية — امسح أو اكتب سريال الأول'); return; }
+    const t = SNS.type || 'delivery';
+    const lines = a.map(c => Object.assign(blankLine(), { description: c.desc || c.name || '', sn: c.sn || '', pn: c.pn || '', qty: 1 }));
+    docForm(null, t, null).then(() => {
+      if (!S.F || !S.F.doc) return;
+      S.F.lines = lines.concat((S.F.lines || []).filter(l => (l.description || '').trim()));
+      S.F.keep = true; renderForm(); Draft.touch();
+      // نروح على مسار الإذن نفسه، وإلا أي تنقل يرجع لشاشة السريال ويضيّع الشغل
+      const hh = '#/doc/new/' + t;
+      if (location.hash !== hh) { try { location.hash = hh; } catch (x) { } }
+      try { toast('اتفتح الإذن بـ ' + a.length + ' بند'); } catch (x) { }
+    }).catch(() => { });
+    snCartSet([]);
+  };
+  function snPage() {
+    SNS.type = (() => { try { return localStorage.getItem(SNTK) || 'delivery'; } catch (x) { return 'delivery'; } })();
+    const a = snCart();
+    const c = SNS.last;
+    const CAM = '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.4"/></svg>';
+    const card = c ? `<div class=card>
+      <span style="font-size:11px;font-weight:800;color:#8A5A00;background:#FFF1E0;display:inline-block;padding:4px 9px;border-radius:8px">آخر حاجة اتقرأت</span>
+      <div style="display:flex;gap:11px;align-items:center;margin-top:10px"><div style="width:58px;height:58px;border-radius:14px;background:#EDEFF4;display:flex;align-items:center;justify-content:center;flex:none;overflow:hidden">${c.ph ? `<img data-p="${e(c.ph)}" style="width:100%;height:100%;object-fit:cover">` : '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#9AA6B2" stroke-width="1.8"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.4"/></svg>'}</div>
+      <div style="flex:1;min-width:0"><b style="font-size:14.5px">${e(c.name)}</b><div class=sm style="font-size:11.5px;direction:ltr;text-align:right;margin-top:3px">${e(c.sn || c.pn || '')}</div></div></div>
+      <div style="display:flex;gap:8px;margin-top:11px"><button class=btn style="margin:0;flex:1" onclick="A.snOk()">موافق ✓</button><button class="btn sec" style="margin:0;flex:1" onclick="A.snNo()">مش هي</button></div>
+    </div>` : '';
+    const cart = `<div class=card style="padding:0;overflow:hidden">
+      <div style="display:flex;align-items:center;padding:12px 14px;border-bottom:1px solid var(--line)"><b style="flex:1;font-size:14px">السلة</b><span class=sm style="margin:0">${a.length ? a.length + ' بند' : 'فاضية'}</span></div>
+      ${a.length ? a.map((x, i) => `<div style="display:flex;align-items:center;gap:10px;padding:11px 14px;border-bottom:1px solid var(--line)"><div style="flex:1;min-width:0"><b style="font-size:13.5px">${e(x.name)}</b><div class=sm style="font-size:11px;direction:ltr;text-align:right;margin-top:2px">${e(x.sn || x.pn || '')}</div></div><span onclick="A.snDrop(${i})" style="width:28px;height:28px;border-radius:9px;background:#F2F5FA;display:flex;align-items:center;justify-content:center;color:#C2410C;font-weight:800;cursor:pointer">✕</span></div>`).join('')
+        : '<div class=sm style="padding:18px 14px;text-align:center">اكتب السريال فوق أو امسحه بالكاميرا</div>'}
+    </div>`;
+    const opts = Object.entries(U.DOC_TYPES).map(([k, v]) => `<option value="${k}"${k === SNS.type ? ' selected' : ''}>${e(v.title || v.ar)}</option>`).join('');
+    setPage(top('إذن بالسريال', 'اكتب السريال أو امسحه، ونأكد المعدة') +
+      `<div style="padding:0 14px 4px"><div style="display:flex;align-items:center;gap:10px;background:#fff;border:1px solid var(--line);border-radius:16px;padding:11px 12px">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#0F1B2D" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
+        <input id=snsn value="${e(SNS.q)}" oninput="A.snLive(this.value)" onkeydown="if(event.key==='Enter'){A.snLive(this.value)}" placeholder="اكتب السريال أو PN..." style="flex:1;min-width:0;border:0;background:transparent;font-family:inherit;font-size:14px;font-weight:600;color:var(--tx);outline:none;text-align:right;padding:0">
+        <div onclick="A.snScan()" style="width:40px;height:40px;border-radius:12px;background:#F59E0B;display:flex;align-items:center;justify-content:center;cursor:pointer">${CAM}</div>
+      </div></div>
+      <div id=snres style="padding:0 14px"></div>
+      <div style="padding:10px 14px 0">${card}${cart}</div>
+      <div style="padding:10px 14px 0"><div class=card style="padding:10px 12px"><label style="font-size:12px;font-weight:800">الفورم</label><select onchange="A.snTypeSel(this.value)" style="width:100%;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--bg2);color:var(--tx);font-family:inherit;font-size:14px;font-weight:700;margin-top:6px">${opts}</select></div></div>
+      <button class=btn style="margin:10px 14px 0" onclick="A.snGo()">كمّل الإذن${a.length ? ' (' + a.length + ')' : ''}</button><div style="height:110px"></div>`, 'docs');
+    try { hydrate(); } catch (x) { }
+    try { const i0 = document.getElementById('snsn'); if (i0 && SNS.q) { i0.focus(); } } catch (x) { }
+  }
+  A.snNo = () => { SNS.last = null; snPage(); };
+  // الكاميرا: بنفتح الماسح الموجود، وأول ما يقرا بنرجع للسريال ونبحث بيه على طول
+  A.snScan = () => {
+    window.__snBack = t => {
+      SNS.q = String(t || '').trim();
+      A.go('#/sn');
+      setTimeout(() => { try { const i = document.getElementById('snsn'); if (i) { i.value = SNS.q; A.snLive(SNS.q); } } catch (x) { } }, 250);
+    };
+    A.go('#/qr');
+  };
+
   A.pickStore = () => {
     PQ = '';
     // إذن المخازن الخارجية: البنود بتيجي من أصناف الخارجي بس، مش من المخزن الرئيسي
