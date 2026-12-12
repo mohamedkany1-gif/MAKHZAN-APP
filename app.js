@@ -1,5 +1,5 @@
 (function () {
-  window.APP_VER = 'v289';
+  window.APP_VER = 'v290';
   const e = U.e, app = document.getElementById('app');
   const S = { items: [], ids: [], docs: [], lines: [], settings: {}, F: null, filter: 'all', q: '', iq: '', itype: '', sq: '', tplOpen: false };
   const A = window.A = window.A || {};
@@ -31,6 +31,12 @@
   // مكان مطلوب الرجوع له بعد أي رسمة (رجوع من صفحة معدة) — أي إعادة رسم خلال الفترة دي تحترمه
   let WANT_Y = -1, WANT_HASH = '', WANT_UNTIL = 0;
   try { window.addEventListener('scroll', () => { if (STASH_KEY && Date.now() > PAINT_UNTIL) { KEEP_Y[STASH_KEY] = window.scrollY || 0; WANT_Y = -1; USER_SCROLL++; } }, { passive: true }); } catch (x) { }
+  // أول ما المستخدم يلمس الشاشة أو يحرّكها، أي محاولة لإرجاع السكرول بتتلغي فورًا — حتى لو لسه في وقت الرسم.
+  // ده كان سبب «الصفحة تطلع لفوق لوحدها وأنا بنزل».
+  try {
+    const cancelRestore = () => { USER_SCROLL++; WANT_Y = -1; };
+    ['touchstart', 'touchmove', 'pointerdown', 'wheel', 'keydown'].forEach(ev => window.addEventListener(ev, cancelRestore, { passive: true }));
+  } catch (x) { }
   const STASHABLE = /^#\/(home|docs|items|search|settings|types|ext)(\/|$)/;
   // أي موديل تاني بيعدل بيانات (زي المعدات) بينادي ده عشان الشاشات المحفوظة تتلغي
   try { window.__bumpData = () => { __DV++; STASH.clear(); netDrop(); }; } catch (x) { }
