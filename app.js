@@ -1,5 +1,5 @@
 (function () {
-  window.APP_VER = 'v266';
+  window.APP_VER = 'v267';
   const e = U.e, app = document.getElementById('app');
   const S = { items: [], ids: [], docs: [], lines: [], settings: {}, F: null, filter: 'all', q: '', iq: '', itype: '', sq: '', tplOpen: false };
   const A = window.A = window.A || {};
@@ -21,6 +21,9 @@
   const netDrop = () => { for (const k in NETC) if (/^(del|~del)/.test(k)) delete NETC[k]; };
   let __DV = 0;
   const STASH = new Map(); let STASH_KEY = '';
+  // آخر مكان وقف عليه المستخدم في كل شاشة (بنحدّثه مع كل تمرير، فإعادة الرسم ما تضيّعوش)
+  const KEEP_Y = {};
+  try { window.addEventListener('scroll', () => { if (STASH_KEY) KEEP_Y[STASH_KEY] = window.scrollY || 0; }, { passive: true }); } catch (x) { }
   const STASHABLE = /^#\/(home|docs|items|search|settings|types|ext)(\/|$)/;
   // أي موديل تاني بيعدل بيانات (زي المعدات) بينادي ده عشان الشاشات المحفوظة تتلغي
   try { window.__bumpData = () => { __DV++; STASH.clear(); netDrop(); }; } catch (x) { }
@@ -28,7 +31,7 @@
     // مش بنحفظ الصفحة اللي احنا رايحينلها (إعادة رسم نفس الشاشة) عشان ما نرجعش لنسخة قديمة منها
     if (STASH_KEY === (location.hash || '#/home')) return;
     if (!STASH_KEY || !STASHABLE.test(STASH_KEY) || !app.firstChild) return;
-    const frag = document.createDocumentFragment(); const STASH_Y = window.scrollY || 0;
+    const frag = document.createDocumentFragment(); const STASH_Y = (KEEP_Y[STASH_KEY] != null ? KEEP_Y[STASH_KEY] : (window.scrollY || 0));
     while (app.firstChild) frag.appendChild(app.firstChild);
     STASH.set(STASH_KEY, { dv: __DV, node: frag, y: STASH_Y });
     while (STASH.size > 8) STASH.delete(STASH.keys().next().value);
@@ -102,7 +105,12 @@
   const SIG = '<div class=msig>' + LOGO + '</div>';
   const top = (h, p) => `<div class=top><h1>${e(h)}</h1>${p ? '<p>' + p + '</p>' : ''}</div>` ;
   const TESTMODE = () => !!(window.ERP_CONFIG && window.ERP_CONFIG.TEST_MODE);
-  function setPage(html, on) { stashNow(); document.body.classList.remove('lg'); app.innerHTML = (TESTMODE() ? '<div class=tmode>وضع الاختبار · البيانات على الموبايل بس (مفيش سيرفر)</div>' : '') + html + (on ? nav(on) : ''); STASH_KEY = location.hash || '#/home'; hydrate(); window.scrollTo(0, 0); }
+  function setPage(html, on) { const same = STASH_KEY === (location.hash || '#/home'); const y0 = (same && KEEP_Y[STASH_KEY] != null) ? KEEP_Y[STASH_KEY] : (window.scrollY || 0); stashNow(); document.body.classList.remove('lg'); app.innerHTML = (TESTMODE() ? '<div class=tmode>وضع الاختبار · البيانات على الموبايل بس (مفيش سيرفر)</div>' : '') + html + (on ? nav(on) : ''); STASH_KEY = location.hash || '#/home'; hydrate();
+    if (!same) { window.scrollTo(0, 0); return; }
+    // نفس الشاشة بتترسم تاني (تحديث صور/بيانات): نرجّعه لنفس المكان بعد ما التخطيط يستقر
+    const keep = () => { try { window.scrollTo(0, y0); } catch (x) { } };
+    requestAnimationFrame(keep); setTimeout(keep, 60); setTimeout(keep, 250); setTimeout(keep, 700); setTimeout(keep, 1500);
+  }
   function shellMetrics() {
     try {
       const t = app.querySelector(':scope > .top'), n = app.querySelector(':scope > .nav'), r = document.documentElement.style;
@@ -151,7 +159,12 @@
   let ROUTE_SEQ = 0;
   async function route() {
     const routeSeq = ++ROUTE_SEQ;
-    try { if (!Draft._synced) { await Draft.sync(); Draft._synced = true; } } catch (x) { }
+    // التنقل ما يستناش الشبكة: مسودة الإذن بس هي اللي محتاجة السيرفر قبل الرسم، والباقي يكمّل في الخلفية
+    if (!Draft._synced) {
+      const needDraft = /^#\/(doc|types)(\/|$)/.test(location.hash || '');
+      if (needDraft) { try { await Draft.sync(); Draft._synced = true; } catch (x) { } }
+      else { Draft._synced = true; try { Draft.sync(); } catch (x) { } }
+    }
     // لو المستخدم اختار تبويب تاني أثناء تجهيز المسودة، تجاهل التنقل القديم.
     if (routeSeq !== ROUTE_SEQ) return;
     const key = location.hash || '#/home';

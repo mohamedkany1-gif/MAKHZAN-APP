@@ -787,6 +787,9 @@ ${jardPaper(false)}
     const IN = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M12 4v10"/><path d="M8 10l4 4 4-4"/><path d="M5 19h14"/></svg>';
     const OUT = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px"><path d="M12 15V5"/><path d="M8 9l4-4 4 4"/><path d="M5 19h14"/></svg>';
     page('المخزن الخارجي', 'صرف واستلام قطع برّه المخزن', `
+    <div style="padding:0 14px 10px"><div style="display:flex;align-items:center;gap:9px;background:#fff;border:1px solid var(--line);border-radius:16px;padding:11px 14px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#0F1B2D" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input id=exq2 placeholder="ابحث في أصناف الخارجي..." oninput="A.exSearch(this.value)" style="flex:1;min-width:0;border:0;background:transparent;font-family:inherit;font-size:14px;font-weight:600;color:var(--tx);outline:none;text-align:right;padding:0"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#9AA6B2" stroke-width="2.2" stroke-linecap="round"><path d="M4 7h16"/><path d="M7 12h10"/><path d="M10 17h4"/></svg></div></div>
+    <div id=exres style="padding:0 14px"></div>
+    <div id=exbody>
     <div style="display:flex;gap:7px;padding:0 14px 10px">${st(its.length, 'صنف', '#/ext/list', '#EEF2F8', '#0F1B2D')}${st(nIn, 'استلام النهاردة', '#/ext/moves/in', '#EAF9F0', '#1B7A45')}${st(nOut, 'صرف النهاردة', '#/ext/moves/out', '#FFF1E0', '#8A5A00')}</div>
     <div style="display:flex;gap:10px;padding:0 14px">${tile(CAM, 'صوّر القطعة', 'كاميرا · يعرفها', "document.getElementById('excam').click()", 1)}${tile(PLUS, 'صنف جديد', 'بالصورة والاسم', "A.go('#/ext/new')", 0)}</div>
     <input type=file id=excam accept="image/*" capture=environment hidden onchange="A.exShoot(this)">
@@ -798,7 +801,7 @@ ${jardPaper(false)}
     <div id=idr>${idResHTML()}</div>
     ${exCart().length ? exCartCard() : ''}
     <div class=card>
-      <div class=hd><b>الأصناف</b><span class=sm onclick="A.go('#/ext/list')" style="cursor:pointer">${its.length} · الكل ‹</span></div>
+      <div class=hd><b>الأصناف</b><span class=sm id=exq2n onclick="A.go('#/ext/list')" style="cursor:pointer">${its.length} · الكل ‹</span></div>
       <div class=eqg style="padding:0">${its.length ? its.slice(0, 6).map(exCard).join('') : `<div class=sm style="padding:18px 2px;text-align:center;grid-column:1/-1">${EXC.items ? 'مفيش أصناف لسه. اضغط «صنف جديد».' : 'بيحمّل الأصناف…'}</div>`}</div>
     </div>
     ${mv.length ? `<div class=card>
@@ -807,9 +810,23 @@ ${jardPaper(false)}
     </div>` : ''}
     ${ok ? `<div class=card style="display:flex;align-items:center;gap:8px"><span class=sm style="flex:1;margin:0">جاهز على الموبايل · ${c.ready} من ${c.items} صنف</span><span class=chip style="margin:0" onclick="A.exSync()">تجهيز</span></div>`
       : `<div class=card style="text-align:center"><b style="font-size:13.5px">شغّل الكاميرا مرة واحدة</b><div class=sm style="margin:4px 0 10px">تنزيل صغير، وبعد كده الشغل كله بدون نت.</div><button class=btn id=exldbtn onclick="A.exLoad()">نزّل الموديل</button><div class=sm id=idmsg style="margin-top:8px"></div></div>`}
+    </div>
     `, 'ext');
     if (first && CLOUD()) Promise.all([exLoadItems(), exLoadMoves()]).then(() => { if ((location.hash || '').indexOf('#/ext') === 0) extPage(); });
   }
+  // بحث أصناف الخارجي: شريط تحت العنوان، والنتايج تظهر تحته على طول
+  const exNorm = s => String(s == null ? '' : s).toLowerCase().replace(/[أإآٱ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه').replace(/[\u064B-\u0652]/g, '');
+  A.exSearch = v => {
+    const res = document.getElementById('exres'), body = document.getElementById('exbody');
+    if (!res || !body) return;
+    const q = exNorm(v).trim();
+    if (!q) { res.innerHTML = ''; body.style.display = ''; return; }
+    body.style.display = 'none';
+    const all = exItems() || [];
+    const list = all.filter(it => exNorm([it.name_ar, it.name_en, it.category, it.descr, it.function_text].filter(Boolean).join(' ')).indexOf(q) >= 0).slice(0, 60);
+    res.innerHTML = `<div class=card><div class=hd><b>نتايج البحث</b><span class=sm>${list.length} صنف</span></div><div class=eqg style="padding:0">${list.length ? list.map(exCard).join('') : `<div class=sm style="padding:20px 2px;text-align:center;grid-column:1/-1">مفيش صنف بالاسم ده في الخارجي</div>`}</div></div>`;
+    res.querySelectorAll('img[data-p]').forEach(im => { const p = im.dataset.p; if (!p) return; Promise.resolve(DB.photoLocal ? DB.photoLocal(p) : DB.photoUrl(p)).then(u => { if (u && im.isConnected) im.src = u; }).catch(() => { }); });
+  };
   function exPhotoBox() {
     if (EXF.img) return `<div id=exbox onclick="document.getElementById('exfile').click()" style="cursor:pointer;border-radius:16px;overflow:hidden;border:1px solid var(--line);position:relative"><img src="${EXF.img}" style="width:100%;display:block;max-height:260px;object-fit:cover"><span style="position:absolute;bottom:8px;left:8px;background:#0F1B2Dcc;color:#fff;font-size:12px;font-weight:800;padding:6px 12px;border-radius:10px">تغيير الصورة</span></div>`;
     return `<div id=exbox onclick="document.getElementById('exfile').click()" style="cursor:pointer;border:2px dashed var(--line);border-radius:16px;padding:26px 14px;text-align:center"><div style="width:56px;height:56px;margin:0 auto 10px;border-radius:18px;background:var(--bg2);display:flex;align-items:center;justify-content:center"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color:var(--tx)"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg></div><b style="font-size:15px">صوّر الصنف</b><div class=sm style="margin-top:4px">دوس هنا وافتح الكاميرا</div></div>`;

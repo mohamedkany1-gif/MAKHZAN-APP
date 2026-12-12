@@ -152,15 +152,17 @@
   // النسخة القديمة (v1) كان فيها صور الكتالوج محفوظة جواها، فبتتشال مرة واحدة
   try { localStorage.removeItem('erp_items_snap_v1'); } catch (x) { }
   const page = (t, p, body, isList) => {
-    // a late render must never overwrite the tab the user already moved to
-    if (Q._cur && Q._cur !== location.hash) { try { window.__bumpData && window.__bumpData(); } catch (x) { } return; }
+    // الرسمة المتأخرة ما ترسمش فوق شاشة تانية — بس الشرط ده ما يمنعش صفحة المعدة إنها ترسم
+    // (كان بيخلي الكارت ما يفتحش لحد ما رسمة المخزن تخلص، والمستخدم يفتحه من تاني ضغطة)
     // قايمة المخزن ما ترسمش وهي مش الشاشة الحالية: تحديث الصور في الخلفية كان بيرسمها
     // فوق صفحة المعدة اللي المستخدم فتحها، فالكارت كان بيرجع للمخزن ومش بيفتح غير من تاني مرة
     if (isList && location.hash !== '#/items') return;
     const html = H().top(t, p) + body;
     // same markup as what is already on screen (the cached snapshot): do not redraw, keep scroll and taps
     const ap0 = document.getElementById('app');
-    if (ap0 && ap0.__eqHtml === html && ap0.querySelector('#eql')) { Q._painted = true; return; }
+    // ده للقايمة بس (نفس اللقطة اللي على الشاشة) — صفحة المعدة عمرها ما تتخطى،
+    // وإلا كانت بتتخزن كـ«نفس الشكل» والقايمة اللي على الشاشة تفضل مكانها والكارت ما يفتحش
+    if (isList && ap0 && ap0.__eqHtml === html && ap0.querySelector('#eql')) { Q._painted = true; return; }
     // launch warm-up: only build the cached snapshot, draw nothing
     if (Q._dry && !Q._cur) { try { if (!MQ && !SEC && html.length < 300000) localStorage.setItem(SNAP, html); } catch (x) { } return; }
     // typing in the search box: swap only the results, so the box keeps focus and the keyboard (Arabic input) is not restarted on every key
@@ -1220,12 +1222,15 @@
   };
 
   async function view(id) {
+    if (location.hash.split('/')[2] !== id) return;
     if (location.hash.split('/')[2] !== Q.lastId) {
       GI = 0; GII = 0;
       Q.lastId = location.hash.split('/')[2];
     }
 
-    await Q.load();
+    // الرسم من اللي عندنا على طول (الكاش) والتحديث يكمّل في الخلفية — مفيش تعليق الشاشة مستنية الشبكة
+    if (!(S().equip && S().equip.length)) { try { await Q.load(); } catch (x) { } }
+    else { try { Q.load(); } catch (x) { } }
     try { Q.media(); } catch (x) { }
 
     const r = S().equip.find(x => x.id === id);
@@ -1247,6 +1252,7 @@
     const c = g ? (g[GI] || g[0]) : r;
     Q.gN = g ? g.length : 0;
 
+    if (location.hash.split('/')[2] !== id) return;
     const ownPath = (!seedG && g && GI === 1) ? (ins[GII] || ins[0]) : (c && c.path);
     // صور الكتالوج اتشالت من صفحة المعدة كمان (بطلب محمد ١٢-١٢): الشكل يبقى واحد بره وجوه —
     // صور المستخدم بس، ولو مفيش تبقى «لا توجد صورة».
