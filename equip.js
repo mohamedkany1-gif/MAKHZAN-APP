@@ -420,34 +420,70 @@
   })();
   Q.dlDemo = (p, mb, mt) => DL.demo(p, mb, mt);
 
-  // نصّ السكربت → دالة (من غير نت)
-  const runScriptText = txt => new Promise(res => {
+  // تشغيل ملف الصور والتحقق من محتواه قبل اعتماد النسخة الجديدة.
+  const runScriptText = (txt, name) => new Promise(res => {
+    const oldEQIMG = Object.assign({}, window.EQIMG || {});
+    const oldThumb = window.EQUIP_THUMB;
+    const oldMedia = window.EQUIP_MEDIA;
     try {
       const u = URL.createObjectURL(new Blob([txt], { type: 'text/javascript' }));
       const sc = document.createElement('script');
+      let settled = false;
+      const finish = ok => {
+        if (settled) return;
+        settled = true;
+        setTimeout(() => URL.revokeObjectURL(u), 1500);
+        if (!ok) {
+          if (name.indexOf('cat_img_') === 0) window.EQIMG = oldEQIMG || {};
+          if (name === 'equip_thumb') window.EQUIP_THUMB = oldThumb;
+          if (name === 'equip_media') window.EQUIP_MEDIA = oldMedia;
+        }
+        res(!!ok);
+      };
       sc.src = u;
-      sc.onload = () => { setTimeout(() => URL.revokeObjectURL(u), 1500); res(true); };
-      sc.onerror = () => { URL.revokeObjectURL(u); res(false); };
+      sc.onload = () => {
+        let valid = false;
+        try {
+          if (name.indexOf('cat_img_') === 0) {
+            const keys = [...txt.matchAll(/(?:window\.)?EQIMG\s*\[\s*['"]([^'"]+)['"]\s*\]\s*=/g)].map(x => x[1]);
+            valid = keys.length > 0 && keys.every(k => window.EQIMG && window.EQIMG[k]);
+          } else if (name === 'equip_thumb') {
+            valid = !!(window.EQUIP_THUMB && Object.keys(window.EQUIP_THUMB).length);
+          } else if (name === 'equip_media') {
+            valid = !!(window.EQUIP_MEDIA && Object.keys(window.EQUIP_MEDIA).length);
+          }
+        } catch (e) { valid = false; }
+        finish(valid);
+      };
+      sc.onerror = () => finish(false);
       document.head.appendChild(sc);
     } catch (e) { res(false); }
   });
-  // ملف صور: من ذاكرة الموبايل الدائمة الأول، ولو مش موجود يجيبه من قاعدة البيانات ويسجّله
-  // force = هات نسخة جديدة من السيرفر. القديمة ما بتتمسحش قبل ما الجديدة توصل وتشتغل
+
+  // النسخة المحلية تفتح فوراً. التحديث يجلب نسخة السيرفر ويتأكد منها ويحفظها قبل اعتمادها.
   Q.mediaText = async (name, quiet, force) => {
     const key = 'img_' + name;
     let txt = null;
-    if (!force) { try { txt = (window.DB && DB.kvGet) ? await DB.kvGet(key) : null; } catch (e) { } }
-    if (txt) { try { if (await runScriptText(txt)) return true; } catch (e) { } }
+    if (!force) {
+      try { txt = (window.DB && DB.kvGet) ? await DB.kvGet(key) : null; } catch (e) { }
+    }
+    if (txt) {
+      try { if (await runScriptText(txt, name)) return true; } catch (e) { }
+    }
     try {
-      const r = await fetch(IMG_BASE + name + '.js', { cache: force ? 'reload' : 'force-cache' });
+      const r = await fetch(IMG_BASE + name + '.js', { cache: force ? 'no-store' : 'force-cache' });
       if (!r.ok) throw new Error('http ' + r.status);
       const total = +(r.headers.get('content-length') || 0);
       if (!quiet && total) DL.add(0, total);
       txt = await r.text();
       if (!quiet) DL.add(txt.length, 0);
-      const ok = await runScriptText(txt);
-      if (ok) { try { DB.kvPut(key, txt); } catch (e) { } }
-      return ok;
+      const ok = await runScriptText(txt, name);
+      if (!ok) return false;
+      if (window.DB && DB.kvPut) {
+        const saved = await DB.kvPut(key, txt);
+        if (saved === false) return false;
+      }
+      return true;
     } catch (e) { return false; }
   };
 
@@ -464,33 +500,59 @@
   // القديمة ما بتتمسحش قبل كده أبداً، وليستة ناقصة أو حجم صفر من السيرفر ما بيمسحش حاجة.
   // (المسح قبل التنزيل + نت ضعيف = الصور تختفي، وده اللي كان بيحصل)
   const MEDIA_NAMES = ['cat_img_0','cat_img_1','cat_img_2','cat_img_3','cat_img_4','cat_img_5','cat_img_6','cat_img_7','cat_img_8','equip_thumb','equip_media'];
-  let MCHK = false;
-  Q.mediaCheck = async force => {
-    if (MCHK && !force) return;
-    MCHK = true;
-    try {
-      const C = window.ERP_CONFIG || {}, K = C.SUPABASE_ANON_KEY, SB = C.SUPABASE_URL;
-      if (!SB || !K || !(window.DB && DB.kvGet)) return;
-      // الفحص مرة كل ٢٤ ساعة بدل كل فتحة (كان بيسأل السيرفر كل مرة ويوقف الصور)
-      if (!force) { const t0 = +(await DB.kvGet('imgsz_chk') || 0); if (t0 && Date.now() - t0 < 86400000) return; }
-      const r = await fetch(SB + '/storage/v1/object/list/equip-img', { method: 'POST', headers: { apikey: K, Authorization: 'Bearer ' + K, 'Content-Type': 'application/json' }, body: JSON.stringify({ prefix: '', limit: 200 }) });
-      const j = await r.json();
-      if (!Array.isArray(j) || !j.length) return;
-      const sz = {};
-      j.forEach(o => { const nm = String(o.name || '').replace(/\.js$/, ''); const z = +((o.metadata || {}).size || 0); if (MEDIA_NAMES.indexOf(nm) >= 0 && z > 0) sz[nm] = z; });
-      await DB.kvPut('imgsz_chk', Date.now());
-      for (const nm of MEDIA_NAMES) {
-        if (!(nm in sz)) continue;
-        const have = +(await DB.kvGet('imgsz_' + nm) || 0);
-        if (have === sz[nm]) continue;
-        const ok = await Q.mediaText(nm, true, true);
-        if (!ok) { await qAdd(nm); continue; }
-        await DB.kvPut('imgsz_' + nm, sz[nm]);
-        if (nm.indexOf('cat_img_') === 0) { try { Q.patchImgs(); } catch (e) { } }
-        if (nm === 'equip_thumb') { try { applyMedia(TH(), false); } catch (e) { } }
-        if (nm === 'equip_media') { try { applyMedia(window.EQUIP_MEDIA, true); } catch (e) { } }
+  let MCHK = null;
+  let MCHK_AT = 0;
+  Q.mediaCheck = force => {
+    if (MCHK) return MCHK;
+    if (!force && Date.now() - MCHK_AT < 120000) return Promise.resolve();
+    MCHK_AT = Date.now();
+    MCHK = (async () => {
+      try {
+        const C = window.ERP_CONFIG || {}, K = C.SUPABASE_ANON_KEY, SB = C.SUPABASE_URL;
+        if (!SB || !K || !(window.DB && DB.kvGet && DB.kvPut)) return;
+        const r = await fetch(SB + '/storage/v1/object/list/equip-img', {
+          method: 'POST',
+          cache: 'no-store',
+          headers: { apikey: K, Authorization: 'Bearer ' + K, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ prefix: '', limit: 200 })
+        });
+        if (!r.ok) throw new Error('media list HTTP ' + r.status);
+        const j = await r.json();
+        if (!Array.isArray(j)) throw new Error('invalid media list');
+        const versions = {};
+        j.forEach(o => {
+          const nm = String(o.name || '').replace(/\.js$/, '');
+          if (MEDIA_NAMES.indexOf(nm) < 0) return;
+          const meta = o.metadata || {};
+          const size = +(meta.size || 0);
+          if (!size) return;
+          versions[nm] = [o.updated_at || o.created_at || '', meta.eTag || meta.etag || o.etag || '', size].join('|');
+        });
+        for (const nm of MEDIA_NAMES) {
+          const version = versions[nm];
+          if (!version) continue;
+          const savedVersion = await DB.kvGet('imgver_' + nm);
+          if (savedVersion === version) continue;
+          const ok = await Q.mediaText(nm, true, true);
+          if (!ok) {
+            await qAdd(nm);
+            continue;
+          }
+          const saved = await DB.kvPut('imgver_' + nm, version);
+          if (saved === false) {
+            await qAdd(nm);
+            continue;
+          }
+          if (nm.indexOf('cat_img_') === 0) { try { Q.patchImgs(); } catch (e) { } }
+          if (nm === 'equip_thumb') { try { applyMedia(TH(), false); } catch (e) { } }
+          if (nm === 'equip_media') { try { applyMedia(window.EQUIP_MEDIA, true); } catch (e) { } }
+          try { await qDel(nm); } catch (e) { }
+        }
+      } catch (e) {
+        console.warn('media update check failed', e);
       }
-    } catch (e) { }
+    })().finally(() => { MCHK = null; });
+    return MCHK;
   };
 
   // بيعيد تنزيل اللي فشل لحد ما ينزل: أول ما النت يرجع، أول ما البرنامج يفتح، وبعدها كل شوية

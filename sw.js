@@ -2,7 +2,7 @@
 // Cache v256: بيفتح من الكاش فورًا وبيحدّث نفسه في الخلفية، وصور الكتالوج ليها كاش مستقل
 // عشان تحديث التطبيق ما يمسحش الصور، وتحديث الصورة ما يستناش تحديث التطبيق.
 
-const V = 'sigma-store-v256';
+const V = 'sigma-store-v257';
 
 const FILES = [
   'index.html','app.css','config.js','logo.png','iso.png',
@@ -100,11 +100,12 @@ self.addEventListener('fetch', event => {
     let cached = null;
     try { cached = await cache.match(key, { ignoreSearch: media }); } catch (_) {}
 
-    const store = response => { try { return cache.put(key, response.clone()); } catch (_) {} };
-    const net = () => fetch(request, { cache: 'no-store' }).then(response => {
-      if (response && response.ok) store(response);
+    const store = async response => { try { await cache.put(key, response.clone()); } catch (_) {} };
+    const net = async () => {
+      const response = await fetch(request, { cache: 'no-store' });
+      if (response && response.ok) await store(response);
       return response;
-    });
+    };
 
     // طلب تحديث إجباري (لو الكود عمل fetch بـ cache:'reload')
     const force = request.cache === 'reload' || request.cache === 'no-store';

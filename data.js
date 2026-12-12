@@ -21,7 +21,7 @@
       try { const r = indexedDB.open('makhzan_store', 1); r.onupgradeneeded = () => { r.result.createObjectStore('kv'); }; r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); } catch (e) { rej(e); }
     }));
     return {
-      put(k, v) { open().then(db => new Promise(res => { try { const t = db.transaction('kv', 'readwrite'); t.objectStore('kv').put(v, k); t.oncomplete = res; t.onerror = res; } catch (e) { res(); } })).catch(() => { }); },
+      put(k, v) { return open().then(db => new Promise(res => { let done = false; const finish = ok => { if (done) return; done = true; res(!!ok); }; try { const t = db.transaction('kv', 'readwrite'); t.objectStore('kv').put(v, k); t.oncomplete = () => finish(true); t.onerror = () => finish(false); t.onabort = () => finish(false); } catch (e) { finish(false); } })).catch(() => false); },
       get(k) { return open().then(db => new Promise(res => { try { const q = db.transaction('kv').objectStore('kv').get(k); q.onsuccess = () => res(q.result); q.onerror = () => res(null); } catch (e) { res(null); } })).catch(() => null); }
     };
   })();
