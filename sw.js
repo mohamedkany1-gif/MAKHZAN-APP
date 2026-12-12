@@ -2,7 +2,7 @@
 // Cache v258: بيفتح من الكاش فورًا وبيحدّث نفسه في الخلفية، وصور الكتالوج ليها كاش مستقل
 // عشان تحديث التطبيق ما يمسحش الصور، وتحديث الصورة ما يستناش تحديث التطبيق.
 
-const V = 'sigma-store-v281';
+const V = 'sigma-store-v285';
 
 const FILES = [
   'index.html','app.css','config.js','logo.png','iso.png',

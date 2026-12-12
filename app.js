@@ -1,5 +1,5 @@
 (function () {
-  window.APP_VER = 'v281';
+  window.APP_VER = 'v285';
   const e = U.e, app = document.getElementById('app');
   const S = { items: [], ids: [], docs: [], lines: [], settings: {}, F: null, filter: 'all', q: '', iq: '', itype: '', sq: '', tplOpen: false };
   const A = window.A = window.A || {};
@@ -1075,11 +1075,16 @@ ${qtyRow(l, i)}
     const wasScan = !!SNS.scanOnce; SNS.scanOnce = false;
     SNS.q = v; SNS.none = false;
     const box = document.getElementById('snres'); if (!box) return;
-    const res = snFind(v);
+    let res = snFind(v);
+    // الباركود ساعات بيطلع كذا قيمة مع بعض (سريال، بارت، تاريخ) — بنجرب كل جزء لوحده
+    if (!res.length && /[,;|\/\s]/.test(v)) {
+      const toks = String(v).split(/[,;|\/\s]+/).filter(Boolean).sort((x, y) => y.length - x.length);
+      for (const t of toks) { const r2 = snFind(t); if (r2.length) { res = r2; SNS.q = t; try { const i0 = document.getElementById('snsn'); if (i0) i0.value = t; } catch (e) { } break; } }
+    }
     SNS.multi = res;
     SNS.none = !!(snN(v) && !res.length);
     // مسح باركود لصنف مش موجود → الفورم يفتح لوحده والبرنامج يقرا الاسم من نفس اللقطة
-    if (wasScan && snN(v) && !res.length) { A.snNew(true); return; }
+    if (wasScan && !res.length && snN(SNS.q)) { A.snNew(true); return; }
     box.innerHTML = !snN(v) ? '' : (res.length
       ? `<div class=card style="padding:8px 10px">${res.map((c, i) => `<div onclick="A.snPick(${i})" style="display:flex;align-items:center;gap:10px;padding:10px 4px;border-bottom:1px solid var(--line);cursor:pointer"><div style="flex:1;min-width:0"><b style="font-size:13.5px">${e(c.name)}</b><div class=sm style="font-size:11px;direction:ltr;text-align:right">${e(c.sn || c.pn || '')}</div></div><span style="font-size:16px;color:#9AA6B2">‹</span></div>`).join('')}</div>`
       : `<div class=card><div class=sm style="text-align:center;padding:6px 0 10px">مفيش حاجة بالسريال/البارت ده في النظام</div><button class=btn style="margin:0" onclick="A.snNew()">سجّله كصنف جديد بالرقم ده</button></div>`);
@@ -1138,8 +1143,10 @@ ${qtyRow(l, i)}
       <div id=snres style="padding:0 14px"></div>
       ${SNS.newF ? `<div style="padding:10px 14px 0"><div class=card>
         <div style="display:flex;align-items:center;gap:8px"><b style="flex:1;font-size:14px">صنف جديد</b>${SNS.reading ? '<span class=sm style="margin:0;color:#B45309;font-weight:800">بقرا الاسم من العلبة…</span>' : ''}</div>
-        <label style="font-size:12px;font-weight:800;display:block;margin-top:10px">اسم الصنف</label>
-        <input id=snname value="${e(SNS.newF.name)}" oninput="A.snNF('name',this.value)" placeholder="مثال: فلتر هواء بيركنز" style="width:100%;padding:13px;border:1px solid var(--line);border-radius:12px;background:var(--bg2);color:var(--tx);font-family:inherit;font-size:15px;margin-top:6px">
+        <label style="font-size:12px;font-weight:800;display:block;margin-top:10px">اسم الصنف (إنجليزي)</label>
+        <input id=snname value="${e(SNS.newF.name)}" oninput="A.snNF('name',this.value)" dir=ltr placeholder="AIR FILTER ELEMENT" style="width:100%;padding:13px;border:1px solid var(--line);border-radius:12px;background:var(--bg2);color:var(--tx);font-family:inherit;font-size:15px;margin-top:6px;text-align:left">
+        <label style="font-size:12px;font-weight:800;display:block;margin-top:10px">الاسم بالعربي</label>
+        <input id=sndesc value="${e(SNS.newF.desc)}" oninput="A.snNF('desc',this.value)" placeholder="مثال: فلتر هوا بيركنز" style="width:100%;padding:13px;border:1px solid var(--line);border-radius:12px;background:var(--bg2);color:var(--tx);font-family:inherit;font-size:15px;margin-top:6px">
         <label style="font-size:12px;font-weight:800;display:block;margin-top:10px">البارت / السريال</label>
         <input id=snpn value="${e(SNS.newF.pn)}" oninput="A.snNF('pn',this.value)" dir=ltr style="width:100%;padding:13px;border:1px solid var(--line);border-radius:12px;background:var(--bg2);color:var(--tx);font-family:inherit;font-size:15px;margin-top:6px;text-align:left">
         <div style="display:flex;gap:8px;margin-top:12px"><button class=btn style="margin:0;flex:1" onclick="A.snNewSave()">احفظ وضيف للسلة</button><button class="btn sec" style="margin:0;flex:1" onclick="A.snNewCancel()">إلغاء</button></div>
@@ -1159,18 +1166,34 @@ ${qtyRow(l, i)}
     snPage();
   };
   // يقرا الاسم والبارت من لقطة المسح نفسها
+  // قاموس بيتعلم من محمد: البارت نمبر → الاسم العربي اللي هو كتبه
+  const LNK = 'sg_lname';
+  const lnameGet = () => { try { return JSON.parse(localStorage.getItem(LNK) || '{}') || {}; } catch (x) { return {}; } };
+  const lnameSet = (pn, nm) => {
+    const k = snN(pn); if (!k || !nm) return;
+    try { const m = lnameGet(); m[k] = nm; localStorage.setItem(LNK, JSON.stringify(m)); } catch (x) { }
+  };
   A.snReadFrame = () => guard(async () => {
     const d = window.__snFrame;
-    if (!d || !window.Vision || !Vision.readLabel) { SNS.reading = false; return; }
+    if (!d || !window.Vision || !Vision.readLabel) { SNS.reading = false; snPage(); return; }
     if (!Vision.key()) { SNS.reading = false; toast('افتح «حسابي» وحط مفتاح القراءة مرة واحدة', 6000); snPage(); return; }
     try {
       const r = await Vision.readLabel(d);
+      SNS.read = r;
+      const pn = String(r.part_no || (SNS.newF && SNS.newF.pn) || '').trim();
       if (SNS.newF) {
-        if (r.name) { SNS.newF.name = r.name; SNS.newF.desc = r.name; }
-        if (r.part_no) SNS.newF.pn = r.part_no;
+        if (pn) SNS.newF.pn = pn;
+        // لو البارت ده اتسجل قبل كده بالعربي، الاسم العربي هو اللي يتكتب
+        const known = lnameGet()[snN(pn)] || '';
+        // شغلنا إنجليزي: الاسم الإنجليزي فوق، والعربي تحته
+        const en = r.name || (known ? '' : '') || '';
+        const ar = known || '';
+        if (en) SNS.newF.name = en;
+        if (ar) SNS.newF.desc = ar;
+        else if (!SNS.newF.desc && !known) SNS.newF.desc = '';
       }
     } catch (x) { try { toast('مقدرتش أقرا الاسم — اكتبه'); } catch (y) { } }
-    SNS.reading = false; snPage();
+    SNS.reading = false; try { snPage(); } catch (y) { }
   });
   A.snNewCancel = () => { SNS.newF = null; snPage(); };
   A.snNF = (k, v) => { if (SNS.newF) SNS.newF[k] = v; };
@@ -1182,6 +1205,7 @@ ${qtyRow(l, i)}
     try { await DB.saveMany('items', [it]); } catch (x) { try { toast('اتسجل على الموبايل — هيتزامن لما النت يرجع'); } catch (y) { } }
     try { (S.items = S.items || []).push(it); } catch (x) { }
     const a = snCart(); a.push({ k: 'it', id: it.id, name: it.name, desc: it.description, sn: '', pn: it.part_no, ph: '' }); snCartSet(a);
+    lnameSet(it.part_no, String(f.desc || '').trim() || nm);
     SNS.newF = null; SNS.q = ''; SNS.last = null;
     toast('اتسجل واتضاف للسلة ✓'); snPage();
   });
@@ -1407,9 +1431,9 @@ ${qtyRow(l, i)}
       } catch (e2) {
         const m2 = String((e2 && e2.message) || '');
         const serverSaid = /عمود|column|صلاحية|الجلسة|تكرار|خانة|قيمة|مش موجود|صنف/.test(m2);
-        if (serverSaid) { H().toast('الحفظ اترفض: ' + m2, 8000); return; }
+        if (serverSaid) { toast('الحفظ اترفض: ' + m2, 8000); return; }
         try { DB.queueSave('documents', dSend, rows, gone); } catch (x) { }
-        H().toast('اتحفظ على الموبايل ✓ وهيتسجل على السيرفر أول ما النت يرجع', 7000);
+        toast('اتحفظ على الموبايل ✓ وهيتسجل على السيرفر أول ما النت يرجع', 7000);
       }
     })();
   });
