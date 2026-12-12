@@ -1,3 +1,4 @@
+html,body{overflow-anchor:none}
 @font-face{font-family:'Cairo';src:url(cairo.woff2) format('woff2');font-weight:400 800;font-style:normal;font-display:swap}
 /* مخزني - app theme (navy + amber), print sheet below is untouched */
 :root{--bg:#0a0e1a;--bg2:#10162a;--card:#131a2e;--line:#232c4a;--tx:#eef1fb;--mut:#8a93b0;--am:#ff5d6a;--amt:#fff;--gr:#6ee7a8;--grb:#10302a;--rd:#d92d3a;--nv:#1b2340}

@@ -1,5 +1,5 @@
 (function () {
-  window.APP_VER = 'v270';
+  window.APP_VER = 'v273';
   const e = U.e, app = document.getElementById('app');
   const S = { items: [], ids: [], docs: [], lines: [], settings: {}, F: null, filter: 'all', q: '', iq: '', itype: '', sq: '', tplOpen: false };
   const A = window.A = window.A || {};
@@ -505,6 +505,33 @@
     q('dc1').onclick = () => { close(); onYes(); };
   }
   A.askOnce = askOnce;
+  // تأكيد بالكود: الحذف مش بيتم غير لما يكتب 00001
+  const DEL_CODE = '00001';
+  function askCode(t1, m1, onYes, onNo) {
+    const wrap = document.createElement('div');
+    wrap.style.cssText = 'position:fixed;inset:0;z-index:2147483600;background:rgba(15,27,45,.55);display:flex;align-items:center;justify-content:center;padding:22px';
+    wrap.innerHTML = '<div style="background:#fff;border-radius:18px;max-width:340px;width:100%;padding:18px 16px 14px;text-align:center;box-shadow:0 18px 50px rgba(15,27,45,.35)">'
+      + '<div id=dct style="font-size:17px;font-weight:800;color:#0F1B2D;margin-bottom:6px"></div>'
+      + '<div id=dcm style="font-size:13px;color:#475569;line-height:1.7;margin-bottom:12px"></div>'
+      + '<div style="font-size:12px;font-weight:800;color:#8A5A00;background:#FFF1E0;border-radius:10px;padding:8px;margin-bottom:10px">اكتب الكود 00001 عشان تأكد الحذف</div>'
+      + '<input id=dcc inputmode=numeric placeholder="الكود" style="width:100%;box-sizing:border-box;border:1.5px solid #cbd5e1;border-radius:12px;padding:13px;font-size:18px;font-weight:800;text-align:center;letter-spacing:3px;font-family:inherit;margin-bottom:10px">'
+      + '<div id=dce style="display:none;color:#d92d3a;font-size:12.5px;font-weight:800;margin-bottom:8px">الكود غلط</div>'
+      + '<button id=dc1 style="width:100%;border:0;border-radius:12px;background:#d92d3a;color:#fff;font-weight:800;font-size:16px;padding:13px;margin-bottom:8px">تأكيد الحذف</button>'
+      + '<button id=dc2 style="width:100%;border:1px solid #cbd5e1;border-radius:12px;background:#fff;color:#0F1B2D;font-weight:700;font-size:16px;padding:12px">إلغاء</button></div>';
+    document.body.appendChild(wrap);
+    const q = id => wrap.querySelector('#' + id);
+    q('dct').textContent = t1; q('dcm').innerHTML = m1;
+    const close = () => { if (wrap.parentNode) wrap.parentNode.removeChild(wrap); };
+    q('dc2').onclick = () => { close(); try { if (onNo) onNo(); } catch (x) { } };
+    const inp = q('dcc'); try { inp.focus(); } catch (x) { }
+    const fire = () => {
+      if (String(inp.value || '').replace(/[^0-9]/g, '') !== DEL_CODE) { q('dce').style.display = 'block'; try { inp.select(); } catch (x) { } return; }
+      close(); onYes();
+    };
+    q('dc1').onclick = fire;
+    inp.onkeydown = ev => { if (ev.key === 'Enter') fire(); };
+  }
+  A.askCode = askCode;
 
   // ---------- موافقة طلب الشراء (PUF-10-01) ----------
   // الوصف بقى بحث: وانت بتكتب بيطلعلك الصنف الموجود بالكود والرصيد، وتختاره بضغطة
@@ -793,7 +820,7 @@ ${resumeCard}
         renderForm(); try { toast('رجّعتلك المسودة اللي كنت شغال عليها'); } catch (x) { } return;
       }
       const y = new Date().getFullYear(), tp = String(type).split('.'); type = tp[0];
-      Extras.flags = null; S.F = { doc: { id: DB.uid(), isNew: true, doc_type: type, wo_type: type === 'wo' ? tp[1] : undefined, doc_year: y, doc_no: suggestNo(type, y, tp[1]), sys_no: suggestSys(), doc_date: U.today(), revision: 1, customer: '', eq_description: '', maintenance_name: '', warehouse_name: '', confirm_name: '', receiver: '', vehicle_no: '', driver: '', vehicle_note: '' }, lines: [blankLine()], orig: [] }; if (type === 'wo' || type === 'pr') S.F.lines[0].pr = '';
+      Extras.flags = null; S.F = { doc: { id: DB.uid(), isNew: true, doc_type: type, wo_type: (type === 'wo' || type === 'extwh') ? tp[1] : undefined, doc_year: y, doc_no: suggestNo(type, y, tp[1]), sys_no: suggestSys(), doc_date: U.today(), revision: 1, customer: '', eq_description: '', maintenance_name: '', warehouse_name: '', confirm_name: '', receiver: '', vehicle_no: '', driver: '', vehicle_note: '' }, lines: [blankLine()], orig: [] }; if (type === 'wo' || type === 'pr') S.F.lines[0].pr = '';
     } else if (!S.F || S.F.doc.id !== id) {
       let sv2 = null; try { sv2 = Draft.take('edit.' + id); } catch (x) { }
       if (sv2 && sv2.F && sv2.F.doc && sv2.F.doc.id === id) { S.F = JSON.parse(JSON.stringify(sv2.F)); S.F.keep = true; Extras.flags = null; renderForm(); return; }
@@ -1049,10 +1076,13 @@ ${qtyRow(l, i)}
     snPage();
   };
   A.snDrop = i => { const a = snCart(); a.splice(i, 1); snCartSet(a); snPage(); };
-  A.snTypeSel = v => { SNS.type = v; try { localStorage.setItem(SNTK, v); } catch (x) { } };
+  A.snTypeSel = v => { SNS.type = v; try { localStorage.setItem(SNTK, v); } catch (x) { } snPage(); };
+  A.snLocSel = v => { SNS.loc = v; };
   A.snGo = () => {
     const a = snCart(); if (!a.length) { toast('السلة فاضية — امسح أو اكتب سريال الأول'); return; }
-    const t = SNS.type || 'delivery';
+    let t = SNS.type || 'delivery';
+    // المخازن الخارجية: لازم نعرف أي مخزن من الخمسة، وده بيتسجل في الإذن نفسه (wo_type)
+    if (t === 'extwh') { const loc = SNS.loc || ((U.EXWH_LOCS || [])[0] || {}).code || ''; t = 'extwh.' + loc; }
     const lines = a.map(c => Object.assign(blankLine(), { description: c.desc || c.name || '', sn: c.sn || '', pn: c.pn || '', qty: 1 }));
     docForm(null, t, null).then(() => {
       if (!S.F || !S.F.doc) return;
@@ -1090,7 +1120,8 @@ ${qtyRow(l, i)}
       </div></div>
       <div id=snres style="padding:0 14px"></div>
       <div style="padding:10px 14px 0">${card}${cart}</div>
-      <div style="padding:10px 14px 0"><div class=card style="padding:10px 12px"><label style="font-size:12px;font-weight:800">الفورم</label><select onchange="A.snTypeSel(this.value)" style="width:100%;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--bg2);color:var(--tx);font-family:inherit;font-size:14px;font-weight:700;margin-top:6px">${opts}</select></div></div>
+      <div style="padding:10px 14px 0"><div class=card style="padding:10px 12px"><label style="font-size:12px;font-weight:800">الفورم</label><select onchange="A.snTypeSel(this.value)" style="width:100%;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--bg2);color:var(--tx);font-family:inherit;font-size:14px;font-weight:700;margin-top:6px">${opts}</select>
+      ${SNS.type === 'extwh' ? `<label style="font-size:12px;font-weight:800;display:block;margin-top:10px">أي مخزن خارجي</label><select onchange="A.snLocSel(this.value)" style="width:100%;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--bg2);color:var(--tx);font-family:inherit;font-size:14px;font-weight:700;margin-top:6px">${(U.EXWH_LOCS || []).map(l => `<option value="${l.code}"${l.code === (SNS.loc || ((U.EXWH_LOCS || [])[0] || {}).code) ? ' selected' : ''}>${e(l.ar)}</option>`).join('')}</select>` : ''}</div></div>
       <button class=btn style="margin:10px 14px 0" onclick="A.snGo()">كمّل الإذن${a.length ? ' (' + a.length + ')' : ''}</button><div style="height:110px"></div>`, 'docs');
     try { hydrate(); } catch (x) { }
     try { const i0 = document.getElementById('snsn'); if (i0 && SNS.q) { i0.focus(); } } catch (x) { }
@@ -1457,7 +1488,7 @@ ${!i.isNew ? Extras.timeline(i) : ''}
   });
   A.delItem = () => {
     const it = (IF && IF.item) || {};
-    askOnce('حذف الصنف', e(it.name || 'الصنف') + '<br>سيتم نقل الصنف إلى السلة، ويمكن استعادته من «السلة» في حسابي.',
+    askCode('حذف الصنف', e(it.name || 'الصنف') + '<br>الحذف نهائي من قاعدة البيانات ومش هينفع ترجّعه.',
       () => guard(async () => { await DB.remove('items', it.id); await reload(); toast('تم نقل الصنف إلى السلة'); A.go('#/items'); })());
   };
 

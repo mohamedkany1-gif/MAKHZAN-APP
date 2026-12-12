@@ -1612,9 +1612,9 @@
     A.go('#/equip/' + row.id);
   });
 
-  A.eqDel = () => A.askOnce(
+  A.eqDel = () => A.askCode(
     'حذف المعدة',
-    e(EF.name_ar || 'المعدة') + '<br>سيتم نقل المعدة إلى السلة، ويمكن استعادتها من «السلة» في حسابي.',
+    e(EF.name_ar || 'المعدة') + '<br>هتتنقل للسلة في «حسابي» وممكن ترجّعها من هناك.',
     () => G(async () => {
       await DB.remove(TB, EF.id);
       Q.invalidate();

@@ -401,6 +401,14 @@
     chk(await sb.from(t).update({ deleted_at: val }).eq('id', id).eq('workspace_id', DB.ws));
   };
   DB.remove = async function (t, id) { return DB.setDeleted(t, id, true); };
+  // مسح نهائي من قاعدة البيانات (مش علامة محذوف) — بيتنادى بعد تأكيد الكود
+  DB.hardDel = async function (t, id) {
+    if (!id) return false;
+    if (!cloud) { D.t[t] = (D.t[t] || []).filter(r => r.id !== id); persist(); return true; }
+    if (DB.offline()) { const c = cGet(); (c[t] || []).forEach(r => { if (r.id === id) r.deleted_at = now(); }); cSet(c); enq({ t, id: 'hard:' + id, op: 'del', ids: [id] }); offFire(); return true; }
+    chk(await sb.from(t).delete().eq('id', id).eq('workspace_id', DB.ws));
+    return true;
+  };
   DB.restore = async function (t, id) { return DB.setDeleted(t, id, false); };
   DB.removeWhere = async function (t, col, val) {
     if (!cloud) { D.t[t].forEach(r => { if (r[col] === val && !r.deleted_at) r.deleted_at = now(); }); persist(); return; }

@@ -1019,7 +1019,8 @@ ${jardPaper(false)}
     } finally { EXDL = false; }
   });
   A.exItemDel = (id, back) => G(async () => {
-    if (!confirm('تشيل الصنف ده من الخارجي؟ هيتمسح من السيرفر كمان.')) return;
+    const okDel = await new Promise(res => A.askCode('حذف الصنف', 'الصنف هيتشال نهائي من قاعدة البيانات، ومش هينفع ترجّعه.', () => res(true), () => res(false)));
+    if (!okDel) return;
     const victim = (EXC.items || []).find(x => x.id === id) || {};
     const y = window.scrollY || 0;
     EXC.items = (EXC.items || []).filter(x => x.id !== id); EXC.hydrated = true;
@@ -1031,7 +1032,7 @@ ${jardPaper(false)}
     requestAnimationFrame(back2); setTimeout(back2, 60); setTimeout(back2, 200); }
     if (window.Local) { window.Local.ns('ext'); setTimeout(() => { try { window.Local.sync().catch(() => { }); } catch (x) { } }, 500); }
     if (CLOUD()) {
-      DB.remove('ext_items', id).catch(() => { H().toast('مش قادر يحذف من السيرفر'); exLoadItems().then(() => exListPage()).catch(() => { }); });
+      DB.hardDel('ext_items', id).catch(() => { H().toast('مش قادر يحذف من السيرفر'); exLoadItems().then(() => exListPage()).catch(() => { }); });
     } else {
       lsSet(EXI, lsGet(EXI).filter(x => x.id !== id));
     }
