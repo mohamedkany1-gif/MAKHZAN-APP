@@ -897,7 +897,7 @@ ${jardPaper(false)}
     const first = !EXC.hydrated; EXC.hydrated = true;
     const its = exItems();
       const cards2 = its.length ? its.map(exCard).join('') : `<div class=sm style="padding:24px 10px;text-align:center;grid-column:1/-1">مفيش أصناف لسه.</div>`;
-      page('أصناف الخارجي', its.length + ' صنف مستقل عن المخزن الأساسي', `${'<div id=exdlbtn onclick="A.exPhotos()" title="زامن صور الخارجي" style="position:fixed;left:18px;top:calc(32px + var(--sbh,0px));z-index:9998;width:44px;height:44px;border-radius:50%;background:#0F1B2D;color:#fff;display:flex;align-items:center;justify-content:center;box-shadow:0 10px 24px rgba(15,27,45,.34);cursor:pointer;-webkit-tap-highlight-color:transparent"><svg width=18 height=18 viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11"/><path d="M7 11l5 5 5-5"/><path d="M5 20h14"/></svg></div>'}<div id=exg class=eqg style="padding:0 14px 8px">${cards2}</div><div class=card><button class=btn onclick="A.go('#/ext/new')">ضيف صنف</button><button class="btn sec" style="margin-top:8px" onclick="A.go('#/ext')">رجوع</button></div>`, 'ext');
+      page('أصناف الخارجي', its.length + ' صنف مستقل عن المخزن الأساسي', `${'<div id=exdlbtn onclick="A.exRefresh()" title="تحديث القايمة + مزامنة الصور" style="position:fixed;left:18px;top:calc(32px + var(--sbh,0px));z-index:9998;width:44px;height:44px;border-radius:50%;background:#0F1B2D;color:#fff;display:flex;align-items:center;justify-content:center;box-shadow:0 10px 24px rgba(15,27,45,.34);cursor:pointer;-webkit-tap-highlight-color:transparent"><svg width=18 height=18 viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11"/><path d="M7 11l5 5 5-5"/><path d="M5 20h14"/></svg></div>'}<div id=exg class=eqg style="padding:0 14px 8px">${cards2}</div><div class=card><button class=btn onclick="A.go('#/ext/new')">ضيف صنف</button><button class="btn sec" style="margin-top:8px" onclick="A.go('#/ext')">رجوع</button></div>`, 'ext');
     if (first && CLOUD()) exLoadItems().then(() => { if ((location.hash || '').indexOf('#/ext') === 0) exListPage(); });
     try { if (DB.warmPhotos) DB.warmPhotos(its, 'photo_path'); } catch (x) { }
   }
@@ -993,6 +993,13 @@ ${jardPaper(false)}
     }, 800);
   };
   let EXDL = false;
+  // الزرار المدوّر في «أصناف الخارجي»: بيسحب القايمة من جديد ويعرضها، وبعدها يزامن الصور
+  A.exRefresh = () => G(async () => {
+    try { H().toast('بنحدّث…'); } catch (x) { }
+    try { await exLoadItems(); } catch (x) { }
+    try { exListPage(); } catch (x) { }
+    try { await A.exPhotos(); } catch (x) { }
+  });
   A.exPhotos = () => G(async () => {
     if (EXDL) return; EXDL = true;
     try {
@@ -1024,6 +1031,7 @@ ${jardPaper(false)}
     const victim = (EXC.items || []).find(x => x.id === id) || {};
     const y = window.scrollY || 0;
     EXC.items = (EXC.items || []).filter(x => x.id !== id); EXC.hydrated = true;
+    try { lsSet(EXI, lsGet(EXI).filter(x => x.id !== id)); } catch (x) { }
     if (victim.photo_path) setTimeout(() => extDelFile(victim.photo_path), 200);
     try { localStorage.removeItem('sg_lm_ok'); } catch (x) { }
     if (back) { A.go('#/ext/list'); } else {

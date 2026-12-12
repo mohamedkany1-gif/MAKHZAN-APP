@@ -60,10 +60,10 @@
     if (BUSY(r.status)) { for (const m of galts()) { r = await post(m, th(m)); if (!BUSY(r.status)) break; } }
     return r;
   };
-  // قراءة ملصق علبة/قطعة: اسم الصنف + البارت نمبر — عشان المستخدم ما يكتبش بيده
+  // قراءة ملصق علبة/قطعة: اسم الصنف + البارت نمبر
   const LP = 'You read a photo of a product/box label in a warehouse. Return ONLY JSON: {"name":"part name as printed","part_no":"part number as printed","brand":"brand if printed","serial":"serial if printed"}. Copy exactly what is printed. Use "" when not printed. No other text.';
   V.readLabel = async function (dataUrl) {
-    if (!V.key()) throw new Error('محتاج مفتاح القراءة من الإعدادات');
+    if (!V.key()) throw new Error('محتاج مفتاح القراءة');
     const b64 = String(dataUrl).split(',')[1];
     const r = await gpost(extra => ({ contents: [{ parts: [{ text: LP }, { inline_data: { mime_type: 'image/jpeg', data: b64 } }] }], generationConfig: Object.assign({ temperature: 0, maxOutputTokens: 300, responseMimeType: 'application/json' }, extra || {}) }));
     if (!r.ok) throw new Error('القراءة فشلت (' + r.status + ')');

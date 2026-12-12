@@ -1,5 +1,5 @@
 (function () {
-  window.APP_VER = 'v278';
+  window.APP_VER = 'v281';
   const e = U.e, app = document.getElementById('app');
   const S = { items: [], ids: [], docs: [], lines: [], settings: {}, F: null, filter: 'all', q: '', iq: '', itype: '', sq: '', tplOpen: false };
   const A = window.A = window.A || {};
@@ -1174,25 +1174,6 @@ ${qtyRow(l, i)}
   });
   A.snNewCancel = () => { SNS.newF = null; snPage(); };
   A.snNF = (k, v) => { if (SNS.newF) SNS.newF[k] = v; };
-  // صوّر الملصق والبرنامج يقرا الاسم والبارت لوحده
-  A.snShot = inp => guard(async () => {
-    const f = inp && inp.files && inp.files[0]; if (!f) return;
-    if (!window.Vision || !Vision.readLabel) { toast('القراءة مش متاحة'); return; }
-    if (!Vision.key()) { toast('افتح «حسابي» وحط مفتاح القراءة مرة واحدة', 6000); return; }
-    try { toast('بقرا الملصق…'); } catch (x) { }
-    const bmp = await createImageBitmap(f);
-    const sc = Math.min(1, 1100 / Math.max(bmp.width, bmp.height));
-    const cv = document.createElement('canvas'); cv.width = Math.round(bmp.width * sc); cv.height = Math.round(bmp.height * sc);
-    cv.getContext('2d').drawImage(bmp, 0, 0, cv.width, cv.height);
-    const dataUrl = cv.toDataURL('image/jpeg', 0.72);
-    const r = await Vision.readLabel(dataUrl);
-    SNS.newF = SNS.newF || { name: '', pn: '', desc: '' };
-    if (r.name) SNS.newF.name = r.name;
-    if (r.part_no) SNS.newF.pn = r.part_no;
-    if (r.name) SNS.newF.desc = r.name;
-    try { toast(r.name || r.part_no ? 'اتقرا ✓ راجعه وعدّل لو عايز' : 'مقدرتش أقرا — اكتب الاسم'); } catch (x) { }
-    snPage();
-  });
   A.snNewSave = () => guard(async () => {
     const f = SNS.newF || {};
     const nm = String(f.name || '').trim();
