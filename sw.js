@@ -1,8 +1,8 @@
 // MAKHZAN ERP Service Worker
-// Cache v256: بيفتح من الكاش فورًا وبيحدّث نفسه في الخلفية، وصور الكتالوج ليها كاش مستقل
+// Cache v258: بيفتح من الكاش فورًا وبيحدّث نفسه في الخلفية، وصور الكتالوج ليها كاش مستقل
 // عشان تحديث التطبيق ما يمسحش الصور، وتحديث الصورة ما يستناش تحديث التطبيق.
 
-const V = 'sigma-store-v257';
+const V = 'sigma-store-v258';
 
 const FILES = [
   'index.html','app.css','config.js','logo.png','iso.png',

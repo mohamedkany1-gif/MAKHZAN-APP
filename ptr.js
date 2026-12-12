@@ -3,8 +3,8 @@
   var APP = window.APP;
   if (!APP || !APP.reload || !APP.route) return;
   var OK = /^#\/(home|items|ext|docs|settings|equip|search)(\/|$)/;
-  var TH = 34;        // المسافة اللي بعدها التحديث يتنفذ (سحبة صغيرة)
-  var MAX = 62;       // أقصى مسافة السحب
+  var TH = 28;        // تحديث بسحبة قصيرة
+  var MAX = 42;       // أقصى حركة للمؤشر فقط
   var app = document.getElementById('app');
   if (!app) return;
 
@@ -22,8 +22,8 @@
 
   function paint(d) {
     dist = d;
-    app.style.transform = d ? 'translateY(' + d + 'px)' : '';
-    ind.style.transform = 'translateY(' + (d ? Math.min(d, TH + 6) : 0) + 'px)';
+    // لا نحرك محتوى الصفحة بالكامل. نحرك المؤشر الصغير فقط لتجنب ثقل الشاشة.
+    ind.style.transform = 'translate3d(0,' + (d ? Math.min(d, TH + 5) : 0) + 'px)';
     ind.style.opacity = d ? Math.min(1, d / (TH * 0.55)) : 0;
     var pass = d >= TH;
     arw.style.transform = 'rotate(' + (pass ? 180 : Math.max(0, Math.min(180, d / TH * 170))) + 'deg)';
@@ -31,7 +31,6 @@
     ind.classList.toggle('pass', pass);
   }
   function release(anim) {
-    app.classList.toggle('ptr-anim', anim !== false);
     paint(0);
     ind.classList.remove('pass');
   }
@@ -39,8 +38,7 @@
     on = true; busy = true;
     app.classList.remove('ptr-anim');
     ind.classList.add('run');
-    app.style.transform = 'translateY(' + TH + 'px)';
-    ind.style.transform = 'translateY(' + TH + 'px)';
+    ind.style.transform = 'translate3d(0,' + TH + 'px)';
     ind.style.opacity = 1;
     txt.textContent = 'بيحدّث…';
     arw.style.transform = '';
@@ -54,7 +52,6 @@
         var w = Math.max(0, 300 - (Date.now() - t0));
         setTimeout(function () {
           ind.classList.remove('run');
-          app.classList.add('ptr-anim');
           paint(0);
           busy = false;
         }, w);

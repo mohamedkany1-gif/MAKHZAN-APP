@@ -1,5 +1,5 @@
 (function () {
-  window.APP_VER = 'v256';
+  window.APP_VER = 'v258';
   const e = U.e, app = document.getElementById('app');
   const S = { items: [], ids: [], docs: [], lines: [], settings: {}, F: null, filter: 'all', q: '', iq: '', itype: '', sq: '', tplOpen: false };
   const A = window.A = window.A || {};
@@ -148,8 +148,12 @@
     if (!d.isNew && d.id) return '#/doc/' + d.id + '/edit';
     return '#/doc/new/' + d.doc_type + (d.wo_type ? '.' + d.wo_type : '');
   };
+  let ROUTE_SEQ = 0;
   async function route() {
+    const routeSeq = ++ROUTE_SEQ;
     try { if (!Draft._synced) { await Draft.sync(); Draft._synced = true; } } catch (x) { }
+    // لو المستخدم اختار تبويب تاني أثناء تجهيز المسودة، تجاهل التنقل القديم.
+    if (routeSeq !== ROUTE_SEQ) return;
     const key = location.hash || '#/home';
     // بنفتكر آخر حاجة كان عليها جوه تبويب العمليات (إذن مفتوح / معاينة إذن / اختيار نوع)
     if (/^#\/(doc|types)(\/|$)/.test(key)) S._lastDocs = key;
@@ -179,8 +183,11 @@
       // slow network: equip.js may still be loading when the first screen is already drawn; wait for it instead of falling back to the old page
       if ((h[0] === 'items' || h[0] === 'equip') && !window.Equip) {
         if (h[0] === 'items') setPage('<div class=skl><div class=skl-h></div><div class=skl-b></div><div class=skl-b></div><div class=skl-b></div><div class=skl-b></div></div>', 'items');
-        for (let i = 0; i < 1200 && !window.Equip; i++) await new Promise(r => setTimeout(r, 100));
-        if ((location.hash || '#/home').replace(/^#\/?/, '').split('/')[0] !== h[0]) return;
+        for (let i = 0; i < 1200 && !window.Equip; i++) {
+          if (routeSeq !== ROUTE_SEQ) return;
+          await new Promise(r => setTimeout(r, 100));
+        }
+        if (routeSeq !== ROUTE_SEQ || (location.hash || '#/home').replace(/^#\/?/, '').split('/')[0] !== h[0]) return;
       }
       if (h[0] === 'home') return home();
       if (h[0] === 'docs') return docs();
@@ -223,31 +230,7 @@
     try { const ap = document.getElementById('app'); if (ap) { ap.style.transform = ''; ap.classList.remove('ptr-anim'); } } catch (x) { }
     try { const pv = document.getElementById('ptr'); if (pv) { pv.classList.remove('run', 'pass'); pv.style.opacity = 0; pv.style.transform = ''; } } catch (x) { }
   };
-  try {
-    document.addEventListener('touchend', ev => {
-      const t = (ev.changedTouches && ev.changedTouches[0]) || null; if (!t) return;
-      const navEl = document.querySelector('.nav'); if (!navEl) return;
-      const r = navEl.getBoundingClientRect();
-      if (!(r.height > 0)) return;
-      if (t.clientY < r.top - 6 || t.clientY > r.bottom + 6) return;
-      const links = Array.prototype.slice.call(navEl.querySelectorAll('a'));
-      if (!links.length) return;
-      const rtl = (getComputedStyle(navEl).direction || 'rtl') === 'rtl';
-      const step = r.width / links.length;
-      const pos = rtl ? (r.right - t.clientX) : (t.clientX - r.left);
-      const i = Math.min(links.length - 1, Math.max(0, Math.floor(pos / step)));
-      const href = links[i].getAttribute('href') || '';
-      if (!href) return;
-      const h0 = location.hash || '#/home';
-      setTimeout(() => {
-        try {
-          if ((location.hash || '#/home') !== h0) return;  // التنقل حصل عادي
-          navClean();
-          if (href !== h0) { location.hash = href; } else { try { route(); } catch (x) { } }
-        } catch (x) { }
-      }, 450);
-    }, { passive: true });
-  } catch (x) { }
+  // شريط التنقل يعتمد على روابطه الأصلية فور اللمس، من غير مؤقت 450ms يعيد تنفيذ نقلة قديمة.
 
   // ---- أي خطأ في الشاشة يظهر في شريط أحمر بدل ما الصفحة تتجمّد من غير ما نعرف السبب ----
   // رسايل مش أخطاء حقيقية: تحديث الـ Service Worker، وقطع شبكة/إلغاء طلب بقصد (timeout).
