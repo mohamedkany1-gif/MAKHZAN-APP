@@ -1,5 +1,5 @@
 (function () {
-  window.APP_VER = 'v264';
+  window.APP_VER = 'v266';
   const e = U.e, app = document.getElementById('app');
   const S = { items: [], ids: [], docs: [], lines: [], settings: {}, F: null, filter: 'all', q: '', iq: '', itype: '', sq: '', tplOpen: false };
   const A = window.A = window.A || {};
@@ -320,15 +320,15 @@
     }
     home();
   });
-  // النت رجع والسيرفر رد: نطفي الأوفلاين ونرفع الطابور لوحده
+  // النت رجع والسيرفر رد: نطفي الأوفلاين ونرفع الطابور — من غير أي رسالة على الشاشة
   window.addEventListener('offrecover', () => {
-    const n = Date.now(); if (n - OFF_T < 5000) return; OFF_T = n;
-    try { toast('النت رجع · بنرفع اللي اتحفظ', 3500); } catch (x) { }
     setTimeout(() => { try { DB.flush(true).catch(() => { }); } catch (x) { } }, 600);
     try { if (typeof route === 'function' && /^#\/(home|items)/.test(location.hash || '#/home')) route(); } catch (x) { }
   });
   window.addEventListener('offsave', () => {
-    const n = Date.now(); if (n - OFF_T < 8000) return; OFF_T = n;
+    // الرسالة دي بتظهر بس لو الجهاز نفسه مش متصل — غير كده الحفظ بيكمل في صمت
+    if (typeof navigator !== 'undefined' && navigator.onLine !== false) return;
+    const n = Date.now(); if (n - OFF_T < 30000) return; OFF_T = n;
     try { toast('اتحفظ على الموبايل · هيتسجل لما النت يرجع', 5000); } catch (x) { }
   });
   // أول ما البرنامج يفتح وهو مسجّل: بنرفع أي حاجة قديمة معلّقة لوحدنا من غير ما يدوس حاجة

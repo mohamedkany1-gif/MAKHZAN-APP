@@ -917,7 +917,7 @@
     page(
       'المخزن',
       `${eq.length + its.length} معدة في المخزن`,
-      `<div style="padding:10px 14px 0"><div class=sm style="line-height:1.7;margin-bottom:8px">كل اللي في المخزن في مكان واحد، مقسوم أقسام: الصورة والشرح، والرصيد والـ SN/PN والرف. أي معدة هنا بتتعامل كأنها في المخزن، وبتقارن بيها الصورة لما تصوّر.</div>${Extras.qrBtn()}<div id=dlbtn onclick="A.eqDlAll()" title="نزّل كل الصور" style="position:fixed;left:18px;top:calc(32px + var(--sbh,0px));z-index:9998;width:44px;height:44px;border-radius:50%;background:#0F1B2D;color:#fff;display:none;align-items:center;justify-content:center;box-shadow:0 10px 24px rgba(15,27,45,.34);cursor:pointer;-webkit-tap-highlight-color:transparent"><svg width=18 height=18 viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11"/><path d="M7 11l5 5 5-5"/><path d="M5 20h14"/></svg></div><input placeholder="ابحث: اسم، SN، PN، مقاس..." value="${e(MQ)}" oninput="A.eqM(this.value)">${chips}</div><div class=eqg id=eql style="margin-top:8px">${body}</div>${Q._more ? '<div id=eqsent style="height:1px"></div>' : ''}<button class=btn onclick="A.eqNew()">+ إضافة معدة${secName ? ' (' + e(SEC) + ')' : ''}</button><button class="btn sec" onclick="A.itNew()">+ صنف مخزون (بـ SN/PN)</button>`
+      `<div style="padding:10px 14px 0"><div class=sm style="line-height:1.7;margin-bottom:8px">كل اللي في المخزن في مكان واحد، مقسوم أقسام: الصورة والشرح، والرصيد والـ SN/PN والرف. أي معدة هنا بتتعامل كأنها في المخزن، وبتقارن بيها الصورة لما تصوّر.</div>${Extras.qrBtn()}<div id=dlbtn onclick="A.eqDlAll()" title="نزّل كل الصور" style="position:fixed;left:18px;top:calc(32px + var(--sbh,0px));z-index:9998;width:44px;height:44px;border-radius:50%;background:#0F1B2D;color:#fff;display:none;align-items:center;justify-content:center;box-shadow:0 10px 24px rgba(15,27,45,.34);cursor:pointer;-webkit-tap-highlight-color:transparent"><svg width=18 height=18 viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11"/><path d="M7 11l5 5 5-5"/><path d="M5 20h14"/></svg></div><input placeholder="ابحث: اسم، SN، PN، مقاس..." value="${e(MQ)}" oninput="A.eqM(this.value)">${chips}</div><div class=eqg id=eql style="margin-top:8px">${body}</div>${Q._more ? '<div id=eqsent style="height:1px"></div>' : ''}${ADD_FAB}`
       , true
     );
     // الصور اللي متخزنة على الموبايل بتوصل أسرع من رسم القايمة، فبتتلزق هنا بعد الرسم على طول.
@@ -925,6 +925,30 @@
     try { if (window.EQUIP_THUMB) applyMedia(TH(), false); } catch (x) { }
     try { Q.patchImgs(); } catch (x) { }
     Q.progressive();
+  };
+
+  // زرار إضافة عايم فوق شريط التنقل — بيفتح شيت فيه الاختيارين، فمش محتاج تنزل لآخر القايمة
+  const ADD_FAB = '<div id=addfab onclick="A.addMenu()" style="position:fixed;left:16px;bottom:calc(var(--navh,64px) + 14px);z-index:9998;width:54px;height:54px;border-radius:50%;background:#0F1B2D;box-shadow:0 12px 28px rgba(15,27,45,.30);display:flex;align-items:center;justify-content:center;-webkit-tap-highlight-color:transparent"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#F5B942" stroke-width="2.8" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></div>';
+  A.addMenu = () => {
+    try { const o0 = document.getElementById('addmenu'); if (o0) o0.remove(); } catch (x) { }
+    const o = document.createElement('div'); o.id = 'addmenu';
+    o.style.cssText = 'position:fixed;inset:0;z-index:2147483000;background:rgba(15,27,45,.42)';
+    o.innerHTML = '<div style="position:absolute;left:0;right:0;bottom:0;background:#fff;border-radius:22px 22px 0 0;padding:10px 14px calc(20px + var(--sbh,0px));box-shadow:0 -10px 30px rgba(15,27,45,.18);direction:rtl">'
+      + '<div style="width:42px;height:5px;border-radius:3px;background:#D7DCE6;margin:4px auto 14px"></div>'
+      + '<div onclick="A.addPick(1)" style="display:flex;align-items:center;gap:12px;padding:14px;border:1.5px solid #E6EAF1;border-radius:16px;margin-bottom:10px;cursor:pointer">'
+      + '<div style="width:40px;height:40px;border-radius:12px;background:#0F1B2D;display:flex;align-items:center;justify-content:center;flex:none"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#F5B942" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></div>'
+      + '<div style="flex:1"><div style="font:800 14.5px/1.4 system-ui;color:#0F1B2D">معدة جديدة</div><div style="font:500 12px/1.5 system-ui;color:#6B7790">بصورة واسم وقسم</div></div>'
+      + '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#9AA6B2" stroke-width="2.2" stroke-linecap="round"><path d="M15 6l-6 6 6 6"/></svg></div>'
+      + '<div onclick="A.addPick(2)" style="display:flex;align-items:center;gap:12px;padding:14px;border:1.5px solid #E6EAF1;border-radius:16px;cursor:pointer">'
+      + '<div style="width:40px;height:40px;border-radius:12px;background:#F2F5FA;display:flex;align-items:center;justify-content:center;flex:none"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#0F1B2D" stroke-width="2.4" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h10"/></svg></div>'
+      + '<div style="flex:1"><div style="font:800 14.5px/1.4 system-ui;color:#0F1B2D">صنف مخزون (بـ SN/PN)</div><div style="font:500 12px/1.5 system-ui;color:#6B7790">من غير صورة، بالرصيد والرقم</div></div>'
+      + '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#9AA6B2" stroke-width="2.2" stroke-linecap="round"><path d="M15 6l-6 6 6 6"/></svg></div></div>';
+    o.onclick = ev => { if (ev.target === o) o.remove(); };
+    document.body.appendChild(o);
+  };
+  A.addPick = n => {
+    try { const o = document.getElementById('addmenu'); if (o) o.remove(); } catch (x) { }
+    if (n === 1) { try { A.eqNew(); } catch (x) { } } else { try { A.itNew(); } catch (x) { } }
   };
 
   // progressive render: the first 20 cards at once, the rest as the user scrolls
