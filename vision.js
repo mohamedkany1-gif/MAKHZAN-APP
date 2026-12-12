@@ -60,6 +60,19 @@
     if (BUSY(r.status)) { for (const m of galts()) { r = await post(m, th(m)); if (!BUSY(r.status)) break; } }
     return r;
   };
+  // قراءة ملصق علبة/قطعة: اسم الصنف + البارت نمبر — عشان المستخدم ما يكتبش بيده
+  const LP = 'You read a photo of a product/box label in a warehouse. Return ONLY JSON: {"name":"part name as printed","part_no":"part number as printed","brand":"brand if printed","serial":"serial if printed"}. Copy exactly what is printed. Use "" when not printed. No other text.';
+  V.readLabel = async function (dataUrl) {
+    if (!V.key()) throw new Error('محتاج مفتاح القراءة من الإعدادات');
+    const b64 = String(dataUrl).split(',')[1];
+    const r = await gpost(extra => ({ contents: [{ parts: [{ text: LP }, { inline_data: { mime_type: 'image/jpeg', data: b64 } }] }], generationConfig: Object.assign({ temperature: 0, maxOutputTokens: 300, responseMimeType: 'application/json' }, extra || {}) }));
+    if (!r.ok) throw new Error('القراءة فشلت (' + r.status + ')');
+    const j = await r.json();
+    const t = (((j.candidates || [])[0] || {}).content || {}).parts;
+    if (!t || !t[0]) throw new Error('الرد فاضي');
+    let o; try { o = JSON.parse(String(t[0].text).replace(/^```json|```$/g, '').trim()); } catch (x) { throw new Error('الرد مش مفهوم'); }
+    return { name: String(o.name || '').trim(), part_no: String(o.part_no || '').trim(), brand: String(o.brand || '').trim(), serial: String(o.serial || '').trim() };
+  };
   V.askGemini = async function (dataUrl) {
     const b64 = dataUrl.split(',')[1];
     const r = await gpost(extra => ({ contents: [{ parts: [{ text: PROMPT + FOCUS[ST.focus || 'full'] }, { inline_data: { mime_type: 'image/jpeg', data: b64 } }] }], generationConfig: Object.assign({ temperature: 0, responseMimeType: 'application/json' }, extra) }));

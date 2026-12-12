@@ -1,5 +1,5 @@
 (function () {
-  window.APP_VER = 'v276';
+  window.APP_VER = 'v278';
   const e = U.e, app = document.getElementById('app');
   const S = { items: [], ids: [], docs: [], lines: [], settings: {}, F: null, filter: 'all', q: '', iq: '', itype: '', sq: '', tplOpen: false };
   const A = window.A = window.A || {};
@@ -1072,11 +1072,14 @@ ${qtyRow(l, i)}
   }
   const snIn = c => snCart().some(x => snN(x.sn || '') === snN(c.sn || '') && x.id === c.id);
   A.snLive = v => {
+    const wasScan = !!SNS.scanOnce; SNS.scanOnce = false;
     SNS.q = v; SNS.none = false;
     const box = document.getElementById('snres'); if (!box) return;
     const res = snFind(v);
     SNS.multi = res;
     SNS.none = !!(snN(v) && !res.length);
+    // مسح باركود لصنف مش موجود → الفورم يفتح لوحده والبرنامج يقرا الاسم من نفس اللقطة
+    if (wasScan && snN(v) && !res.length) { A.snNew(true); return; }
     box.innerHTML = !snN(v) ? '' : (res.length
       ? `<div class=card style="padding:8px 10px">${res.map((c, i) => `<div onclick="A.snPick(${i})" style="display:flex;align-items:center;gap:10px;padding:10px 4px;border-bottom:1px solid var(--line);cursor:pointer"><div style="flex:1;min-width:0"><b style="font-size:13.5px">${e(c.name)}</b><div class=sm style="font-size:11px;direction:ltr;text-align:right">${e(c.sn || c.pn || '')}</div></div><span style="font-size:16px;color:#9AA6B2">‹</span></div>`).join('')}</div>`
       : `<div class=card><div class=sm style="text-align:center;padding:6px 0 10px">مفيش حاجة بالسريال/البارت ده في النظام</div><button class=btn style="margin:0" onclick="A.snNew()">سجّله كصنف جديد بالرقم ده</button></div>`);
@@ -1134,7 +1137,7 @@ ${qtyRow(l, i)}
       </div></div>
       <div id=snres style="padding:0 14px"></div>
       ${SNS.newF ? `<div style="padding:10px 14px 0"><div class=card>
-        <b style="font-size:14px">صنف جديد</b>
+        <div style="display:flex;align-items:center;gap:8px"><b style="flex:1;font-size:14px">صنف جديد</b>${SNS.reading ? '<span class=sm style="margin:0;color:#B45309;font-weight:800">بقرا الاسم من العلبة…</span>' : ''}</div>
         <label style="font-size:12px;font-weight:800;display:block;margin-top:10px">اسم الصنف</label>
         <input id=snname value="${e(SNS.newF.name)}" oninput="A.snNF('name',this.value)" placeholder="مثال: فلتر هواء بيركنز" style="width:100%;padding:13px;border:1px solid var(--line);border-radius:12px;background:var(--bg2);color:var(--tx);font-family:inherit;font-size:15px;margin-top:6px">
         <label style="font-size:12px;font-weight:800;display:block;margin-top:10px">البارت / السريال</label>
@@ -1150,9 +1153,46 @@ ${qtyRow(l, i)}
   }
   A.snNo = () => { SNS.last = null; snPage(); };
   // تسجيل صنف جديد بالرقم اللي اتقرا (باركود الشركة أو رقم مكتوب)
-  A.snNew = () => { SNS.newF = { name: '', pn: SNS.q || '', desc: '' }; snPage(); };
+  A.snNew = auto => {
+    SNS.newF = { name: '', pn: SNS.q || '', desc: '' };
+    if (auto) { SNS.reading = true; snPage(); if (window.__snFrame) A.snReadFrame(); else SNS.reading = false; return; }
+    snPage();
+  };
+  // يقرا الاسم والبارت من لقطة المسح نفسها
+  A.snReadFrame = () => guard(async () => {
+    const d = window.__snFrame;
+    if (!d || !window.Vision || !Vision.readLabel) { SNS.reading = false; return; }
+    if (!Vision.key()) { SNS.reading = false; toast('افتح «حسابي» وحط مفتاح القراءة مرة واحدة', 6000); snPage(); return; }
+    try {
+      const r = await Vision.readLabel(d);
+      if (SNS.newF) {
+        if (r.name) { SNS.newF.name = r.name; SNS.newF.desc = r.name; }
+        if (r.part_no) SNS.newF.pn = r.part_no;
+      }
+    } catch (x) { try { toast('مقدرتش أقرا الاسم — اكتبه'); } catch (y) { } }
+    SNS.reading = false; snPage();
+  });
   A.snNewCancel = () => { SNS.newF = null; snPage(); };
   A.snNF = (k, v) => { if (SNS.newF) SNS.newF[k] = v; };
+  // صوّر الملصق والبرنامج يقرا الاسم والبارت لوحده
+  A.snShot = inp => guard(async () => {
+    const f = inp && inp.files && inp.files[0]; if (!f) return;
+    if (!window.Vision || !Vision.readLabel) { toast('القراءة مش متاحة'); return; }
+    if (!Vision.key()) { toast('افتح «حسابي» وحط مفتاح القراءة مرة واحدة', 6000); return; }
+    try { toast('بقرا الملصق…'); } catch (x) { }
+    const bmp = await createImageBitmap(f);
+    const sc = Math.min(1, 1100 / Math.max(bmp.width, bmp.height));
+    const cv = document.createElement('canvas'); cv.width = Math.round(bmp.width * sc); cv.height = Math.round(bmp.height * sc);
+    cv.getContext('2d').drawImage(bmp, 0, 0, cv.width, cv.height);
+    const dataUrl = cv.toDataURL('image/jpeg', 0.72);
+    const r = await Vision.readLabel(dataUrl);
+    SNS.newF = SNS.newF || { name: '', pn: '', desc: '' };
+    if (r.name) SNS.newF.name = r.name;
+    if (r.part_no) SNS.newF.pn = r.part_no;
+    if (r.name) SNS.newF.desc = r.name;
+    try { toast(r.name || r.part_no ? 'اتقرا ✓ راجعه وعدّل لو عايز' : 'مقدرتش أقرا — اكتب الاسم'); } catch (x) { }
+    snPage();
+  });
   A.snNewSave = () => guard(async () => {
     const f = SNS.newF || {};
     const nm = String(f.name || '').trim();
@@ -1167,7 +1207,7 @@ ${qtyRow(l, i)}
   // الكاميرا: بنفتح الماسح الموجود، وأول ما يقرا بنرجع للسريال ونبحث بيه على طول
   A.snScan = () => {
     window.__snBack = t => {
-      SNS.q = String(t || '').trim();
+      SNS.q = String(t || '').trim(); SNS.scanOnce = true;
       A.go('#/sn');
       setTimeout(() => { try { const i = document.getElementById('snsn'); if (i) { i.value = SNS.q; A.snLive(SNS.q); } } catch (x) { } }, 250);
     };

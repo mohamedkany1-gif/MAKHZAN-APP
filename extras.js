@@ -200,7 +200,7 @@ ${reportTable()}`, 'home');
       try { await v.play(); } catch (e) { }
       const msg = document.getElementById('qmsg'); if (msg) msg.textContent = 'بيدور على QR...';
       const cv = document.createElement('canvas'), cx = cv.getContext('2d', { willReadFrequently: true });
-      const tick = () => { if (!stream) return; if (v.videoWidth) { cv.width = v.videoWidth; cv.height = v.videoHeight; cx.drawImage(v, 0, 0); const d = cx.getImageData(0, 0, cv.width, cv.height), r = window.jsQR && jsQR(d.data, d.width, d.height); if (r && r.data) return handleQR(r.data); } raf = requestAnimationFrame(tick); };
+      const tick = () => { if (!stream) return; if (v.videoWidth) { cv.width = v.videoWidth; cv.height = v.videoHeight; cx.drawImage(v, 0, 0); const d = cx.getImageData(0, 0, cv.width, cv.height), r = window.jsQR && jsQR(d.data, d.width, d.height); if (r && r.data) { try { if (typeof window.__snBack === 'function') { const sc = Math.min(1, 1100 / Math.max(cv.width, cv.height)); const c2 = document.createElement('canvas'); c2.width = Math.round(cv.width * sc); c2.height = Math.round(cv.height * sc); c2.getContext('2d').drawImage(cv, 0, 0, c2.width, c2.height); window.__snFrame = c2.toDataURL('image/jpeg', 0.72); } } catch (e) { } return handleQR(r.data); } } raf = requestAnimationFrame(tick); };
       tick();
     } catch (x) { const m = document.getElementById('qmsg'); if (m) m.textContent = 'الكاميرا مش متاحة (' + (x.name || 'خطأ') + '). استخدم الصورة من تحت.'; }
   }
