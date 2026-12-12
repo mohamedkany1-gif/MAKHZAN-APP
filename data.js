@@ -456,6 +456,8 @@
   const urlCache = {};
   DB.photoUrl = async function (path) {
     if (!path) return '';
+    // مسار كامل (زي صور المخزن الخارجي) بيتعرض زي ما هو — مش محتاج توقيع
+    if (/^https?:\/\//i.test(String(path))) return String(path);
     if (!cloud) return D.photos[path] || '';
     { const v = await phGetOne(path); if (v) return v; }
     if (urlCache[path] && urlCache[path].exp > Date.now()) return urlCache[path].url;

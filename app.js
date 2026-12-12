@@ -1,5 +1,5 @@
 (function () {
-  window.APP_VER = 'v255';
+  window.APP_VER = 'v256';
   const e = U.e, app = document.getElementById('app');
   const S = { items: [], ids: [], docs: [], lines: [], settings: {}, F: null, filter: 'all', q: '', iq: '', itype: '', sq: '', tplOpen: false };
   const A = window.A = window.A || {};
@@ -59,7 +59,7 @@
   function applyData(r) {
     S.items = r[0] || []; S.ids = r[1] || []; S.docs = r[2] || []; S.lines = r[3] || []; S.settings = r[4] || {};
     __DV++; STASH.clear(); netDrop(); try { window.__DV = __DV; } catch (x) { }
-    PERF.lineMap.clear(); PERF.idMap.clear();
+    PERF.lineMap.clear(); PERF.idMap.clear(); try { U.normClear && U.normClear(); } catch (x) { }
     for (const l of S.lines) { let a = PERF.lineMap.get(l.document_id); if (!a) PERF.lineMap.set(l.document_id, a = []); a.push(l); }
     for (const a of PERF.lineMap.values()) a.sort((x, y) => (x.line_no || 0) - (y.line_no || 0));
     for (const x of S.ids) { let a = PERF.idMap.get(x.item_id); if (!a) PERF.idMap.set(x.item_id, a = []); a.push(x); }
@@ -687,7 +687,8 @@ ${Extras.homeCards('rest')}
   function docs() {
     let list = sortDocs(S.docs); if (S.filter !== 'all') list = list.filter(d => d.doc_type === S.filter);
     if (S.q) list = list.map(d => [d, U.fuzzy(S.q, docText(d))]).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]).map(x => x[0]);
-    const revs = d => S.docs.filter(x => x.doc_type === d.doc_type && (x.wo_type || '') === (d.wo_type || '') && x.doc_no === d.doc_no && x.doc_year === d.doc_year).length;
+    const counts = docCounts();
+    const revs = d => counts.get([d.doc_type, d.wo_type || '', d.doc_no, d.doc_year].join('|')) || 0;
     const ym = U.today().slice(0, 7), mo = S.docs.filter(d => (d.doc_date || '').slice(0, 7) === ym).length, cnt = k => S.docs.filter(d => d.doc_type === k).length;
     const types = Object.entries(U.DOC_TYPES), used = types.filter(([k]) => cnt(k) || S.filter === k), shown = S.dtAll ? types : used;
     // إذن مفتوح: كارت فوق القايمة عشان الرجوع من أي تبويب يلاقي شغله على طول
@@ -698,9 +699,38 @@ ${resumeCard}
 <div class=dv-sr><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input id=dq placeholder="رقم الإذن، العميل، SN، صنف ..." value="${e(S.q)}" oninput="A.dq(this.value)"></div>
 <div class=dv-chips><span class="${S.filter === 'all' ? 'on' : ''}" onclick="A.df('all')">الكل <em>${S.docs.length}</em></span>${shown.map(([k, v]) => `<span class="${S.filter === k ? 'on' : ''}" onclick="A.df('${k}')">${v.ar} <em>${cnt(k)}</em></span>`).join('')}<span class=more onclick="A.dtAll()">${S.dtAll ? 'أقل ▴' : 'كل الأنواع (' + types.length + ') ▾'}</span></div>
 <div class=dv-sum><span>${list.length} إذن</span><span>الأحدث أولاً</span></div>
-<div id=dl>${docCards(list, revs)}</div>
+<div id=dl>${docCards(list.slice(0, DOC_PG), revs)}</div>${list.length > DOC_PG ? '<div id=dlmore style="height:1px"></div>' : ''}
 <div class=dv-acts><div class=dv-btn onclick="A.go('#/pscan')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>مسح ورقة جديدة</div><div class=dv-links><span onclick="A.go('#/report')">سجل الحركات</span><span onclick="A.go('#/overdue')">العهدة المفتوحة</span><span onclick="A.go('#/types')">+ إذن بإيدي</span></div></div>
 <div class=dv-del onclick="A.delAllDocs()">مسح كل الأذون</div></div>`, 'docs');
+    if (list.length > DOC_PG) docFill(list, DOC_PG, revs);
+  }
+  // قايمة الأذون بتترسم على مراحل: أول 30 إذن على طول، والباقي بعد ما الشاشة تبان
+  // (كانت بترسم 300 إذن مرة واحدة، فالتبويب يتأخر ثانية على الموبايل)
+  const DOC_PG = 30;
+  let DOCFILL = 0;
+  function docCounts() {
+    const m = new Map();
+    for (const x of S.docs) { const k = [x.doc_type, x.wo_type || '', x.doc_no, x.doc_year].join('|'); m.set(k, (m.get(k) || 0) + 1); }
+    return m;
+  }
+  let DOC_IO = null;
+  function docFill(list, from, revs) {
+    const tok = ++DOCFILL;
+    if (DOC_IO) { try { DOC_IO.disconnect(); } catch (x) { } DOC_IO = null; }
+    const sent = document.getElementById('dlmore');
+    let n = from;
+    const fill = () => {
+      if (tok !== DOCFILL) return;
+      const box = document.getElementById('dl');
+      if (!box || !box.isConnected) return;
+      const end = Math.min(n + 20, list.length);
+      box.insertAdjacentHTML('beforeend', docCards(list.slice(n, end), revs));
+      n = end;
+      if (n >= list.length) { const s2 = document.getElementById('dlmore'); if (s2) s2.remove(); if (DOC_IO) { DOC_IO.disconnect(); DOC_IO = null; } }
+    };
+    if (!sent || !('IntersectionObserver' in window)) { while (n < list.length) fill(); return; }
+    DOC_IO = new IntersectionObserver(en => { if (en.some(x => x.isIntersecting)) fill(); }, { rootMargin: '600px 0px' });
+    DOC_IO.observe(sent);
   }
   const TCOL = ['#7b8cc4', '#ff5d6a', '#6ee7a8', '#ffc857', '#b48cff', '#5bc8ff', '#ff8fd0', '#8a93b0'];
   function docCards(list, revs) {
@@ -708,7 +738,7 @@ ${resumeCard}
     const ic1 = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/></svg>', ic2 = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h8l5 5v13H6z"/></svg>';
     return list.map(d => { const n = linesOf(d.id).length; return `<div class=dv-pc onclick="A.go('#/doc/${d.id}')"><div class=dv-bar style="background:${bar(d.doc_type)}"></div><div class=dv-in><div class=dv-r1><span class=dv-no>${e(d.doc_no || '—')}</span><span class="dv-tag ${tgc(d.doc_type)}">${e((U.DOC_TYPES[d.doc_type] || {}).ar || '')}</span></div><div class="dv-cu${(d.site || d.customer) ? '' : ' e'}">${(d.site || d.customer) ? e(d.site || d.customer) : '— بدون عميل'}</div>${d.eq_description ? `<div class=dv-eq>${e(d.eq_description)}</div>` : ''}<div class=dv-meta><span>${ic1}${e(U.fmtDate(d.doc_date))}</span><span>${ic2}${n} بند</span>${d.photo_path ? '<span>صورة</span>' : ''}${d.revision > 1 ? `<span class=dv-w>مراجعة ${d.revision}</span>` : revs(d) > 1 ? '<span class=dv-w>له مراجعات</span>' : ''}</div></div></div>`; }).join('') || '<div class=card><div class=sm>مفيش أذون بالشكل ده.</div></div>';
   }
-  A.dq = v => { S.q = v; clearTimeout(PERF.timers.dq); PERF.timers.dq = setTimeout(() => { const box = $('#dl'); if (!box) return; const counts = new Map(); for (const x of S.docs) { const k = [x.doc_type, x.wo_type || '', x.doc_no, x.doc_year].join('|'); counts.set(k, (counts.get(k) || 0) + 1); } const revs = d => counts.get([d.doc_type, d.wo_type || '', d.doc_no, d.doc_year].join('|')) || 0; let list = sortDocs(S.docs); if (S.filter !== 'all') list = list.filter(d => d.doc_type === S.filter); if (v.trim()) list = list.map(d => [d, U.fuzzy(v, docText(d))]).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]).map(x => x[0]); box.innerHTML = docCards(list, revs); }, 180); };
+  A.dq = v => { S.q = v; clearTimeout(PERF.timers.dq); PERF.timers.dq = setTimeout(() => { const box = $('#dl'); if (!box) return; const counts = new Map(); for (const x of S.docs) { const k = [x.doc_type, x.wo_type || '', x.doc_no, x.doc_year].join('|'); counts.set(k, (counts.get(k) || 0) + 1); } const revs = d => counts.get([d.doc_type, d.wo_type || '', d.doc_no, d.doc_year].join('|')) || 0; let list = sortDocs(S.docs); if (S.filter !== 'all') list = list.filter(d => d.doc_type === S.filter); if (v.trim()) list = list.map(d => [d, U.fuzzy(v, docText(d))]).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]).map(x => x[0]); box.innerHTML = docCards(list.slice(0, DOC_PG), revs); if (list.length > DOC_PG) docFill(list, DOC_PG, revs); }, 180); };
   A.df = k => { S.filter = k; docs(); };
   A.dtAll = () => { S.dtAll = !S.dtAll; docs(); };
 

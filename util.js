@@ -22,13 +22,27 @@
     { code: 'KEN', ar: 'كينيا', en: 'KENYA' }
   ];
   U.exwhName = code => { const x = (U.EXWH_LOCS || []).find(l => l.code === code); return x ? x.ar : ''; };
-  U.norm = function (s) {
-    return String(s == null ? '' : s).toLowerCase()
+  // تطبيع النص بيتكرر كتير جداً (كل كارت معدة بيمشي على كل بنود المخزن)،
+  // فبنحفظ نتيجة كل نص مرة واحدة. النصوص الطويلة مش بتتحفظ عشان الذاكرة.
+  const NORM_CACHE = new Map();
+  function normCalc(v) {
+    return v.toLowerCase()
       .replace(/[\u064B-\u065F\u0670\u0640]/g, '')
       .replace(/[أإآٱ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه').replace(/ؤ/g, 'و').replace(/ئ/g, 'ي')
       .replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d))
       .replace(/\s+/g, ' ').trim();
+  }
+  U.norm = function (s) {
+    const v = String(s == null ? '' : s);
+    if (v.length > 300) return normCalc(v);
+    const hit = NORM_CACHE.get(v);
+    if (hit !== undefined) return hit;
+    const out = normCalc(v);
+    if (NORM_CACHE.size > 6000) NORM_CACHE.clear();
+    NORM_CACHE.set(v, out);
+    return out;
   };
+  U.normClear = () => { try { NORM_CACHE.clear(); } catch (x) { } };
   function lev(a, b) {
     if (Math.abs(a.length - b.length) > 2) return 9;
     const m = a.length, n = b.length; let prev = Array.from({ length: n + 1 }, (_, i) => i);
