@@ -260,17 +260,43 @@
   // النسخة المحلية من الجداول (بتتكتب كل مرة بنقرا من السيرفر)
   DB.cache = t => (cGet()[t] || []).slice();
 
+  // خطأ شبكة حقيقي بس هو اللي يخلي التطبيق أوفلاين.
+  // أخطاء الصلاحيات أو الاستعلام أو السيرفر بتظهر برسالتها من غير ما تقلب التطبيق أوفلاين.
+  const isNetErr = e => {
+    try {
+      const m = String((e && (e.message || e.name)) || e || '');
+      if (e && (e.name === 'AbortError')) return true;
+      return /failed to fetch|load failed|network|networkerror|timeout|timed out|offline|fetch failed|econn|enotfound|502|503|504/i.test(m);
+    } catch (x) { return false; }
+  };
+  let OFF_PROBE = 0;
+  // رجوع هادي من الأوفلاين: محاولة مرة كل ٣٠ ثانية؛ لو السيرفر رد بأي حاجة (حتى خطأ) يبقى النت رجع
+  async function offlineRecover(t) {
+    if (Date.now() - OFF_PROBE < 30000) return;
+    OFF_PROBE = Date.now();
+    try {
+      const r = await sb.from(t).select('id').limit(1);
+      if (r && (r.data || r.error)) DB.setOffline(false);
+    } catch (e) { }
+  }
   DB.list = async function (t) {
     if (!cloud) return D.t[t].filter(r => !r.deleted_at);
-    if (DB.offline()) return (cGet()[t] || []).filter(r => !r.deleted_at);
+    if (DB.offline()) {
+      await offlineRecover(t);
+      if (DB.offline()) return (cGet()[t] || []).filter(r => !r.deleted_at);
+    }
     let rows;
     try {
       rows = await once('L:' + t, () => cloudAll(t, false));
     } catch (e) {
-      // النت قطع أو السيرفر مش رادّ: نشتغل من النسخة المحلية
-      // (قبل كده كان بيرجع الكتالوج القديم، فكان بيوري المعدات القديمة بدل معدات المستخدم)
-      try { DB.setOffline(true); } catch (x) { }
-      return (cGet()[t] || []).filter(r => !r.deleted_at);
+      const net = isNetErr(e);
+      // انقطاع نت حقيقي: نشتغل من النسخة المحلية ونعلّم أوفلاين
+      if (net) { try { DB.setOffline(true); } catch (x) { } }
+      else { try { console.error('db list', t, e); } catch (x) { } }
+      const cached = (cGet()[t] || []).filter(r => !r.deleted_at);
+      // خطأ مش شبكة ومعندناش نسخة محلية: بنطلّع الخطأ بدل ما نعرض قايمة فاضية كدب
+      if (!cached.length && !net) throw e;
+      return cached;
     }
     cRows(t, rows);
     const p = qGet().filter(x => x.t === t && x.op === 'up' && x.row);
@@ -282,8 +308,14 @@
   DB.listDeleted = async function (t) {
     if (!cloud) return D.t[t].filter(r => r.deleted_at);
     if (DB.offline()) return (cGet()[t] || []).filter(r => r.deleted_at);
-    const all = await once('LD:' + t, () => cloudAll(t, true));
-    return all.filter(r => r.deleted_at);
+    try {
+      const all = await once('LD:' + t, () => cloudAll(t, true));
+      return all.filter(r => r.deleted_at);
+    } catch (e) {
+      if (isNetErr(e)) { try { DB.setOffline(true); } catch (x) { } return (cGet()[t] || []).filter(r => r.deleted_at); }
+      console.error('db listDeleted', t, e);
+      return (cGet()[t] || []).filter(r => r.deleted_at);
+    }
   };
   DB.save = async function (t, row) {
     row = Object.assign({}, row);
