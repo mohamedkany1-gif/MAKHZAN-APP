@@ -1,5 +1,5 @@
 (function () {
-  window.APP_VER = 'v285';
+  window.APP_VER = 'v289';
   const e = U.e, app = document.getElementById('app');
   const S = { items: [], ids: [], docs: [], lines: [], settings: {}, F: null, filter: 'all', q: '', iq: '', itype: '', sq: '', tplOpen: false };
   const A = window.A = window.A || {};
@@ -157,7 +157,18 @@
         if (cached) { im.src = cached; im.dataset.loaded = '1'; return; }
         // العلامة بتتحط بعد ما الصورة توصل فعلاً، عشان اللي يفشل يتجرّب تاني في الرسمة اللي بعدها
         if (!PERF.photoJobs.has(path)) PERF.photoJobs.set(path, Promise.resolve(DB.photoLocal ? DB.photoLocal(path) : DB.photoUrl(path)).then(u => { if (u) PERF.photoUrls.set(path, u); return u || ''; }).catch(() => '').finally(() => { PERF.photoJobs.delete(path); }));
-        PERF.photoJobs.get(path).then(u => { if (!im.isConnected) return; if (u) { im.src = u; im.dataset.loaded = '1'; } else if (im.dataset.fb) { im.src = im.dataset.fb; im.dataset.loaded = '1'; im.removeAttribute('data-p'); } });
+        PERF.photoJobs.get(path).then(u => {
+          if (!im.isConnected) return;
+          if (u) { im.src = u; im.dataset.loaded = '1'; return; }
+          if (im.dataset.fb) { im.src = im.dataset.fb; im.dataset.loaded = '1'; im.removeAttribute('data-p'); return; }
+          // الصورة مش راضية تتحمل: ما نسيبش الكارت فاضي في صمت — علامة واضحة ولمسة لإعادة المحاولة
+          im.dataset.miss = '1';
+          try { im.style.background = '#EEF1F6'; im.title = 'الصورة مش متحمّلة — اضغط لإعادة المحاولة'; } catch (x) { }
+          im.onclick = ev => {
+            try { ev.preventDefault(); ev.stopPropagation(); } catch (x) { }
+            try { delete im.dataset.miss; delete im.dataset.loaded; im.onclick = null; im.style.background = ''; PERF.photoUrls.delete(path); hydrate(); } catch (x) { }
+          };
+        });
       });
     }
     try { if (window.EQ_OWN) window.EQ_OWN(); } catch (x) { }
@@ -273,7 +284,11 @@
   // فتح البرنامج من جديد ما يفتحش على كارت/إذن كان مفتوح قبل كده — يبدأ من المخزن
   try {
     const deep = /^#\/(equip|item|doc|types)(\/|$)/.test(location.hash || '');
-    if (deep) location.replace(location.pathname + location.search + '#/items');
+    // أول فتحة للبرنامج (مش تنقّل جوه): نبدأ من المخزن دايمًا مهما كان آخر شاشة
+    let fresh = false;
+    try { fresh = !sessionStorage.getItem('sg_live'); sessionStorage.setItem('sg_live', '1'); } catch (x) { }
+    if (deep && fresh) { history.replaceState(null, '', location.pathname + location.search + '#/items'); }
+    else if (deep) { location.replace(location.pathname + location.search + '#/items'); }
   } catch (x) { }
   A.go = h => {
     if (location.hash !== h) { location.hash = h; return; }
@@ -1616,6 +1631,7 @@ ${!i.isNew ? Extras.timeline(i) : ''}
     const pendCard = ''; // الكارت ده اتشال بناءً على طلبه: الرفع بيحصل لوحده
     const cards = `
 ${pendCard}${Extras.settingsCard()}
+<div class=card><div class=hd><b>وضع الأوفلاين</b><span class="chip${DB.offline() ? ' on' : ''}" style="margin:0" onclick="A.netTgl()">${DB.offline() ? 'شغال — دوس للرجوع أونلاين' : 'مقفول — دوس للتشغيل'}</span></div><div class=sm style="margin-top:6px">وانت أوفلاين: تقرا وتكتب عادي، وكل حاجة بتتحفظ على الموبايل، وأول ما النت يرجع بتترفع لوحدها.</div></div>
 <div class=card><div class=hd><b>النسخ الاحتياطي</b><span class=sm>${bl.length ? 'آخر: ' + new Date(bl[0].created_at).toLocaleString('ar-EG') : 'مفيش'}</span></div>
 <div class=sm style="margin:6px 0">نسخة تلقائية يومية + نسخة قبل أي استعادة. الأذون المحذوفة بتروح للسلة بس.</div>
 <button class="btn sm" onclick="A.backupNow()">نسخة دلوقتي</button><button class="btn sm sec" onclick="A.fullExport()">تصدير كامل (ZIP)</button>

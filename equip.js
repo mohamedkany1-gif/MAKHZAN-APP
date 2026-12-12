@@ -676,7 +676,7 @@
         if (!r) return false;
         const ph = PH(r);
         if (!ph.length) return false;
-        return !(DB.phIdGet && DB.phIdGet(r.id));
+        return !((DB.phIdGet && DB.phIdGet(r.id)) || (DB.phOkGet && DB.phOkGet(r.id)));
       });
     } catch (e) { }
     if (!need) { b.style.display = 'none'; return; }
@@ -738,7 +738,13 @@
         } catch (e) { }
       })();
       // 1) صور المستخدم الأول — هي اللي بتخلي الشغل يشتغل أوفلاين
-      try { for (const r of (S().equip || [])) { for (const pp of PH(r)) { try { await DB.photoLocal(pp); } catch (e) { } } } } catch (e) { }
+      try {
+        for (const r of (S().equip || [])) {
+          let ok = false;
+          for (const pp of PH(r)) { try { if (await DB.photoLocal(pp)) ok = true; } catch (e) { } }
+          if (ok && DB.phOkSet) { try { DB.phOkSet(r.id); } catch (e) { } }
+        }
+      } catch (e) { }
       try { Q.patchImgs(); } catch (e) { }
       await sizeJob;
       // 2) المصغّرات، وبعدها الصور الكاملة
@@ -747,13 +753,22 @@
       // 3) صور الأصناف
       for (let k = 0; k < IMG_SECS.length; k++) { try { await Q.loadImg(k, true); } catch (e) { } }
       // 4) الصور اللي المستخدم رفعها بنفسه: بتتحفظ على الموبايل كمان عشان تفتح أوفلاين
-      try { for (const r of (S().equip || [])) { for (const pp of PH(r)) { try { await DB.photoLocal(pp); } catch (e) { } } } } catch (e) { }
+      try {
+        for (const r of (S().equip || [])) {
+          let ok = false;
+          for (const pp of PH(r)) { try { if (await DB.photoLocal(pp)) ok = true; } catch (e) { } }
+          if (ok && DB.phOkSet) { try { DB.phOkSet(r.id); } catch (e) { } }
+        }
+      } catch (e) { }
       try { Q.patchImgs(); } catch (e) { }
       try { if (/^#\/equip\/[^/]+$/.test(location.hash)) view(location.hash.split('/')[2]); } catch (e) { }
       IMGS_SET(1);
       DL.done();
       dlDone('dlbtn');
-      H().toast('الصور نزلت وظهرت ✓', 4000);
+      // نقول الحقيقة: نزلت خلاص، ولا فيه معدات صورها مش راضية تنزل
+      let still = false;
+      try { Q.dlSync(); const b = document.getElementById('dlbtn'); still = !!(b && getComputedStyle(b).display !== 'none'); } catch (e) { }
+      H().toast(still ? 'نزّل اللي قدر عليه — فيه معدات صورها مش راضية تنزل، دوس تاني' : 'الصور نزلت وظهرت ✓', 4500);
     } finally { DLALL = false; Q._force = false; DL.hook(null); DL.fixed(false); DL.mute(false); dlBtn(null); Q._dlSettled = true; try { Q.dlSync(); } catch (e) { } }
   });
 
@@ -1195,7 +1210,7 @@
   async function ownAll() {
     if (OWNQ) return; OWNQ = true;
     try {
-      const rows = (S().equip || []).filter(r => r && r.image_path && !(DB.phIdGet && DB.phIdGet(r.id)));
+      const rows = (S().equip || []).filter(r => r && r.image_path && !((DB.phIdGet && DB.phIdGet(r.id)) || (DB.phOkGet && DB.phOkGet(r.id))));
       for (const r of rows) {
         const d = await DB.inlineOwn(r);
         if (!d) continue;
