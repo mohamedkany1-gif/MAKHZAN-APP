@@ -583,12 +583,22 @@ ${jardPaper(false)}
   A.exDir = t => { exDirSet(t); const y = window.scrollY || 0; H().toast(t === 'delivery' ? 'الإذن: خروج' : 'الإذن: دخول'); extPage(); const back = () => { try { window.scrollTo(0, y); } catch (x) { } }; requestAnimationFrame(back); setTimeout(back, 60); setTimeout(back, 200); };
   A.exPerm = () => { X.exPermOpen = !X.exPermOpen; const y = window.scrollY || 0; extPage(); const back = () => { try { window.scrollTo(0, y); } catch (x) { } }; requestAnimationFrame(back); setTimeout(back, 60); };
   async function exLoadItems() {
-    if (CLOUD()) { try { EXC.items = await DB.list('ext_items'); } catch (x) { } }
+    if (CLOUD()) {
+      try {
+        const a = await DB.list('ext_items');
+        if (Array.isArray(a)) { EXC.items = a; lsSet(EXI, a); } // نسخة على الموبايل: الشاشة تفتح فورًا بالمخزن من غير ما تستنى السيرفر
+      } catch (x) { }
+    }
     if (!EXC.items) EXC.items = lsGet(EXI);
     return EXC.items;
   }
   async function exLoadMoves() {
-    if (CLOUD()) { try { EXC.moves = await DB.list('ext_moves'); } catch (x) { } }
+    if (CLOUD()) {
+      try {
+        const a = await DB.list('ext_moves');
+        if (Array.isArray(a)) { EXC.moves = a; lsSet(EXK, a.slice(0, 500)); }
+      } catch (x) { }
+    }
     if (!EXC.moves) EXC.moves = lsGet(EXK);
     return EXC.moves;
   }
@@ -789,7 +799,7 @@ ${jardPaper(false)}
     ${exCart().length ? exCartCard() : ''}
     <div class=card>
       <div class=hd><b>الأصناف</b><span class=sm onclick="A.go('#/ext/list')" style="cursor:pointer">${its.length} · الكل ‹</span></div>
-      <div class=eqg style="padding:0">${its.length ? its.slice(0, 6).map(exCard).join('') : '<div class=sm style="padding:18px 2px;text-align:center;grid-column:1/-1">مفيش أصناف لسه. اضغط «صنف جديد».</div>'}</div>
+      <div class=eqg style="padding:0">${its.length ? its.slice(0, 6).map(exCard).join('') : `<div class=sm style="padding:18px 2px;text-align:center;grid-column:1/-1">${EXC.items ? 'مفيش أصناف لسه. اضغط «صنف جديد».' : 'بيحمّل الأصناف…'}</div>`}</div>
     </div>
     ${mv.length ? `<div class=card>
       <div class=hd><b>آخر الحركات</b><span class=sm onclick="A.go('#/ext/moves/all')" style="cursor:pointer">${mv.length} · الكل ‹</span></div>

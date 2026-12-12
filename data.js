@@ -543,12 +543,17 @@
   const toData = blob => new Promise(res => { try { const f = new FileReader(); f.onload = () => res(f.result); f.onerror = () => res(''); f.readAsDataURL(blob); } catch (x) { res(''); } });
   // نسخة الصورة محفوظة على الموبايل مربوطة بالصنف نفسه، فالقايمة بتعرضها فورًا من غير أي طلب
   DB.phIdGet = function (id) { try { return id ? (localStorage.getItem('phid:' + id) || '') : ''; } catch (x) { return ''; } };
-  DB.phIdSave = function (id, dataUrl) {
+  // النسخة المحلية مربوطة بمسار الصورة كمان: لو الصورة اتغيرت على السيرفر، النسخة القديمة بتترمي
+  DB.phIdSave = function (id, dataUrl, path) {
     if (!id || !dataUrl) return;
-    try { localStorage.setItem('phid:' + id, dataUrl); }
-    catch (x) { try { DB.phTrim(); localStorage.setItem('phid:' + id, dataUrl); } catch (e) { } }
+    const put = () => { localStorage.setItem('phid:' + id, dataUrl); if (path) localStorage.setItem('phidp:' + id, path); };
+    try { put(); }
+    catch (x) { try { DB.phTrim(); put(); } catch (e) { } }
   };
-  DB.phIdDel = function (id) { try { if (id) localStorage.removeItem('phid:' + id); } catch (x) { } };
+  DB.phIdDel = function (id) { try { if (id) { localStorage.removeItem('phid:' + id); localStorage.removeItem('phidp:' + id); } } catch (x) { } };
+  DB.phIdPath = function (id) { try { return id ? (localStorage.getItem('phidp:' + id) || '') : ''; } catch (x) { return ''; } };
+  // نسخة الصورة الكاملة المحفوظة بالمسار — بتتمسح لما الصورة تتشال
+  DB.phDel = function (path) { try { if (path) localStorage.removeItem('ph:' + path); } catch (x) { } };
   DB.inlineOwn = async function (row) {
     try {
       if (!row || !row.image_path) return '';
@@ -558,7 +563,7 @@
       const r = await fetch(u); if (!r || !r.ok) return '';
       const bl = await r.blob(); if (!bl || !bl.size || bl.size > 160000) return '';
       const d = await toData(bl); if (!d || d.length < 100) return '';
-      DB.phIdSave(k, d);
+      DB.phIdSave(k, d, row.image_path);
       try { DB.phSave(row.image_path, d); } catch (x) { }
       return d;
     } catch (x) { return ''; }
@@ -567,7 +572,7 @@
   DB._demoData = () => D;
   // fast boot: the app opens from the saved copy while sign-in and sync run in the background; any data call waits for that (DB._gate)
   DB.raw = { list: DB.list, getSettings: DB.getSettings };
-  const NOGATE = new Set(['init', 'login', 'logout', 'nameToEmail', 'kvPut', 'kvGet', 'step', 'raw', 'resetDemo', 'uid', 'now', 'pbSave', 'pbDel', 'phGet', 'phSave', 'phTrim', 'phIdGet', 'phIdSave']);
+  const NOGATE = new Set(['init', 'login', 'logout', 'nameToEmail', 'kvPut', 'kvGet', 'step', 'raw', 'resetDemo', 'uid', 'now', 'pbSave', 'pbDel', 'phGet', 'phSave', 'phTrim', 'phDel', 'phIdGet', 'phIdSave', 'phIdPath']);
   Object.keys(DB).forEach(k => {
     const f = DB[k]; if (typeof f !== 'function' || NOGATE.has(k)) return;
     DB[k] = function () { const a = arguments, g = DB._gate; return g ? g.then(() => f.apply(DB, a), () => f.apply(DB, a)) : f.apply(DB, a); };

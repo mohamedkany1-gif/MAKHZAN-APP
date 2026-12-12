@@ -263,7 +263,6 @@ return P[n];
 </script>
 
 <script src="config.js"></script>
-<script src="logo.js"></script>
 <script src="fittings.js"></script>
 <script src="util.js"></script>
 <script src="data.js"></script>
@@ -280,5 +279,19 @@ return P[n];
 setTimeout(function(){try{Lib.load('equip_data').catch(function(){});}catch(e){}},0);
 </script>
 
+<script>
+/* لو البرنامج اتأخر في التحميل، بدل ما الشاشة تفضل فاضية/سودا: رسالة واضحة وزرار إعادة محاولة */
+setTimeout(function(){
+  try{
+    var ap=document.getElementById('app');
+    if(ap && ap.children.length>0) return;
+    var host=document.getElementById('spl') || document.body;
+    if(!host) return;
+    host.className='';
+    host.style.cssText='position:fixed;inset:0;z-index:2147483000;background:#FAF6EB;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px;text-align:center;font-family:system-ui,-apple-system,sans-serif';
+    host.innerHTML='<div style="font:800 17px/1.5 system-ui;color:#0F1B2D">البرنامج لسه بينزّل ملفاته</div><div style="font:600 13px/1.7 system-ui;color:#6b7790">لو قعد كده أكتر من دقيقة، دوس إعادة المحاولة</div><button onclick="location.reload()" style="border:0;border-radius:14px;padding:13px 26px;background:#0F1B2D;color:#fff;font:800 14px system-ui;cursor:pointer">إعادة المحاولة</button>';
+  }catch(e){}
+},15000);
+</script>
 </body>
 </html>

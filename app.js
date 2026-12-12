@@ -1,5 +1,5 @@
 (function () {
-  window.APP_VER = 'v252';
+  window.APP_VER = 'v255';
   const e = U.e, app = document.getElementById('app');
   const S = { items: [], ids: [], docs: [], lines: [], settings: {}, F: null, filter: 'all', q: '', iq: '', itype: '', sq: '', tplOpen: false };
   const A = window.A = window.A || {};
@@ -21,7 +21,7 @@
   const netDrop = () => { for (const k in NETC) if (/^(del|~del)/.test(k)) delete NETC[k]; };
   let __DV = 0;
   const STASH = new Map(); let STASH_KEY = '';
-  const STASHABLE = /^#\/(home|docs|items|search|settings|types)(\/|$)/;
+  const STASHABLE = /^#\/(home|docs|items|search|settings|types|ext)(\/|$)/;
   // أي موديل تاني بيعدل بيانات (زي المعدات) بينادي ده عشان الشاشات المحفوظة تتلغي
   try { window.__bumpData = () => { __DV++; STASH.clear(); netDrop(); }; } catch (x) { }
   const stashNow = () => {
@@ -1662,6 +1662,14 @@ ${dev ? '' : '<div class=lgl><span onclick="A.forgot()">كلم مدير المخ
     }
   }
   // APP بيتعرّف قبل boot: أي كود بيشتغل أثناء التشغيل (معدات، إضافات، تصوير) بيلاقي guard موجود
-  window.APP = { S, toast, guard, reload, setPage, top, route, go: A.go, blankLine };
+  // اللوجو (99 كيلو) مش محتاجينه غير في تصدير الإكسل — بنحمّله في الخلفية بعد ما الشاشة تفتح، عشان فتح البرنامج يبقى أسرع
+  A.needLogo = () => new Promise(res => {
+    if (window.LOGO_B64) return res(true);
+    const sc = document.createElement('script');
+    sc.src = 'logo.js'; sc.onload = () => res(true); sc.onerror = () => res(false);
+    document.head.appendChild(sc);
+  });
+  setTimeout(() => { try { A.needLogo(); } catch (x) { } }, 2500);
+  window.APP = { S, toast, guard, reload, setPage, top, route, go: A.go, blankLine, needLogo: A.needLogo };
   boot();
 })();

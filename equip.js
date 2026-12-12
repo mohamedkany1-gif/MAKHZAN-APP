@@ -33,6 +33,9 @@
     if (a.length) r.image_path = a[0];
     return a;
   };
+  // لو المستخدم شال صورة الصنف بنفسه، صورة الكتالوج القديمة ما ترجعش تظهر مكانها
+  const NOPH = id => { try { return !!(id && localStorage.getItem('noph:' + id)); } catch (x) { return false; } };
+  const NOPH_SET = (id, on) => { try { if (!id) return; on ? localStorage.setItem('noph:' + id, '1') : localStorage.removeItem('noph:' + id); } catch (x) { } };
   const PHW = r => {
     const a = ((r && r._ph) || []).filter(Boolean);
     r.image_path = a.length ? (a.length === 1 ? a[0] : JSON.stringify(a)) : null;
@@ -178,12 +181,16 @@
     // الصورة اللي المستخدم رفعها بتغلب الصورة الأصلية المدمجة في الكود
     const mp = PH(r)[0];
     if (mp) {
+      // النسخة المحلية مربوطة بمسار الصورة؛ لو المسار اتغير يبقى دي نسخة قديمة تتشال
+      try { const sp = DB.phIdPath ? DB.phIdPath(r.id) : ''; if (sp && sp !== mp && DB.phIdDel) DB.phIdDel(r.id); } catch (x) { }
       const L = (DB.phIdGet ? DB.phIdGet(r.id) : '') || (DB.phGet ? DB.phGet(mp) : '');
       if (L) return `<img class="eqi ph" src="${e(L)}">`;
       // لو صورة المستخدم مش متخزنة على الموبايل، بنعرض مكان فاضي بدل صورة الكتالوج القديمة
       // (صورة الكتالوج مكانها غلط هنا: بتوهم إن دي صورة المعدة وهو مش شايف صورته)
       return `<img class="eqi ph" data-p="${e(mp)}" data-fb="${PHFB}" onerror="A.phFail(this)">`;
     }
+    // شال صورته بنفسه؟ يبقى مفيش صورة الكتالوج القديمة ترجع
+    if (NOPH(r.id)) return '<div class="eqi eqn">لا توجد صورة</div>';
     if (!th && r.img_full) return `<img class=eqi loading=lazy decoding=async src="${e(r.img_full)}" data-full="1" onerror="A.eqImgFail(this)">`;
     if (r.img_inline) return `<img class=eqi loading=lazy decoding=async src="${e(th && r.img_thumb ? r.img_thumb : r.img_inline)}" data-full="1" onerror="A.eqImgFail(this)">`;
     if (!IMGS_ON()) return '<div class="eqi eqn"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" style="opacity:.45"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="8.5" cy="9.5" r="1.6"/><path d="M4 17l4.5-4.5 3.5 3.5 3-3L20 17"/></svg></div>';
@@ -1338,6 +1345,7 @@
         if (i === 0) {
           mainPath = path;
           a[0] = path;
+          NOPH_SET(EF.id, 0);
           // الصورة بتظهر على الموبايل في نفس اللحظة، والرفع بيكمل في الخلفية
           try {
             let d = await toD(bl);
@@ -1355,6 +1363,7 @@
     // لو الصورة الجديدة كبيرة مفيش نسخة محلية ليها، فبنمسح نسخة الصورة القديمة
     // اللي مربوطة بالصنف — وإلا الكارت والصفحة يفضلوا يعرضوا الصورة القديمة للأبد
     if (mainPath && !inlineNew && DB.phIdDel) { try { DB.phIdDel(EF.id); } catch (x) { } }
+    if (mainPath && prev && prev !== mainPath) { try { if (DB.phDel) DB.phDel(prev); } catch (x) { } }
     inp.value = '';
     draw();
     if (added) H().toast('صور المعدة + ' + added + ' صورة أجزاء داخلية ✓');
@@ -1397,6 +1406,10 @@
     if (p) EF._del = (EF._del || []).concat([p]);
     EF._ph = a; PHW(EF);
     EF.img_inline = null;
+    // النسخة المحلية بتتمسح على طول، وإلا الكارت يفضل يعرض الصورة القديمة للأبد
+    try { if (DB.phIdDel) DB.phIdDel(EF.id); } catch (x) { }
+    try { if (p && DB.phDel) DB.phDel(p); } catch (x) { }
+    if (!a.length) NOPH_SET(EF.id, 1);
     draw();
   });
 
@@ -1413,6 +1426,7 @@
       row.category = Q.secOfEq(EF);
     }
 
+    try { NOPH_SET(row.id, PH(row).length ? 0 : NOPH(row.id)); } catch (x) { }
     delete row.isNew;
     delete row._qty;
     delete row._shelf;
