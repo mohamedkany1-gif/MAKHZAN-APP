@@ -667,9 +667,16 @@
   // ظهور الزرار: بس لما يبقى فيه صور لسه ناقصة فعلاً (بعد ما محاولة تحميل الصور تخلص)
   Q.dlSync = () => {
     const b = document.getElementById('dlbtn'); if (!b) return;
-    // الزرار ظاهر دايمًا في المخزن: دوسة واحدة تنزّل اللي ناقص للعمل أوفلاين
+    // الزرار بيظهر بس لو فيه صور لسه مش متحمّلة على الموبايل، وبيختفي أول ما تنزل
     let need = false;
-    try { need = !!(S().equip && S().equip.length); } catch (e) { }
+    try {
+      need = (S().equip || []).some(r => {
+        if (!r) return false;
+        const ph = PH(r);
+        if (!ph.length) return false;
+        return !(DB.phIdGet && DB.phIdGet(r.id));
+      });
+    } catch (e) { }
     if (!need) { b.style.display = 'none'; return; }
     b.style.display = 'flex'; b.style.opacity = '1'; b.style.transform = 'scale(1)';
   };
@@ -1217,14 +1224,16 @@
     Q.gN = g ? g.length : 0;
 
     const ownPath = (!seedG && g && GI === 1) ? (ins[GII] || ins[0]) : (c && c.path);
-    const big = g ? (ownPath ? Object.assign({}, r, { image_path: ownPath, _ph: [ownPath], img_inline: null, img_thumb: null }) : Object.assign({}, r, { img_inline: c.photo })) : r;
+    // صور الكتالوج اتشالت من صفحة المعدة كمان (بطلب محمد ١٢-١٢): الشكل يبقى واحد بره وجوه —
+    // صور المستخدم بس، ولو مفيش تبقى «لا توجد صورة».
+    const big = g ? (ownPath ? Object.assign({}, r, { image_path: ownPath, _ph: [ownPath], img_inline: null, img_thumb: null }) : Object.assign({}, r, { img_inline: null, img_thumb: null, img_full: null })) : r;
     const addTile = `<label style="width:62px;height:62px;border:1px dashed #9AA6B2;border-radius:12px;display:flex;align-items:center;justify-content:center;font-size:24px;line-height:1;color:#6B7790;cursor:pointer;flex:none;background:var(--bg2)"><input type=file accept="image/*" multiple hidden onchange="A.eqAddIn(this,'${r.id}')">+</label>`;
     const thumbs = (!seedG && g && GI === 1) ? `<div style="display:flex;gap:8px;overflow-x:auto;margin:10px 0 0">${ins.map((pp, i) => `<img data-p="${e(pp)}" onclick="A.eqIn(${i})" style="width:62px;height:62px;object-fit:cover;border-radius:12px;border:2px solid ${i === GII ? '#0F1B2D' : 'var(--line)'};background:#fff;cursor:pointer;flex:none">`).join('')}${addTile}</div>` : '';
 
     page(
       r.name_ar,
       e(r.name_en || ''),
-      `<div class="card eqd"><div class=eqz onclick="A.eqZoom(this)">${img(big)}${(big.img_inline || r.image_path) ? '<span class=eqh>اضغط للتكبير</span>' : ''}</div>${g && g.length > 1 ? `<div class=eqt>${g.map((x, i) => `<span class="chip ${i === GI ? 'on' : ''}" onclick="A.eqG(${i})">${e(x.label)}</span>`).join('')}</div>${thumbs}` : ''}${c.credit ? `<div class=eqcr>صورة: ${e(c.credit)}${c.license ? ' · ' + e(c.license) : ''}${c.source_url ? ` · <a href="${e(c.source_url)}" target=_blank rel=noopener>المصدر</a>` : ''}</div>` : ''}<h3>${e(r.name_ar)}${r.name_en ? ` - <bdi dir=ltr style="color:#6b7790;display:inline-block;max-width:100%">${e(r.name_en)}</bdi>` : ''}</h3>${typeLn(r)}<label>الوظيفة</label><p>${e(r.function_text || '—')}</p><label>شرح مختصر</label><p>${e(r.explanation || '—')}</p>${r.descr ? `<label>الوصف</label><p dir=ltr style="text-align:left">${e(r.descr)}</p>` : ''}${parts.length ? `<label>الأجزاء</label><div>${parts.map(p => `<span class=chip>${e(p)}</span>`).join('')}</div>` : ''}</div>${stockBlock(r)}<button class=btn onclick="A.go('#/equip/${r.id}/edit')">تعديل</button><button class="btn sec" onclick="A.go('#/items')">رجوع للمخزن</button>`
+      `<div class="card eqd"><div class=eqz onclick="A.eqZoom(this)">${img(big)}${(big.img_inline || r.image_path) ? '<span class=eqh>اضغط للتكبير</span>' : ''}</div>${g && g.length > 1 ? `<div class=eqt>${g.map((x, i) => `<span class="chip ${i === GI ? 'on' : ''}" onclick="A.eqG(${i})">${e(x.label)}</span>`).join('')}</div>${thumbs}` : ''}${(c.credit && ownPath) ? `<div class=eqcr>صورة: ${e(c.credit)}${c.license ? ' · ' + e(c.license) : ''}${c.source_url ? ` · <a href="${e(c.source_url)}" target=_blank rel=noopener>المصدر</a>` : ''}</div>` : ''}<h3>${e(r.name_ar)}${r.name_en ? ` - <bdi dir=ltr style="color:#6b7790;display:inline-block;max-width:100%">${e(r.name_en)}</bdi>` : ''}</h3>${typeLn(r)}<label>الوظيفة</label><p>${e(r.function_text || '—')}</p><label>شرح مختصر</label><p>${e(r.explanation || '—')}</p>${r.descr ? `<label>الوصف</label><p dir=ltr style="text-align:left">${e(r.descr)}</p>` : ''}${parts.length ? `<label>الأجزاء</label><div>${parts.map(p => `<span class=chip>${e(p)}</span>`).join('')}</div>` : ''}</div>${stockBlock(r)}<button class=btn onclick="A.go('#/equip/${r.id}/edit')">تعديل</button><button class="btn sec" onclick="A.go('#/items')">رجوع للمخزن</button>`
     );
   }
 

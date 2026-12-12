@@ -92,10 +92,12 @@
     };
     // a dead connection must fail with an error instead of waiting forever (uploads are left alone)
     const tfetch = (u, o) => {
-      if (/\/storage\/v1\//.test(String(u && u.url || u))) return fetch(u, o);
+      // أي طلب للسيرفر رد = النت شغال، فبنطفي علامة الأوفلاين لو كانت عالقة
+      const alive = () => { try { if (DB.offline()) { DB.setOffline(false); window.dispatchEvent(new Event('offrecover')); } } catch (x) { } };
+      if (/\/storage\/v1\//.test(String(u && u.url || u))) return fetch(u, o).then(r => { if (r) alive(); return r; });
       const ac = new AbortController(), tm = setTimeout(() => ac.abort(), 30000);
       if (o && o.signal) o.signal.addEventListener('abort', () => ac.abort());
-      return fetch(u, Object.assign({}, o, { signal: ac.signal })).finally(() => clearTimeout(tm));
+      return fetch(u, Object.assign({}, o, { signal: ac.signal })).then(r => { if (r) alive(); return r; }).finally(() => clearTimeout(tm));
     };
     sb = window.supabase.createClient(C.SUPABASE_URL, C.SUPABASE_ANON_KEY, { auth: { lock }, global: { fetch: tfetch } });
     st('قراءة الجلسة');
@@ -317,6 +319,28 @@
       return (cGet()[t] || []).filter(r => r.deleted_at);
     }
   };
+  // السيرفر بيرفض الحفظ لو فيه عمود مش موجود في نسخته (بعد أي تحديث جداول).
+  // بنقرا اسم العمود من رسالة الخطأ ونشيله ونحاول تاني، بدل ما الحفظ كله يترفض.
+  const DROPPED = (() => { try { return JSON.parse(localStorage.getItem('sg_nocol') || '{}') || {}; } catch (x) { return {}; } })();
+  const droppedSave = () => { try { localStorage.setItem('sg_nocol', JSON.stringify(DROPPED)); } catch (x) { } };
+  const missCol = e => {
+    try {
+      const m = String((e && (e.message || e.details || e.hint)) || '');
+      let x = m.match(/Could not find the '([^']+)' column/i);
+      if (x) return x[1];
+      x = m.match(/column (?:[\w"]+\.)?"?([A-Za-z0-9_]+)"?\s*(?:of relation "?[\w]+"?\s*)?does not exist/i);
+      if (x) return x[1];
+      return '';
+    } catch (x) { return ''; }
+  };
+  const stripCol = (t, row, col) => {
+    if (!col || !(col in row)) return false;
+    delete row[col];
+    (DROPPED[t] = DROPPED[t] || []).push(col);
+    droppedSave();
+    return true;
+  };
+  const preStrip = (t, row) => { const d = DROPPED[t]; if (d && d.length) d.forEach(c => { try { delete row[c]; } catch (x) { } }); };
   DB.save = async function (t, row) {
     row = Object.assign({}, row);
     row.id = row.id || uid();
@@ -330,6 +354,13 @@
       persist(); return row;
     }
     if (DB.offline()) { cRow(t, row); enq({ t, id: row.id, op: 'up', row }); offFire(); return row; }
+    preStrip(t, row);
+    for (let attempt = 0; attempt < 6; attempt++) {
+      const r = await sb.from(t).upsert(row).select().single();
+      if (!r.error) return r.data;
+      if (stripCol(t, row, missCol(r.error))) continue;
+      return chk(r);
+    }
     return chk(await sb.from(t).upsert(row).select().single());
   };
   DB.saveMany = async function (t, rows) {
@@ -337,7 +368,18 @@
     rows = rows.map(r => { const o = Object.assign({}, r, { id: r.id || uid(), workspace_id: DB.ws, updated_at: now() }); if (o.deleted_at == null) delete o.deleted_at; return o; });
     if (!cloud) { rows.forEach(r => { const i = D.t[t].findIndex(x => x.id === r.id); if (i >= 0) D.t[t][i] = Object.assign({}, D.t[t][i], r); else { r.created_at = now(); D.t[t].push(r); } }); persist(); return rows; }
     if (DB.offline()) { rows.forEach(r => cRow(t, r)); enq({ t, id: 'batch:' + uid(), op: 'up', rows }); offFire(); return rows; }
-    for (let i = 0; i < rows.length; i += 400) chk(await sb.from(t).upsert(rows.slice(i, i + 400)));
+    rows.forEach(r => preStrip(t, r));
+    for (let i = 0; i < rows.length; i += 400) {
+      let batch = rows.slice(i, i + 400);
+      for (let attempt = 0; attempt < 6; attempt++) {
+        const r = await sb.from(t).upsert(batch);
+        if (!r.error) break;
+        const col = missCol(r.error);
+        if (col && batch.some(x => col in x)) { batch.forEach(x => { try { delete x[col]; } catch (y) { } }); (DROPPED[t] = DROPPED[t] || []).push(col); droppedSave(); continue; }
+        chk(r);
+        break;
+      }
+    }
     return rows;
   };
   // حفظ في الخلفية: لو الشبكة سقطت في نص الحفظ، الشغل بيتحط في الطابور ويتسجل أول ما النت يرجع
