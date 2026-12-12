@@ -1,5 +1,5 @@
 (function () {
-  window.APP_VER = 'v273';
+  window.APP_VER = 'v276';
   const e = U.e, app = document.getElementById('app');
   const S = { items: [], ids: [], docs: [], lines: [], settings: {}, F: null, filter: 'all', q: '', iq: '', itype: '', sq: '', tplOpen: false };
   const A = window.A = window.A || {};
@@ -27,10 +27,10 @@
   try { if ('scrollRestoration' in history) history.scrollRestoration = 'manual'; } catch (x) { }
   // بنسجّل مكان الوقوف من تمرير المستخدم بس — مش من التمرير اللي بيحصل جوه الرسم
   // (لما الصفحة تترسم قصيرة لحظة، المتصفح بيرجّعها لصفر وده كان بيمسح المكان الصح)
-  let PAINT_UNTIL = 0;
+  let PAINT_UNTIL = 0, USER_SCROLL = 0;
   // مكان مطلوب الرجوع له بعد أي رسمة (رجوع من صفحة معدة) — أي إعادة رسم خلال الفترة دي تحترمه
   let WANT_Y = -1, WANT_HASH = '', WANT_UNTIL = 0;
-  try { window.addEventListener('scroll', () => { if (STASH_KEY && Date.now() > PAINT_UNTIL) { KEEP_Y[STASH_KEY] = window.scrollY || 0; WANT_Y = -1; } }, { passive: true }); } catch (x) { }
+  try { window.addEventListener('scroll', () => { if (STASH_KEY && Date.now() > PAINT_UNTIL) { KEEP_Y[STASH_KEY] = window.scrollY || 0; WANT_Y = -1; USER_SCROLL++; } }, { passive: true }); } catch (x) { }
   const STASHABLE = /^#\/(home|docs|items|search|settings|types|ext)(\/|$)/;
   // أي موديل تاني بيعدل بيانات (زي المعدات) بينادي ده عشان الشاشات المحفوظة تتلغي
   try { window.__bumpData = () => { __DV++; STASH.clear(); netDrop(); }; } catch (x) { }
@@ -119,11 +119,16 @@
     const h = location.hash || '#/home';
     const y0 = (KEEP_Y[h] != null ? KEEP_Y[h] : 0);
     stashNow(); document.body.classList.remove('lg');
+    // بنحجز ارتفاع الصفحة القديم لحظة الرسم، عشان المتصفح ما يقصّرش السكرول ويقفز لفوق
+    if (y0 > 0) { try { app.style.minHeight = (y0 + (window.innerHeight || 700)) + 'px'; } catch (x) { } }
     app.innerHTML = (TESTMODE() ? '<div class=tmode>وضع الاختبار · البيانات على الموبايل بس (مفيش سيرفر)</div>' : '') + html + (on ? nav(on) : '');
+    if (y0 > 0) setTimeout(() => { try { app.style.minHeight = ''; } catch (x) { } }, 1800);
     STASH_KEY = h; hydrate();
     window.scrollTo(0, y0);
     if (y0 > 0) {
-      const keep = () => { try { if ((location.hash || '#/home') === h) window.scrollTo(0, y0); } catch (x) { } };
+      const tok = USER_SCROLL;
+      // لو المستخدم مرّر بنفسه في الوقت ده، منشدّوش لفوق تاني
+      const keep = () => { try { if (USER_SCROLL === tok && (location.hash || '#/home') === h) window.scrollTo(0, y0); } catch (x) { } };
       requestAnimationFrame(keep); setTimeout(keep, 60); setTimeout(keep, 250); setTimeout(keep, 700); setTimeout(keep, 1500);
     }
   }
@@ -194,6 +199,9 @@
       S._lastDocs = '#/docs';
     }
     if (key !== '#/docs') S._docsList = false;
+    // شاشة البحث: النص يتمسح أول ما تسيبها، وكمان لما ترجع تلاقيها فاضية (بنلغي نسختها المحفوظة)
+    if (key !== '#/search' && LASTKEY === '#/search') S.sq = '';
+    if (key === '#/search' && LASTKEY !== '#/search') { S.sq = ''; try { STASH.delete('#/search'); } catch (x) { } }
     // remember where the shelf list was when an item is opened, and put him back there on return
     if (/^#\/equip\/[^/]+$/.test(key) && LASTKEY === '#/items') SHELF_Y = window.scrollY || 0;
     const backToShelf = key === '#/items' && /^#\/equip\//.test(LASTKEY) && SHELF_Y > 0 ? SHELF_Y : 0;
@@ -212,7 +220,8 @@
         // بنطوّل الصفحة لحظيًا لارتفاع المكان المطلوب، عشان المتصفح ما يقصّرش السكرول ويرجّعه لفوق
         const wrap = document.getElementById('app');
         if (wrap && y > 0) { try { wrap.style.minHeight = (y + (window.innerHeight || 700)) + 'px'; } catch (x) { } setTimeout(() => { try { wrap.style.minHeight = ''; } catch (x) { } }, 1800); }
-        const put = () => { try { window.scrollTo(0, y); } catch (x) { } };
+        const tokR = USER_SCROLL;
+        const put = () => { try { if (USER_SCROLL === tokR) window.scrollTo(0, y); } catch (x) { } };
         put(); requestAnimationFrame(put); setTimeout(put, 60); setTimeout(put, 250); setTimeout(put, 800); setTimeout(put, 1600);
         if (y > 0 && document.body.scrollHeight < y + window.innerHeight) {
           try { if (key === '#/items' && window.Equip) setTimeout(() => { try { Equip.main(); } catch (x) { } }, 120); } catch (x) { }
@@ -261,6 +270,11 @@
   } catch (x) { }
   // لو نفس العنوان، لازم الشاشة ترسم تاني — وإلا الضغطة على كارت انت فاتحه بالفعل مش بتعمل حاجة
   let GOING = false;
+  // فتح البرنامج من جديد ما يفتحش على كارت/إذن كان مفتوح قبل كده — يبدأ من المخزن
+  try {
+    const deep = /^#\/(equip|item|doc|types)(\/|$)/.test(location.hash || '');
+    if (deep) location.replace(location.pathname + location.search + '#/items');
+  } catch (x) { }
   A.go = h => {
     if (location.hash !== h) { location.hash = h; return; }
     if (GOING) return;
@@ -1065,7 +1079,7 @@ ${qtyRow(l, i)}
     SNS.none = !!(snN(v) && !res.length);
     box.innerHTML = !snN(v) ? '' : (res.length
       ? `<div class=card style="padding:8px 10px">${res.map((c, i) => `<div onclick="A.snPick(${i})" style="display:flex;align-items:center;gap:10px;padding:10px 4px;border-bottom:1px solid var(--line);cursor:pointer"><div style="flex:1;min-width:0"><b style="font-size:13.5px">${e(c.name)}</b><div class=sm style="font-size:11px;direction:ltr;text-align:right">${e(c.sn || c.pn || '')}</div></div><span style="font-size:16px;color:#9AA6B2">‹</span></div>`).join('')}</div>`
-      : `<div class=card><div class=sm style="text-align:center;padding:6px 0">مفيش معدّة بالسريال ده</div></div>`);
+      : `<div class=card><div class=sm style="text-align:center;padding:6px 0 10px">مفيش حاجة بالسريال/البارت ده في النظام</div><button class=btn style="margin:0" onclick="A.snNew()">سجّله كصنف جديد بالرقم ده</button></div>`);
   };
   A.snPick = i => { SNS.last = (SNS.multi || [])[i] || null; snPage(); };
   A.snOk = () => {
@@ -1119,6 +1133,14 @@ ${qtyRow(l, i)}
         <div onclick="A.snScan()" style="width:40px;height:40px;border-radius:12px;background:#F59E0B;display:flex;align-items:center;justify-content:center;cursor:pointer">${CAM}</div>
       </div></div>
       <div id=snres style="padding:0 14px"></div>
+      ${SNS.newF ? `<div style="padding:10px 14px 0"><div class=card>
+        <b style="font-size:14px">صنف جديد</b>
+        <label style="font-size:12px;font-weight:800;display:block;margin-top:10px">اسم الصنف</label>
+        <input id=snname value="${e(SNS.newF.name)}" oninput="A.snNF('name',this.value)" placeholder="مثال: فلتر هواء بيركنز" style="width:100%;padding:13px;border:1px solid var(--line);border-radius:12px;background:var(--bg2);color:var(--tx);font-family:inherit;font-size:15px;margin-top:6px">
+        <label style="font-size:12px;font-weight:800;display:block;margin-top:10px">البارت / السريال</label>
+        <input id=snpn value="${e(SNS.newF.pn)}" oninput="A.snNF('pn',this.value)" dir=ltr style="width:100%;padding:13px;border:1px solid var(--line);border-radius:12px;background:var(--bg2);color:var(--tx);font-family:inherit;font-size:15px;margin-top:6px;text-align:left">
+        <div style="display:flex;gap:8px;margin-top:12px"><button class=btn style="margin:0;flex:1" onclick="A.snNewSave()">احفظ وضيف للسلة</button><button class="btn sec" style="margin:0;flex:1" onclick="A.snNewCancel()">إلغاء</button></div>
+      </div></div>` : ''}
       <div style="padding:10px 14px 0">${card}${cart}</div>
       <div style="padding:10px 14px 0"><div class=card style="padding:10px 12px"><label style="font-size:12px;font-weight:800">الفورم</label><select onchange="A.snTypeSel(this.value)" style="width:100%;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--bg2);color:var(--tx);font-family:inherit;font-size:14px;font-weight:700;margin-top:6px">${opts}</select>
       ${SNS.type === 'extwh' ? `<label style="font-size:12px;font-weight:800;display:block;margin-top:10px">أي مخزن خارجي</label><select onchange="A.snLocSel(this.value)" style="width:100%;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--bg2);color:var(--tx);font-family:inherit;font-size:14px;font-weight:700;margin-top:6px">${(U.EXWH_LOCS || []).map(l => `<option value="${l.code}"${l.code === (SNS.loc || ((U.EXWH_LOCS || [])[0] || {}).code) ? ' selected' : ''}>${e(l.ar)}</option>`).join('')}</select>` : ''}</div></div>
@@ -1127,6 +1149,21 @@ ${qtyRow(l, i)}
     try { const i0 = document.getElementById('snsn'); if (i0 && SNS.q) { i0.focus(); } } catch (x) { }
   }
   A.snNo = () => { SNS.last = null; snPage(); };
+  // تسجيل صنف جديد بالرقم اللي اتقرا (باركود الشركة أو رقم مكتوب)
+  A.snNew = () => { SNS.newF = { name: '', pn: SNS.q || '', desc: '' }; snPage(); };
+  A.snNewCancel = () => { SNS.newF = null; snPage(); };
+  A.snNF = (k, v) => { if (SNS.newF) SNS.newF[k] = v; };
+  A.snNewSave = () => guard(async () => {
+    const f = SNS.newF || {};
+    const nm = String(f.name || '').trim();
+    if (!nm) { toast('اكتب اسم الصنف الأول'); return; }
+    const it = { id: DB.uid(), name: nm, part_no: String(f.pn || '').trim(), description: String(f.desc || '').trim() || nm, item_type: '', model: '', size: '', created_at: DB.now ? DB.now() : undefined };
+    try { await DB.saveMany('items', [it]); } catch (x) { try { toast('اتسجل على الموبايل — هيتزامن لما النت يرجع'); } catch (y) { } }
+    try { (S.items = S.items || []).push(it); } catch (x) { }
+    const a = snCart(); a.push({ k: 'it', id: it.id, name: it.name, desc: it.description, sn: '', pn: it.part_no, ph: '' }); snCartSet(a);
+    SNS.newF = null; SNS.q = ''; SNS.last = null;
+    toast('اتسجل واتضاف للسلة ✓'); snPage();
+  });
   // الكاميرا: بنفتح الماسح الموجود، وأول ما يقرا بنرجع للسريال ونبحث بيه على طول
   A.snScan = () => {
     window.__snBack = t => {

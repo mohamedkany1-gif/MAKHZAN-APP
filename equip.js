@@ -963,7 +963,8 @@
       const end = Math.min(st.n + 20, st.list.length);
       g.insertAdjacentHTML('beforeend', st.list.slice(st.n, end).map(st.card).join(''));
       st.n = end;
-      try { window.dispatchEvent(new Event('resize')); } catch (x) { }
+      // مفيش dispatchEvent('resize') هنا: كان بيشغّل قياس الواجهة ويعيد حساب المتغيّرات
+      // في الصفحة تتحرك تحت صباع المستخدم وهو بينزل — ده كان سبب الهزة
       if (st.n >= st.list.length) { sent.remove(); if (Q._io) { Q._io.disconnect(); Q._io = null; } }
     };
     if (!('IntersectionObserver' in window)) { while (st.n < st.list.length) fill(); return; }
