@@ -236,7 +236,10 @@
       // بنحط رابط الصورة على طول (بدل ما نستنى الجافاسكريبت) — الصورة تظهر فورًا،
       // ولو كانت محفوظة على الموبايل النسخة المحلية بتحل مكانه
       const u0 = pubUrl(mp);
-      return `<img class="eqi ph"${u0 ? ` src="${e(u0)}"` : ''} data-p="${e(mp)}" data-ci="0" data-id="${e(r.id)}" data-fb="${PHFB}" onerror="A.phFail(this)">`;
+      // لو صورته مش موجودة على السيرفر: نعرض صورة الكتالوج بدلها بدل مربع فاضي
+      const cat = r.img_thumb || r.img_inline || '';
+      const fb = cat || PHFB;
+      return `<img class="eqi ph"${u0 ? ` src="${e(u0)}"` : ''} data-p="${e(mp)}" data-ci="0" data-id="${e(r.id)}" data-fb="${e(fb)}" onerror="A.phFail(this)">`;
     }
     // شال صورته بنفسه؟ يبقى مفيش صورة الكتالوج القديمة ترجع
     if (NOPH(r.id)) return '<div class="eqi eqn">لا توجد صورة</div>';
@@ -749,7 +752,7 @@
       b.style.transition = 'transform .42s cubic-bezier(.4,0,.2,1),opacity .42s ease';
       b.style.transform = 'scale(.35)'; b.style.opacity = '0';
       setTimeout(() => { b.style.display = 'none'; }, 430);
-    }, 800);
+    }, 900);
   };
   // تحميل ملف كبير مع متابعة البايتات اللي نزلت (عشان النسبة تتحرك من أول لحظة)
   const dlLoadScript = url => new Promise(res => {
@@ -991,7 +994,7 @@
     page(
       'المخزن',
       `${eq.length + its.length} معدة في المخزن`,
-      `<div style="padding:10px 14px 0"><div class=sm style="line-height:1.7;margin-bottom:8px">كل اللي في المخزن في مكان واحد، مقسوم أقسام: الصورة والشرح، والرصيد والـ SN/PN والرف. أي معدة هنا بتتعامل كأنها في المخزن، وبتقارن بيها الصورة لما تصوّر.</div>${Extras.qrBtn()}<div id=dlbtn onclick="A.eqDlAll()" title="نزّل كل الصور" style="position:fixed;left:18px;top:calc(32px + var(--sbh,0px));z-index:9998;width:44px;height:44px;border-radius:50%;background:#0F1B2D;color:#fff;display:none;align-items:center;justify-content:center;box-shadow:0 10px 24px rgba(15,27,45,.34);cursor:pointer;-webkit-tap-highlight-color:transparent"><svg width=18 height=18 viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11"/><path d="M7 11l5 5 5-5"/><path d="M5 20h14"/></svg></div><input placeholder="ابحث: اسم، SN، PN، مقاس..." value="${e(MQ)}" oninput="A.eqM(this.value)">${chips}</div><div class=eqg id=eql style="margin-top:8px">${body}</div>${Q._more ? '<div id=eqsent style="height:1px"></div>' : ''}${ADD_FAB}`
+      `<div style="padding:10px 14px 0"><div class=sm style="line-height:1.7;margin-bottom:8px">كل اللي في المخزن في مكان واحد، مقسوم أقسام: الصورة والشرح، والرصيد والـ SN/PN والرف. أي معدة هنا بتتعامل كأنها في المخزن، وبتقارن بيها الصورة لما تصوّر.</div>${Extras.qrBtn()}<div id=dlbtn onclick="A.eqDlAll()" title="نزّل كل الصور" style="position:fixed;left:18px;top:calc(32px + var(--sbh,0px));z-index:9998;width:44px;height:44px;border-radius:50%;background:#0F1B2D;color:#fff;display:none;align-items:center;justify-content:center;box-shadow:0 10px 24px rgba(15,27,45,.34);cursor:pointer;-webkit-tap-highlight-color:transparent"><b id=dlb-t style="font:800 11px/1 system-ui,-apple-system,sans-serif;letter-spacing:-.3px"></b></div><input placeholder="ابحث: اسم، SN، PN، مقاس..." value="${e(MQ)}" oninput="A.eqM(this.value)">${chips}</div><div class=eqg id=eql style="margin-top:8px">${body}</div>${Q._more ? '<div id=eqsent style="height:1px"></div>' : ''}${ADD_FAB}`
       , true
     );
     // الصور اللي متخزنة على الموبايل بتوصل أسرع من رسم القايمة، فبتتلزق هنا بعد الرسم على طول.
