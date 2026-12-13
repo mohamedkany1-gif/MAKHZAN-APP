@@ -1,5 +1,5 @@
 (function () {
-  window.APP_VER = 'v290';
+  window.APP_VER = 'v291';
   const e = U.e, app = document.getElementById('app');
   const S = { items: [], ids: [], docs: [], lines: [], settings: {}, F: null, filter: 'all', q: '', iq: '', itype: '', sq: '', tplOpen: false };
   const A = window.A = window.A || {};
@@ -387,7 +387,11 @@
   } catch (x) { }
   // الضغط على حرف الـ ك في الرئيسية: يقلب بين أونلاين وأوفلاين
   let OFF_T = 0;
-  A.netTgl = () => guard(async () => {
+  let NETT_LAST = 0;
+  A.netTgl = () => {
+    const now = Date.now();
+    if (now - NETT_LAST < 700) return; NETT_LAST = now;
+    return guard(async () => {
     if (window.DB && DB.offline && DB.offline()) {
       DB.setOffline(false);
       toast('أونلاين · بنرفع اللي اتحفظ', 4000);
@@ -398,7 +402,8 @@
       try { DB.warm().then(n => { try { if (window.DB && DB.offline() && typeof route === 'function') route(); } catch (x) { } }).catch(() => { }); } catch (x) { }
     }
     home();
-  });
+    });
+  };
   // النت رجع والسيرفر رد: نطفي الأوفلاين ونرفع الطابور — من غير أي رسالة على الشاشة
   window.addEventListener('offrecover', () => {
     setTimeout(() => { try { DB.flush(true).catch(() => { }); } catch (x) { } }, 600);
@@ -1637,7 +1642,6 @@ ${!i.isNew ? Extras.timeline(i) : ''}
     const pendCard = ''; // الكارت ده اتشال بناءً على طلبه: الرفع بيحصل لوحده
     const cards = `
 ${pendCard}${Extras.settingsCard()}
-<div class=card><div class=hd><b>وضع الأوفلاين</b><span class="chip${DB.offline() ? ' on' : ''}" style="margin:0" onclick="A.netTgl()">${DB.offline() ? 'شغال — دوس للرجوع أونلاين' : 'مقفول — دوس للتشغيل'}</span></div><div class=sm style="margin-top:6px">وانت أوفلاين: تقرا وتكتب عادي، وكل حاجة بتتحفظ على الموبايل، وأول ما النت يرجع بتترفع لوحدها.</div></div>
 <div class=card><div class=hd><b>النسخ الاحتياطي</b><span class=sm>${bl.length ? 'آخر: ' + new Date(bl[0].created_at).toLocaleString('ar-EG') : 'مفيش'}</span></div>
 <div class=sm style="margin:6px 0">نسخة تلقائية يومية + نسخة قبل أي استعادة. الأذون المحذوفة بتروح للسلة بس.</div>
 <button class="btn sm" onclick="A.backupNow()">نسخة دلوقتي</button><button class="btn sm sec" onclick="A.fullExport()">تصدير كامل (ZIP)</button>
@@ -1683,13 +1687,19 @@ ${DB.mode === 'cloud' ? '<div class=card><button class="btn sm sec" onclick="A.c
   };
   const SECS = [['cloud', 'إدارة المستخدمين', 'user'], ['late', 'تنبيه العهدة المتأخرة', 'bell'], ['backup', 'النسخ الاحتياطي والاستعادة', 'save'], ['draft', 'الحفظ التلقائي للمسودات', 'disk'], ['tpl', 'قالب الطباعة', 'doc'], ['xl', 'إكسيل (استيراد وتصدير)', 'xl'], ['vision', 'التعرف على الصور', 'cam'], ['trash', 'السلة', 'bin'], ['acct', 'الحساب والأمان', 'user'], ['about', 'عن البرنامج', 'user']];
   const SECK = { late: 'تنبيه العهدة', backup: 'النسخ الاحتياطي', tpl: 'قالب الطباعة', xl: 'إكسيل', vision: 'الصور', trash: 'السلة', acct: 'الحساب' };
-  A.secT = k => { S.secOpen = S.secOpen || {}; S.secOpen[k] = !S.secOpen[k]; const b = document.getElementById('acs_' + k), r = document.getElementById('acr_' + k); if (b) b.hidden = !S.secOpen[k]; if (r) r.classList.toggle('on', !!S.secOpen[k]); };
+  A.secT = k => {
+    S.secOpen = S.secOpen || {}; S.secOpen[k] = !S.secOpen[k];
+    const b = document.getElementById('acs_' + k), r = document.getElementById('acr_' + k);
+    if (b) { try { b.hidden = !S.secOpen[k]; b.style.display = S.secOpen[k] ? '' : 'none'; } catch (x) { } }
+    if (r) r.classList.toggle('on', !!S.secOpen[k]);
+    try { if (S.secOpen[k] && b && b.scrollIntoView) setTimeout(() => { try { b.scrollIntoView({ block: 'nearest' }); } catch (x) { } }, 60); } catch (x) { }
+  };
   A.acctPage = function (cards) {
     const tmp = document.createElement('div'); tmp.innerHTML = cards; const by = {};
     const kw = { late: ['تنبيه العهدة'], draft: ['الحفظ التلقائي'], about: ['عن البرنامج'], backup: ['النسخ الاحتياطي'], tpl: ['قالب الطباعة'], xl: ['إكسيل'], vision: ['تمييز الصور', 'التعرف على الصور'], trash: ['السلة'], acct: ['الحساب'] };
     Array.from(tmp.children).forEach(c => { const tx = (c.querySelector('b') || c).textContent || ''; const k = Object.keys(kw).find(k => kw[k].some(w => tx.indexOf(w) >= 0)); if (k) by[k] = (by[k] || '') + c.outerHTML; else by.other = (by.other || '') + c.outerHTML; });
     const cloud = DB.mode === 'cloud'; S.secOpen = S.secOpen || {}; by.cloud = A.cloudCard();
-    const rows = SECS.filter(s => by[s[0]]).map(s => `<div class="acr${S.secOpen[s[0]] ? ' on' : ''}" id=acr_${s[0]} onclick="A.secT('${s[0]}')"><span class=aci>${AI[s[2]]}</span><span class=acl>${s[1]}</span><span class=acc>${AI.chev}</span></div><div class=acb id=acs_${s[0]} ${S.secOpen[s[0]] ? '' : 'hidden'}>${by[s[0]]}</div>`).join('');
+    const rows = SECS.filter(s => by[s[0]]).map(s => `<div class="acr${S.secOpen[s[0]] ? ' on' : ''}" id=acr_${s[0]} onclick="A.secT('${s[0]}')"><span class=aci>${AI[s[2]]}</span><span class=acl>${s[1]}</span><span class=acc>${AI.chev}</span></div><div class=acb id=acs_${s[0]} ${S.secOpen[s[0]] ? '' : 'hidden'} style="${S.secOpen[s[0]] ? '' : 'display:none'}">${by[s[0]]}</div>`).join('');
     return `<div class=top><h1>حسابي</h1></div>
 <div class=acp><div class=acn>${e(ownerName())}</div><div class=acm>${cloud ? e((DB.user || {}).email || "") : 'مدير المخزن · نسخة تجريبية على الموبايل'}</div><div class=acpill>المخزن الرئيسي</div></div>
 <div class=acg>${rows}</div>${by.other || ''}
