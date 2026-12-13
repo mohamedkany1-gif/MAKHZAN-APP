@@ -1,5 +1,5 @@
 (function () {
-  window.APP_VER = 'v333';
+  window.APP_VER = 'v339';
   const e = U.e, app = document.getElementById('app');
   const S = { items: [], ids: [], docs: [], lines: [], settings: {}, F: null, filter: 'all', q: '', iq: '', itype: '', sq: '', tplOpen: false };
   const A = window.A = window.A || {};
@@ -162,7 +162,8 @@
         const cached = PERF.photoUrls.get(path);
         if (cached) { im.src = cached; im.dataset.loaded = '1'; return; }
         // العلامة بتتحط بعد ما الصورة توصل فعلاً، عشان اللي يفشل يتجرّب تاني في الرسمة اللي بعدها
-        if (!PERF.photoJobs.has(path)) PERF.photoJobs.set(path, Promise.resolve(DB.photoLocal ? DB.photoLocal(path) : DB.photoUrl(path)).then(u => { if (u) PERF.photoUrls.set(path, u); return u || ''; }).catch(() => '').finally(() => { PERF.photoJobs.delete(path); }));
+        // الرسم بياخد من الموبايل بس. التحميل من السيرفر بيحصل من زرار التحميل، مش من فتح البرنامج
+        if (!PERF.photoJobs.has(path)) PERF.photoJobs.set(path, Promise.resolve(DB.phLocalOnly ? DB.phLocalOnly(path) : '').then(u => { if (u) PERF.photoUrls.set(path, u); return u || ''; }).catch(() => '').finally(() => { PERF.photoJobs.delete(path); }));
         PERF.photoJobs.get(path).then(u => {
           if (!im.isConnected) return;
           if (u) { im.src = u; im.dataset.loaded = '1'; try { const id0 = im.dataset.id; if (id0 && DB.phOkSet) DB.phOkSet(id0); } catch (x) { } return; }

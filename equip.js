@@ -236,10 +236,12 @@
       // بنحط رابط الصورة على طول (بدل ما نستنى الجافاسكريبت) — الصورة تظهر فورًا،
       // ولو كانت محفوظة على الموبايل النسخة المحلية بتحل مكانه
       const u0 = pubUrl(mp);
-      // لو صورته مش موجودة على السيرفر: نعرض صورة الكتالوج بدلها بدل مربع فاضي
+      // صورة الكتالوج تظهر على طول لو موجودة، وصورة المعدة هي اللي تغلبها لما توصل.
+      // كده لو صورة المعدة مش موجودة على السيرفر، الكارت بيفضل فيه صورة بدل مربع فاضي
       const cat = r.img_thumb || r.img_inline || '';
+      const first = cat || u0;
       const fb = cat || PHFB;
-      return `<img class="eqi ph"${u0 ? ` src="${e(u0)}"` : ''} data-p="${e(mp)}" data-ci="0" data-id="${e(r.id)}" data-fb="${e(fb)}" onerror="A.phFail(this)">`;
+      return `<img class="eqi ph"${first ? ` src="${e(first)}"` : ''} data-p="${e(mp)}" data-ci="0" data-id="${e(r.id)}" data-fb="${e(fb)}" onerror="A.phFail(this)">`;
     }
     // شال صورته بنفسه؟ يبقى مفيش صورة الكتالوج القديمة ترجع
     if (NOPH(r.id)) return '<div class="eqi eqn">لا توجد صورة</div>';
@@ -530,6 +532,13 @@
       const u1 = IMG_BASE + name + '.js' + (force ? ('?v=' + Date.now()) : '');
       if (await loadScript(u1)) return true;
     } catch (e) { }
+    // مفيش نت وقت التحديث؟ نرجع لآخر نسخة سليمة محفوظة بدل ما نسيب الصور فاضية
+    if (force) {
+      try {
+        const old = (window.DB && DB.kvGet) ? await DB.kvGet(key) : null;
+        if (old) { try { if (await runScriptText(old, name)) return true; } catch (e) { } }
+      } catch (e) { }
+    }
     try {
       const r = await fetch(IMG_BASE + name + '.js', { cache: force ? 'no-store' : 'force-cache' });
       if (!r.ok) throw new Error('http ' + r.status);
@@ -643,15 +652,15 @@
   try { window.addEventListener('online', () => { try { Q.retryMissing(); } catch (x) { } }); } catch (x) { }
   try { document.addEventListener('visibilitychange', () => { if (!document.hidden) { try { Q.retryMissing(); } catch (x) { } } }); } catch (x) { }
 
-  Q.loadImg = (n, quiet) => {
-    if (IMG_P[n]) return IMG_P[n];
+  Q.loadImg = (n, quiet, force) => {
+    if (IMG_P[n] && !force) return IMG_P[n];
     IMG_P[n] = (async () => {
       let ok = false;
       // ٣ محاولات: النت بيفصل ويرجع، والملف اللي فشل مايخليش الصنف من غير صورة للأبد
       for (let k = 0; k < 3 && !ok; k++) {
         try {
           if (!quiet) DL.start();
-          ok = await Q.mediaText('cat_img_' + n, quiet);
+          ok = await Q.mediaText('cat_img_' + n, quiet, force);
           if (ok) { try { Q.patchImgs(); } catch (x) { } }
         } catch (e) { }
         if (!ok) await new Promise(r => setTimeout(r, 900 * (k + 1)));
@@ -687,6 +696,8 @@
       }
     }, 500);
     if (/^#\/equip\/[^/]+$/.test(location.hash)) { try { const id = location.hash.split('/')[2]; if (ids.has(id)) view(id); } catch (x) { } }
+    // الزرار بيقرر يظهر ولا لأ بعد أي تحديث للكروت
+    try { Q.dlSync(); } catch (x) { }
   };
 
   Q.loadAllImgs = async () => {
@@ -723,7 +734,6 @@
     const b = document.getElementById('dlbtn'); if (!b) return;
     // لسه مفيش معدات محمّلة؟ نستنى ونشوف تاني بدل ما نخفي الزرار نهائي
     try { if (!(S().equip || []).length) { setTimeout(() => { try { Q.dlSync(); } catch (x) { } }, 1200); return; } } catch (x) { }
-    if (dlIsDone()) { b.style.display = 'none'; return; }
     // الزرار بيظهر بس لو فيه صور لسه مش متحمّلة على الموبايل، وبيختفي أول ما تنزل
     let need = false;
     try {
@@ -816,9 +826,9 @@
       await sizeJob;
       // 2) المصغّرات، وبعدها الصور الكاملة
       // 3) ملفات الكتالوج — بتتحفظ على الموبايل وبتفضل لغاية ما يمسح الكاش
-      if (needT) { if (await Q.mediaText('equip_thumb', true)) { try { applyMedia(TH(), false); } catch (e) { } } }
-      if (needM) { if (await Q.mediaText('equip_media', true)) { try { applyMedia(window.EQUIP_MEDIA, true); } catch (e) { } } }
-      for (let k = 0; k < IMG_SECS.length; k++) { try { await Q.loadImg(k, true); } catch (e) { } }
+      if (needT) { if (await Q.mediaText('equip_thumb', true, true)) { try { applyMedia(TH(), false); } catch (e) { } } }
+      if (needM) { if (await Q.mediaText('equip_media', true, true)) { try { applyMedia(window.EQUIP_MEDIA, true); } catch (e) { } } }
+      for (let k = 0; k < IMG_SECS.length; k++) { try { await Q.loadImg(k, true, true); } catch (e) { } }
       try { if (/^#\/equip\/[^/]+$/.test(location.hash)) view(location.hash.split('/')[2]); } catch (e) { }
       IMGS_SET(1);
       DL.done();
@@ -1272,11 +1282,13 @@
     try {
       const rows = (S().equip || []).filter(r => { const p0 = r && PH(r)[0]; return !!(r && p0 && !((DB.phIdGet && DB.phIdGet(r.id, p0)) || (DB.phOkGet && DB.phOkGet(r.id)))); });
       for (const r of rows) {
-        const d = await DB.inlineOwn(r);
+        const p0 = PH(r)[0];
+        // من الموبايل بس: مفيش أي طلب للسيرفر وقت الفتح — التحميل بيحصل من الزرار بس
+        const d = await (DB.phLocalOnly ? DB.phLocalOnly(p0) : '');
         if (!d) continue;
         try {
           document.querySelectorAll('img[data-p]').forEach(im => {
-            if (im.dataset.p === r.image_path) { im.src = d; im.removeAttribute('data-p'); im.dataset.loaded = '1'; }
+            if (im.dataset.p === p0) { im.src = d; im.removeAttribute('data-p'); im.dataset.loaded = '1'; }
           });
         } catch (x) { }
       }
@@ -1771,26 +1783,36 @@
     }, { passive: true });
   }
 
-  // فتح الكارت على لمسة واحدة: لو القايمة اتعاد رسمها بين الضغطة والرفع، الضغطة ما كانتش بتتحسب وكنت بتدوس تاني
+  // فتح الكارت على لمسة واحدة: لو القايمة اتعاد رسمها بين الضغطة والرفع، الضغطة ما كانتش بتتحسب وكنت بتدوس تاني.
+  // لكن لازم ما يفتحش كارت لوحده: بنتأكد إن الصباع لسه على نفس الكارت، وإن اللمسة مش على زرار جواه،
+  // وإن البرنامج مش لسه بيفتح، وإن الشاشة لسه قايمة المخزن.
   (function () {
     let T = null;
-    const idOf = el => { const c = el && el.closest && el.closest('.eqc'); const m = c && /A\.go\('([^']+)'\)/.exec(c.getAttribute('onclick') || ''); return m ? m[1] : null; };
+    const cardOf = el => (el && el.closest) ? el.closest('.eqc') : null;
+    const idOfCard = c => { const m = c && /A\.go\('([^']+)'\)/.exec(c.getAttribute('onclick') || ''); return m ? m[1] : null; };
     document.addEventListener('touchstart', ev => {
-      const t = ev.touches[0]; const h = idOf(ev.target);
-      T = h && ev.touches.length === 1 ? { h, x: t.clientX, y: t.clientY, t: Date.now(), sy: window.scrollY } : null;
-      try { const c = ev.target.closest && ev.target.closest('.eqc'); if (c) c.classList.add('eqp'); } catch (x) { }
+      T = null;
+      const card = cardOf(ev.target);
+      if (!card || ev.touches.length !== 1) return;
+      const inner = ev.target.closest && ev.target.closest('button,.btn,[onclick]');
+      if (inner && inner !== card) return;
+      const t = ev.touches[0];
+      T = { card: card, h: idOfCard(card), x: t.clientX, y: t.clientY, t: Date.now() };
+      try { card.classList.add('eqp'); } catch (x) { }
     }, { passive: true });
     const clr = () => { try { document.querySelectorAll('.eqp').forEach(c => c.classList.remove('eqp')); } catch (x) { } };
     document.addEventListener('touchmove', clr, { passive: true });
     document.addEventListener('touchcancel', () => { T = null; clr(); }, { passive: true });
     document.addEventListener('touchend', ev => {
       clr();
-      const s0 = T; T = null; if (!s0) return;
+      const s0 = T; T = null;
+      if (!s0 || !s0.h) return;
+      if (window.__LAUNCH) return;
       const t = ev.changedTouches[0];
-      // حركة الصباع بس هي اللي تلغي الضغطة. مدة الضغطة وتغيّر مكان الصفحة (الصور بتحمّل فبتزحزح القايمة)
-      // كانوا بيلغوا أول ضغطة بعد أي تحديث للقايمة — فالكارت ما كانش بيفتح غير من تاني ضغطة
-      if (Math.abs(t.clientX - s0.x) > 12 || Math.abs(t.clientY - s0.y) > 12 || Date.now() - s0.t > 900) return;
-      if (location.hash !== s0.h) A.go(s0.h);
+      if (Math.abs(t.clientX - s0.x) > 12 || Math.abs(t.clientY - s0.y) > 12 || Date.now() - s0.t > 600) return;
+      if (!s0.card.isConnected) return;
+      if ((location.hash || '') !== '#/items') return;
+      A.go(s0.h);
     }, { passive: true });
   })();
 

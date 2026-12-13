@@ -25,6 +25,43 @@
       get(k) { return open().then(db => new Promise(res => { try { const q = db.transaction('kv').objectStore('kv').get(k); q.onsuccess = () => res(q.result); q.onerror = () => res(null); } catch (e) { res(null); } })).catch(() => null); }
     };
   })();
+  // ترحيل مرة واحدة: النسخ القديمة من الصور كانت بتتكتب في localStorage وتملّي المساحة،
+  // فلما تتملي كل العلامات (متحمّل/فشل/خلص) بتبوظ، فالزرار يرجع يعيد التحميل كل فتحة.
+  // مهم: بننقل النسخة الأول لـ IndexedDB ونتأكد إنها اتسجلت، وبعدها بس نمسحها من localStorage.
+  // مفيش مسح لأي صورة مش موجود لها نسخة تانية — صور محمد اللي رفعها ما بتضيعش.
+  DB.phMigrate = async function () {
+    try {
+      if (localStorage.getItem('sg_ph_purge') === '3') return;
+      const keys = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i) || '';
+        if (k.indexOf('phid:') === 0) keys.push(k);
+        else if (k.indexOf('ph:') === 0 && k.slice(-2) !== ':t') keys.push(k);
+      }
+      for (const k of keys) {
+        try {
+          const val = localStorage.getItem(k);
+          if (!val || val.indexOf('data:') !== 0) { try { localStorage.removeItem(k); } catch (e) { } continue; }
+          const path = k.indexOf('phid:') === 0
+            ? (localStorage.getItem(k.replace('phid:', 'phidp:')) || '')
+            : k.slice(3);
+          if (!path) continue; // مفيش مسار نربطه بيه: نسيبها زي ما هي
+          let have = null;
+          try { have = await KV.get('pb2:' + path); } catch (e) { have = null; }
+          if (!have) {
+            let bl = null;
+            try { bl = await (await fetch(val)).blob(); } catch (e) { bl = null; }
+            if (bl && bl.size) { try { await KV.put('pb2:' + path, bl); } catch (e) { } }
+            try { have = await KV.get('pb2:' + path); } catch (e) { have = null; }
+          }
+          // اتأكدنا إن فيه نسخة في IndexedDB؟ ساعتها نمسح نسخة localStorage
+          if (have) { try { localStorage.removeItem(k); } catch (e) { } }
+        } catch (e) { }
+      }
+      try { localStorage.setItem('sg_ph_purge', '3'); } catch (e) { }
+    } catch (e) { }
+  };
+  setTimeout(() => { try { DB.phMigrate(); } catch (e) { } }, 1500);
   DB.kvPut = (k, v) => KV.put(k, v);
   DB.kvGet = k => KV.get(k);
 
@@ -664,8 +701,10 @@
     try {
       const u = await DB.photoUrl(path);
       if (!u) return '';
-      const r = await fetch(u);
-      if (!(r && r.ok)) return ''; // التحميل فشل (الملف مش موجود): ما نعتبرهاش محفوظة
+      let r = null;
+      try { r = await fetch(u); }
+      catch (e) { try { window.__phNetFail = true; } catch (x) { } return ''; } // الشبكة وقعت: ده فشل تحميل مش ملف ناقص
+      if (!(r && r.ok)) return ''; // الملف مش موجود على السيرفر: ما نعتبرهاش محفوظة
       try {
         const bl = await r.blob();
         // بنستنى الكتابة تخلص: قبل كده كانت الكتابة ماشية في الهوا وبتضيع لو الصفحة اتقفلت
@@ -679,6 +718,13 @@
     } catch (x) { return ''; }
   };
 
+  // الصورة المحفوظة على الموبايل بس — من غير أي طلب للسيرفر.
+  // ده اللي بيرسم الكروت عند الفتح، عشان فتح البرنامج ما يشغّلش أي تحميل
+  DB.phLocalOnly = async function (path) {
+    if (!path) return '';
+    try { const b = await KV.get('pb2:' + path); if (b) return blobUrl(path, b); } catch (x) { }
+    return '';
+  };
   // حفظ نسخة محلية من أي صورة اترفعت، عشان تفتح من غير نت من أول لحظة
   DB.pbSave = function (key, blob) { try { return KV.put('pb2:' + key, blob); } catch (x) { } };
   DB.pbDel = function (key) { try { return KV.put('pb2:' + key, null); } catch (x) { } };
