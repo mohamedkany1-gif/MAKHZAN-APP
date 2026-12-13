@@ -1,5 +1,5 @@
 (function () {
-  window.APP_VER = 'v291';
+  window.APP_VER = 'v297';
   const e = U.e, app = document.getElementById('app');
   const S = { items: [], ids: [], docs: [], lines: [], settings: {}, F: null, filter: 'all', q: '', iq: '', itype: '', sq: '', tplOpen: false };
   const A = window.A = window.A || {};
@@ -296,6 +296,20 @@
     if (deep && fresh) { history.replaceState(null, '', location.pathname + location.search + '#/items'); }
     else if (deep) { location.replace(location.pathname + location.search + '#/items'); }
   } catch (x) { }
+  // رجوع للبرنامج بعد غياب: ما يفتحش على كارت معدة كان مفتوح — يبدأ من قايمة المخزن
+  try {
+    let HID_AT = 0;
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) { HID_AT = Date.now(); return; }
+      const away = HID_AT ? Date.now() - HID_AT : 0;
+      if (away < 4 * 60 * 1000) return;
+      const h = location.hash || '';
+      if (/^#\/(equip|item|doc|types)\/./.test(h)) {
+        try { history.replaceState(null, '', location.pathname + location.search + '#/items'); } catch (x) { }
+        try { if (typeof route === 'function') route(); } catch (x) { }
+      }
+    });
+  } catch (x) { }
   A.go = h => {
     if (location.hash !== h) { location.hash = h; return; }
     if (GOING) return;
@@ -388,17 +402,35 @@
   // الضغط على حرف الـ ك في الرئيسية: يقلب بين أونلاين وأوفلاين
   let OFF_T = 0;
   let NETT_LAST = 0;
+  // تفويض الضغط: لو الأيقونة اتعاد رسمها، الضغطة توصل برضه
+  try {
+    document.addEventListener('click', ev => {
+      const a = ev.target && ev.target.closest && ev.target.closest('.hv-av');
+      if (!a) return;
+      try { A.netTgl(); } catch (x) { }
+    }, true);
+  } catch (x) { }
   A.netTgl = () => {
     const now = Date.now();
     if (now - NETT_LAST < 700) return; NETT_LAST = now;
+    try { toast(DB.offline() ? 'برجوعك أونلاين…' : 'بشغّل وضع الأوفلاين…', 1500); } catch (x) { }
     return guard(async () => {
+    const paintAv = () => {
+      try {
+        const av = document.querySelector('.hv-av'); if (!av) return;
+        const off = !!(window.DB && DB.offline && DB.offline());
+        av.classList.remove('avok'); av.classList.toggle('off', off);
+      } catch (x) { }
+    };
     if (window.DB && DB.offline && DB.offline()) {
-      DB.setOffline(false);
-      toast('أونلاين · بنرفع اللي اتحفظ', 4000);
+      DB.setOffline(false, true);
+      paintAv();
+      toast('انت على وضع الأونلاين ✓', 4000);
       setTimeout(() => { try { DB.flush().then(n => { if (n) toast('اترفع ' + n + ' حاجة على السيرفر ✓', 4000); }); } catch (x) { } }, 400);
     } else {
-      DB.setOffline(true);
-      toast('وضع أوفلاين · الإذن يتحفظ على الموبايل وهيتسجل لما النت يرجع', 6000);
+      DB.setOffline(true, true);
+      paintAv();
+      toast('انت على وضع الأوفلاين · كل حاجة بتتحفظ على الموبايل وهتترفع لما النت يرجع', 5000);
       try { DB.warm().then(n => { try { if (window.DB && DB.offline() && typeof route === 'function') route(); } catch (x) { } }).catch(() => { }); } catch (x) { }
     }
     home();

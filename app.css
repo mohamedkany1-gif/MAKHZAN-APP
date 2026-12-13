@@ -576,6 +576,7 @@ input,textarea,select,[contenteditable="true"]{-webkit-user-select:text;user-sel
 .hv-av.off .av-k{transform:rotate(360deg) scale(.1);opacity:0}
 .hv-av.off .av-d{transform:rotate(360deg) scale(1);opacity:1}
 .hv-av.avok .av-d{background:#22C55E}
+.hv-av.off .av-d{background:#EF4444}
 
 .mvp{direction:rtl;font-family:'Noto Sans Arabic',Arial,sans-serif;color:#0F1B2D;padding:34px 36px;background:#fff}
 .mvh{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:4px solid #F59E0B;padding-bottom:12px}

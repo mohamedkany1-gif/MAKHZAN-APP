@@ -93,7 +93,7 @@
     // a dead connection must fail with an error instead of waiting forever (uploads are left alone)
     const tfetch = (u, o) => {
       // أي طلب للسيرفر رد = النت شغال، فبنطفي علامة الأوفلاين لو كانت عالقة
-      const alive = () => { try { if (DB.offline()) { DB.setOffline(false); window.dispatchEvent(new Event('offrecover')); } } catch (x) { } };
+      const alive = () => { try { if (DB.offline() && !DB.offManual()) { DB.setOffline(false); window.dispatchEvent(new Event('offrecover')); } } catch (x) { } };
       if (/\/storage\/v1\//.test(String(u && u.url || u))) return fetch(u, o).then(r => { if (r) alive(); return r; });
       const ac = new AbortController(), tm = setTimeout(() => ac.abort(), 30000);
       if (o && o.signal) o.signal.addEventListener('abort', () => ac.abort());
@@ -252,8 +252,12 @@
     try { const d = await sb.from('settings').select('data').eq('workspace_id', DB.ws).maybeSingle(); if (d && !d.error) { const c = cGet(); c._settings = (d.data && d.data.data) || {}; cSet(c); } } catch (e) { }
     return n;
   };
-  DB.setOffline = on => {
+  // وضع اختاره محمد بنفسه: يفضل ثابت لحد ما هو يغيّره (الرجوع التلقائي ما يلغيهوش)
+  const OFMK = 'sg_offm';
+  DB.offManual = () => { try { return localStorage.getItem(OFMK) === '1'; } catch (x) { return false; } };
+  DB.setOffline = (on, manual) => {
     lsW(OFFK, !!on);
+    try { if (manual) { if (on) localStorage.setItem(OFMK, '1'); else localStorage.removeItem(OFMK); } } catch (x) { }
     if (!on) setTimeout(() => { DB.flush().catch(() => { }); }, 60);
     offFire();
   };
@@ -284,7 +288,7 @@
     OFF_PROBE = Date.now();
     try {
       const r = await sb.from(t).select('id').limit(1);
-      if (r && (r.data || r.error)) DB.setOffline(false);
+      if (r && (r.data || r.error) && !DB.offManual()) DB.setOffline(false);
     } catch (e) { }
   }
   DB.list = async function (t) {
