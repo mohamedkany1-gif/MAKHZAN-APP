@@ -482,6 +482,12 @@
     if (txt) {
       try { if (await runScriptText(txt, name)) return true; } catch (e) { }
     }
+    // الطريق الأساسي: <script src> عادي — المتصفح بيحفظه، والـService Worker بيخزّنه، فبيشتغل أوفلاين.
+    // (الطريقة القديمة كانت بتنزّل الملف نص وتعمل له eval وتحفظه في IndexedDB — ولو الحفظ رجع false الصور ما كانتش بتظهر)
+    try {
+      const u1 = IMG_BASE + name + '.js' + (force ? ('?v=' + Date.now()) : '');
+      if (await loadScript(u1)) return true;
+    } catch (e) { }
     try {
       const r = await fetch(IMG_BASE + name + '.js', { cache: force ? 'no-store' : 'force-cache' });
       if (!r.ok) throw new Error('http ' + r.status);

@@ -572,7 +572,8 @@ ${jardPaper(false)}
   const CLOUD = () => DB && DB.mode === 'cloud';
   const lsGet = k => { try { const a = JSON.parse(localStorage.getItem(k) || '[]'); return Array.isArray(a) ? a : []; } catch (x) { return []; } };
   const lsSet = (k, a) => { try { localStorage.setItem(k, JSON.stringify(a)); } catch (x) { } };
-  let EXC = { items: null, moves: null };
+  // بنبدأ من اللي محفوظ على الموبايل على طول — عشان الصفحة ما تعلّقش على «بيحمّل الأصناف» لو السيرفر اتأخر
+  let EXC = { items: lsGet(EXI), moves: lsGet(EXK), loading: false };
   // سلة الإذن: البنود اللي اتأكدت بتتجمع هنا لحد ما يعمل إذن واحد بكلهم
   const EXCART = 'sg_ext_cart';
   const exCart = () => { try { const a = JSON.parse(localStorage.getItem(EXCART) || '[]'); return Array.isArray(a) ? a : []; } catch (x) { return []; } };
@@ -585,6 +586,7 @@ ${jardPaper(false)}
   A.exDir = t => { exDirSet(t); const y = window.scrollY || 0; H().toast(t === 'delivery' ? 'الإذن: خروج' : 'الإذن: دخول'); extPage(); const back = () => { try { window.scrollTo(0, y); } catch (x) { } }; requestAnimationFrame(back); setTimeout(back, 60); setTimeout(back, 200); };
   A.exPerm = () => { X.exPermOpen = !X.exPermOpen; const y = window.scrollY || 0; extPage(); const back = () => { try { window.scrollTo(0, y); } catch (x) { } }; requestAnimationFrame(back); setTimeout(back, 60); };
   async function exLoadItems() {
+    EXC.loading = true;
     if (CLOUD()) {
       try {
         const a = await DB.list('ext_items');
@@ -595,6 +597,7 @@ ${jardPaper(false)}
       } catch (x) { }
     }
     if (!EXC.items) EXC.items = lsGet(EXI);
+    EXC.loading = false;
     return EXC.items;
   }
   async function exLoadMoves() {
@@ -808,7 +811,7 @@ ${jardPaper(false)}
     ${exCart().length ? exCartCard() : ''}
     <div class=card>
       <div class=hd><b>الأصناف</b><span class=sm id=exq2n onclick="A.go('#/ext/list')" style="cursor:pointer">${its.length} · الكل ‹</span></div>
-      <div class=eqg style="padding:0">${its.length ? its.slice(0, 6).map(exCard).join('') : `<div class=sm style="padding:18px 2px;text-align:center;grid-column:1/-1">${EXC.items ? 'مفيش أصناف لسه. اضغط «صنف جديد».' : 'بيحمّل الأصناف…'}</div>`}</div>
+      <div class=eqg style="padding:0">${its.length ? its.slice(0, 6).map(exCard).join('') : `<div class=sm style="padding:18px 2px;text-align:center;grid-column:1/-1">${EXC.loading && !its.length ? 'بيحمّل الأصناف…' : 'لا يوجد أصناف'}</div>`}</div>
     </div>
     ${mv.length ? `<div class=card>
       <div class=hd><b>آخر الحركات</b><span class=sm onclick="A.go('#/ext/moves/all')" style="cursor:pointer">${mv.length} · الكل ‹</span></div>
@@ -818,7 +821,9 @@ ${jardPaper(false)}
       : `<div class=card style="text-align:center"><b style="font-size:13.5px">شغّل الكاميرا مرة واحدة</b><div class=sm style="margin:4px 0 10px">تنزيل صغير، وبعد كده الشغل كله بدون نت.</div><button class=btn id=exldbtn onclick="A.exLoad()">نزّل الموديل</button><div class=sm id=idmsg style="margin-top:8px"></div></div>`}
     </div>
     `, 'ext');
-    if (first && CLOUD()) Promise.all([exLoadItems(), exLoadMoves()]).then(() => { if ((location.hash || '').indexOf('#/ext') === 0) extPage(); });
+    // من غير سيرفر (أوفلاين أو نسخة على الموبايل): نعرض اللي محفوظ على طول بدل «بيحمّل» اللي مبيخلصش
+    try { if (!EXC.items) EXC.items = lsGet(EXI) || []; if (!EXC.moves) EXC.moves = lsGet(EXK) || []; } catch (x) { }
+    if (first && CLOUD()) Promise.race([Promise.all([exLoadItems(), exLoadMoves()]), new Promise(r => setTimeout(r, 6000))]).then(() => { if ((location.hash || '').indexOf('#/ext') === 0) extPage(); });
   }
   // بحث أصناف الخارجي: شريط تحت العنوان، والنتايج تظهر تحته على طول
   const exNorm = s => String(s == null ? '' : s).toLowerCase().replace(/[أإآٱ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه').replace(/[\u064B-\u0652]/g, '');
@@ -895,8 +900,9 @@ ${jardPaper(false)}
   }
   function exListPage() {
     const first = !EXC.hydrated; EXC.hydrated = true;
+    try { if (!EXC.items) EXC.items = lsGet(EXI) || []; } catch (x) { }
     const its = exItems();
-      const cards2 = its.length ? its.map(exCard).join('') : `<div class=sm style="padding:24px 10px;text-align:center;grid-column:1/-1">مفيش أصناف لسه.</div>`;
+      const cards2 = its.length ? its.map(exCard).join('') : `<div class=sm style="padding:24px 10px;text-align:center;grid-column:1/-1">لا يوجد أصناف</div>`;
       page('أصناف الخارجي', its.length + ' صنف مستقل عن المخزن الأساسي', `${'<div id=exdlbtn onclick="A.exRefresh()" title="تحديث القايمة + مزامنة الصور" style="position:fixed;left:18px;top:calc(32px + var(--sbh,0px));z-index:9998;width:44px;height:44px;border-radius:50%;background:#0F1B2D;color:#fff;display:flex;align-items:center;justify-content:center;box-shadow:0 10px 24px rgba(15,27,45,.34);cursor:pointer;-webkit-tap-highlight-color:transparent"><svg width=18 height=18 viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11"/><path d="M7 11l5 5 5-5"/><path d="M5 20h14"/></svg></div>'}<div id=exg class=eqg style="padding:0 14px 8px">${cards2}</div><div class=card><button class=btn onclick="A.go('#/ext/new')">ضيف صنف</button><button class="btn sec" style="margin-top:8px" onclick="A.go('#/ext')">رجوع</button></div>`, 'ext');
     if (first && CLOUD()) exLoadItems().then(() => { if ((location.hash || '').indexOf('#/ext') === 0) exListPage(); });
     try { if (DB.warmPhotos) DB.warmPhotos(its, 'photo_path'); } catch (x) { }

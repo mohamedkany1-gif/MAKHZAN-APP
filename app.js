@@ -1,5 +1,5 @@
 (function () {
-  window.APP_VER = 'v297';
+  window.APP_VER = 'v304';
   const e = U.e, app = document.getElementById('app');
   const S = { items: [], ids: [], docs: [], lines: [], settings: {}, F: null, filter: 'all', q: '', iq: '', itype: '', sq: '', tplOpen: false };
   const A = window.A = window.A || {};
@@ -302,9 +302,10 @@
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) { HID_AT = Date.now(); return; }
       const away = HID_AT ? Date.now() - HID_AT : 0;
-      if (away < 4 * 60 * 1000) return;
+      if (away < 3000) return;
       const h = location.hash || '';
-      if (/^#\/(equip|item|doc|types)\/./.test(h)) {
+      // كارت معدة فقط (مش إذن شغال عليه) — يرجع لقايمة المعدات
+      if (/^#\/equip\/[^/]+$/.test(h)) {
         try { history.replaceState(null, '', location.pathname + location.search + '#/items'); } catch (x) { }
         try { if (typeof route === 'function') route(); } catch (x) { }
       }
@@ -377,6 +378,8 @@
   A.phFail = function (el) {
     try {
       if (!el) return;
+      // صورة لسه مستنية hydrate (مفيش src خالص): مش فشل — لو دخلنا هنا نبقى بنلغي التحميل نفسه
+      if (!el.getAttribute('src')) return;
       if (el.dataset.fb) { el.src = el.dataset.fb; el.removeAttribute('data-fb'); el.removeAttribute('data-p'); return; }
       if (el.dataset.rt) return;
       el.dataset.rt = '1';
@@ -1872,6 +1875,8 @@ ${dev ? '' : '<div class=lgl><span onclick="A.forgot()">كلم مدير المخ
   A.chgPw = () => guard(async () => { const p = prompt('كلمة السر الجديدة (8 حروف على الأقل)'); if (!p) return; if (p.length < 8) return alert('قصيرة'); await DB.changePassword(p); toast('اتغيرت كلمة السر'); });
 
   async function boot() {
+    // البرنامج بيفتح على قايمة المعدات: لو الموبايل فتح على كارت معدة (من آخر مرة)، نرجّعه للقايمة قبل أي رسم
+    try { if (/^#\/equip\/[^/]+$/.test(location.hash || '')) history.replaceState(null, '', location.pathname + location.search + '#/items'); } catch (x) { }
     app.innerHTML = '<div class=card>بحمّل...<div id=bst class=sm style="margin-top:6px"></div></div>';
     let bootStep = 'بداية التشغيل';
     const bstep = n => { bootStep = n; const el = document.getElementById('bst'); if (el) el.textContent = n; };
