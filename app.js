@@ -1,5 +1,5 @@
 (function () {
-  window.APP_VER = 'v310';
+  window.APP_VER = 'v322';
   const e = U.e, app = document.getElementById('app');
   const S = { items: [], ids: [], docs: [], lines: [], settings: {}, F: null, filter: 'all', q: '', iq: '', itype: '', sq: '', tplOpen: false };
   const A = window.A = window.A || {};
@@ -360,7 +360,8 @@
 
   // the home avatar letter: green while the server is actually reachable. Any real connection failure spins it into a red dot at once; a light check every 12s (4s timeout, never blocks the UI) brings it back with the same sequence. navigator.onLine stays an extra signal
   let NT = [], SRV = true, SRV_SEQ = 0;
-  const netDown = () => (window.DB && DB.offline && DB.offline()) || navigator.onLine === false || !SRV;
+  // النقطة الحمرا = أوفلاين فعلاً. مبنربطهاش بنتيجة فحص السيرفر عشان ما تفضلش حمرا وهو أونلاين
+  const netDown = () => (window.DB && DB.offline && DB.offline()) || navigator.onLine === false;
   const netTint = () => {
     try {
       NT.forEach(clearTimeout); NT = [];
@@ -368,9 +369,9 @@
       if (netDown()) { avs.forEach(x => { x.classList.remove('avok'); x.classList.add('off'); }); return; }
       if (!avs.some(x => x.classList.contains('off'))) { avs.forEach(x => x.classList.remove('avok')); return; }
       // connection is back: red dot stays a moment, turns green, then spins back into the letter
-      NT.push(setTimeout(() => avs.forEach(x => x.classList.add('avok')), 400));
-      NT.push(setTimeout(() => avs.forEach(x => x.classList.remove('off')), 1200));
-      NT.push(setTimeout(() => avs.forEach(x => x.classList.remove('avok')), 1900));
+      NT.push(setTimeout(() => avs.forEach(x => x.classList.add('avok')), 120));
+      NT.push(setTimeout(() => avs.forEach(x => x.classList.remove('off')), 450));
+      NT.push(setTimeout(() => avs.forEach(x => x.classList.remove('avok')), 820));
     } catch (x) { }
   };
   const netSet = ok => { try { SRV = ok !== false; netTint(); } catch (x) { } };
@@ -456,16 +457,29 @@
     try { const d = (e && e.detail) || {}; if (d.done) toast('اترفع ' + d.done + ' حاجة على السيرفر ✓', 4500); if (d.left) toast('فاضل ' + d.left + ' مستنيين الرفع' + (d.err ? ' · ' + String(d.err).slice(0, 70) : ''), 8000); } catch (x) { }
   });
   // مش بنحول أحمر غير لما السيرفر يفشل مرتين ورا بعض، عشان أول فحص على نت بطيء ميعملش وميض أوفلاين
-  let SRV_FAIL = 0;
-  const srvCheck = async () => {
-    if (navigator.onLine === false || document.hidden) return;
-    const seq = ++SRV_SEQ;
+  let SRV_FAIL = 0, SRV_BUSY = false;
+  // نجاح أي فحص = النت رجع: بنطفي علامة الأوفلاين (إلا لو محمد اختارها بإيده) فالنقطة بتبقى خضرا على طول
+  const srvAlive = () => {
     try {
-      const ctl = new AbortController(); const tm = setTimeout(() => { try { ctl.abort(); } catch (x) { } }, 3500);
-      const r = await fetch(window.ERP_CONFIG.SUPABASE_URL + '/rest/v1/', { method: 'HEAD', headers: { apikey: window.ERP_CONFIG.SUPABASE_ANON_KEY }, cache: 'no-store', signal: ctl.signal });
+      if (window.DB && DB.offline && DB.offline() && !(DB.offManual && DB.offManual())) {
+        DB.setOffline(false);
+        try { window.dispatchEvent(new Event('offrecover')); } catch (x) { }
+      }
+    } catch (x) { }
+    SRV_FAIL = 0; netSet(true);
+  };
+  const srvCheck = async () => {
+    if (navigator.onLine === false || document.hidden || SRV_BUSY) return;
+    SRV_BUSY = true;
+    try {
+      const ctl = new AbortController(); const tm = setTimeout(() => { try { ctl.abort(); } catch (x) { } }, 2000);
+      const r = await fetch(window.ERP_CONFIG.SUPABASE_URL + '/storage/v1/object/public/equip-img/_probe.jpg', { method: 'HEAD', cache: 'no-store', signal: ctl.signal });
       clearTimeout(tm);
-      if (seq === SRV_SEQ) { if (r && r.status < 500) { SRV_FAIL = 0; netSet(true); } else if (++SRV_FAIL >= 2) netSet(false); }
-    } catch (x) { if (seq === SRV_SEQ && ++SRV_FAIL >= 2) netSet(false); }
+      // أي رد = النت شغال (حتى لو 404). النجاح بيتقبل دايمًا
+      if (r) srvAlive();
+      else if (++SRV_FAIL >= 2) netSet(false);
+    } catch (x) { if (++SRV_FAIL >= 2) netSet(false); }
+    finally { SRV_BUSY = false; }
   };
   // any real failed call to the server flips the dot at once (success alone does not flip it back; the checker does, so it never flickers)
   const _fetch0 = window.fetch.bind(window);
@@ -473,13 +487,16 @@
     const p = _fetch0(u, o);
     try {
       const url = typeof u === 'string' ? u : (u && u.url) || '';
-      if (url.indexOf('supabase.co') >= 0) p.catch(x => { if (x && (x.name === 'AbortError' || /abort/i.test(String(x.message || '')))) return; if (++SRV_FAIL >= 2) netSet(false); });
+      if (url.indexOf('supabase.co') >= 0) {
+        p.then(r => { try { if (r && r.ok && (!SRV || (window.DB && DB.offline && DB.offline()))) srvAlive(); } catch (x) { } })
+          .catch(x => { if (x && (x.name === 'AbortError' || /abort/i.test(String(x.message || '')))) return; if (++SRV_FAIL >= 2) netSet(false); });
+      }
     } catch (x) { }
     return p;
   };
   window.addEventListener('online', () => { srvCheck(); }); window.addEventListener('offline', netTint);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) srvCheck(); });
-  setInterval(srvCheck, 1500);
+  setInterval(srvCheck, 1000);
   // phone system back (called from the APK): go back one screen inside the app; at the home screen tell the APK to leave
   A.sysBack = () => {
     try {
@@ -835,7 +852,7 @@ ${resumeCard}
 <div class=dv-sr><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input id=dq placeholder="رقم الإذن، العميل، SN، صنف ..." value="${e(S.q)}" oninput="A.dq(this.value)"></div>
 <div class=dv-chips><span class="${S.filter === 'all' ? 'on' : ''}" onclick="A.df('all')">الكل <em>${S.docs.length}</em></span>${shown.map(([k, v]) => `<span class="${S.filter === k ? 'on' : ''}" onclick="A.df('${k}')">${v.ar} <em>${cnt(k)}</em></span>`).join('')}<span class=more onclick="A.dtAll()">${S.dtAll ? 'أقل ▴' : 'كل الأنواع (' + types.length + ') ▾'}</span></div>
 <div class=dv-sum><span>${list.length} إذن</span><span>الأحدث أولاً</span></div>
-<div id=dl>${docCards(list.slice(0, DOC_PG), revs)}</div>${list.length > DOC_PG ? '<div id=dlmore style="height:1px"></div>' : ''}
+<div class=eqg id=dl>${docCards(list.slice(0, DOC_PG), revs)}</div>${list.length > DOC_PG ? '<div id=dlmore style="height:1px"></div>' : ''}
 <div class=dv-acts><div class=dv-btn onclick="A.go('#/pscan')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>مسح ورقة جديدة</div><div class=dv-links><span onclick="A.go('#/report')">سجل الحركات</span><span onclick="A.go('#/overdue')">العهدة المفتوحة</span><span onclick="A.go('#/types')">+ إذن بإيدي</span></div></div>
 <div class=dv-del onclick="A.delAllDocs()">مسح كل الأذون</div></div>`, 'docs');
     if (list.length > DOC_PG) docFill(list, DOC_PG, revs);
@@ -872,7 +889,7 @@ ${resumeCard}
   function docCards(list, revs) {
     const bar = t => (['entry', 'return'].includes(t) ? '#2bb673' : ['wo', 'pr', 'maintenance'].includes(t) ? '#3b6fd6' : '#F59E0B'), tgc = t => (['entry', 'return'].includes(t) ? 'i' : ['wo', 'pr', 'maintenance'].includes(t) ? 'w' : 'o');
     const ic1 = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/></svg>', ic2 = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h8l5 5v13H6z"/></svg>';
-    return list.map(d => { const n = linesOf(d.id).length; return `<div class=dv-pc onclick="A.go('#/doc/${d.id}')"><div class=dv-bar style="background:${bar(d.doc_type)}"></div><div class=dv-in><div class=dv-r1><span class=dv-no>${e(d.doc_no || '—')}</span><span class="dv-tag ${tgc(d.doc_type)}">${e((U.DOC_TYPES[d.doc_type] || {}).ar || '')}</span></div><div class="dv-cu${(d.site || d.customer) ? '' : ' e'}">${(d.site || d.customer) ? e(d.site || d.customer) : '— بدون عميل'}</div>${d.eq_description ? `<div class=dv-eq>${e(d.eq_description)}</div>` : ''}<div class=dv-meta><span>${ic1}${e(U.fmtDate(d.doc_date))}</span><span>${ic2}${n} بند</span>${d.photo_path ? '<span>صورة</span>' : ''}${d.revision > 1 ? `<span class=dv-w>مراجعة ${d.revision}</span>` : revs(d) > 1 ? '<span class=dv-w>له مراجعات</span>' : ''}</div></div></div>`; }).join('') || '<div class=card><div class=sm>مفيش أذون بالشكل ده.</div></div>';
+    return list.map(d => { const n = linesOf(d.id).length; return `<div class=dvc style="border-top-color:${bar(d.doc_type)}" onclick="A.go('#/doc/${d.id}')"><div class=dvc-top><span class="dv-tag ${tgc(d.doc_type)}">${e((U.DOC_TYPES[d.doc_type] || {}).ar || 'إذن')}</span><span class=dvc-dt>${e(U.fmtDate(d.doc_date))}</span></div><div class=dvc-no>${e(d.doc_no || '—')}</div><div class="dvc-cu${(d.site || d.customer) ? '' : ' e'}">${(d.site || d.customer) ? e(d.site || d.customer) : '— بدون عميل'}</div>${d.eq_description ? `<div class=dvc-eq>${e(d.eq_description)}</div>` : ''}<div class=dvc-m><span>${ic2}${n} بند</span>${d.revision > 1 ? `<span class=dv-w>مراجعة ${d.revision}</span>` : revs(d) > 1 ? '<span class=dv-w>له مراجعات</span>' : ''}</div></div>`; }).join('') || '<div class=card style="grid-column:1/-1"><div class=sm>مفيش أذون بالشكل ده.</div></div>';
   }
   A.dq = v => { S.q = v; clearTimeout(PERF.timers.dq); PERF.timers.dq = setTimeout(() => { const box = $('#dl'); if (!box) return; const counts = new Map(); for (const x of S.docs) { const k = [x.doc_type, x.wo_type || '', x.doc_no, x.doc_year].join('|'); counts.set(k, (counts.get(k) || 0) + 1); } const revs = d => counts.get([d.doc_type, d.wo_type || '', d.doc_no, d.doc_year].join('|')) || 0; let list = sortDocs(S.docs); if (S.filter !== 'all') list = list.filter(d => d.doc_type === S.filter); if (v.trim()) list = list.map(d => [d, U.fuzzy(v, docText(d))]).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]).map(x => x[0]); box.innerHTML = docCards(list.slice(0, DOC_PG), revs); if (list.length > DOC_PG) docFill(list, DOC_PG, revs); }, 180); };
   A.df = k => { S.filter = k; docs(); };
@@ -1968,7 +1985,8 @@ ${dev ? '' : '<div class=lgl><span onclick="A.forgot()">كلم مدير المخ
           if (dataSig() !== sig && STASHABLE.test(location.hash || '#/home') && !/^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || '')) { STASH_KEY = ''; await route(); }
         } else if (r && r.noAccess) { done(); return noAcc(); }
         else if (bad === 'pw') { done(); LG_FIELDS = true; return loginScreen('الدخول التلقائي مش شغال دلوقتي. اكتب الاسم وكلمة السر.'); }
-        else if (!(r && r.ok)) { SYNC_TRY++; netSet(false); if (SYNC_TRY <= 6) { toast('مش قادر أتصل بالسيرفر دلوقتي. هحاول تاني لوحدي.', 4000); setTimeout(sync, 15000); } }
+        // مفيش رسائل: الحرف بيتحول أحمر لوحده، وبنحاول تاني في صمت
+        else if (!(r && r.ok)) { SYNC_TRY++; netSet(false); if (SYNC_TRY <= 200) setTimeout(sync, 15000); }
       } catch (x) { console.warn('background sync', x); }
       done(); DB._gate = null;
     };

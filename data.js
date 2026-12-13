@@ -612,12 +612,14 @@
   };
 
   // تنزيل كل صور المخزن في الخلفية أول ما يفتح، مرة واحدة، عشان مفيش انتظار بعد كده
-  let WARM_ALL_N = -1;
+  // تنزيل صور المعدات في الخلفية: بيحاول تاني في كل فتحة لو فيه صور لسه مش على الموبايل
+  let WARM_AT = 0;
   DB.warmAll = async function (rows, key) {
     const k = key || 'image_path';
     const list = (rows || []).map(r => r && r[k]).filter(Boolean);
-    if (!list.length || WARM_ALL_N === list.length) return;
-    WARM_ALL_N = list.length;
+    if (!list.length) return;
+    if (Date.now() - WARM_AT < 60000) return;
+    WARM_AT = Date.now();
     let i = 0;
     const one = async p => {
       try { const b = await KV.get('pb2:' + p); if (b) return; } catch (x) { }

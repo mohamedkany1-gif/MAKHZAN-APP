@@ -87,7 +87,7 @@
   };
 
   Q.secOfItem = i => {
-    const x = S().ids.find(y => y.item_id === i.id && y.kind === 'SECTION');
+    const x = (S().ids || []).find(y => y.item_id === i.id && y.kind === 'SECTION');
     if (x && secKnown(x.value)) return x.value;
     const m = RX.find(y => y[1].test([i.item_type, i.name].join(' ')));
     return m ? m[0] : 'أخرى';
@@ -385,8 +385,8 @@
   // وبعد كده بيفتحها من الذاكرة الدائمة من غير نت
   const IMG_BASE = 'https://zgxidkqkaaevuawchooc.supabase.co/storage/v1/object/public/equip-img/';
   const IMG_REMOTE = IMG_BASE;
-  // صور الكتالوج القديمة مقفولة افتراضيًا (محمد: «الكتالوج عامل أزمة») — بتشتغل بس لو هو شغّلها بنفسه
-  const IMGS_ON = () => { try { return localStorage.getItem('eq_imgs') === '1'; } catch (x) { return false; } };
+  // صور الكتالوج شغالة (محمد عايز كل الصور تشتغل أوفلاين) — وتتقفل بس لو هو قفلها بنفسه
+  const IMGS_ON = () => { try { const v = localStorage.getItem('eq_imgs'); return v === null ? true : v === '1'; } catch (x) { return true; } };
   const IMGS_SET = v => { try { v ? localStorage.setItem('eq_imgs', '1') : localStorage.removeItem('eq_imgs'); } catch (x) { } };
 
 
@@ -743,11 +743,9 @@
           const r = await fetch(SB + '/storage/v1/object/list/equip-img', { method: 'POST', headers: { apikey: K, Authorization: 'Bearer ' + K, 'Content-Type': 'application/json' }, body: JSON.stringify({ prefix: '', limit: 200 }) });
           const j = await r.json(), sz = {};
           (j || []).forEach(o => { sz[o.name] = ((o.metadata || {}).size) || 0; });
-          if (IMGS_ON()) {
-            if (needT) tot += sz['equip_thumb.js'] || 0;
-            if (needM) tot += sz['equip_media.js'] || 0;
-            for (let k = 0; k < IMG_SECS.length; k++) if (!IMG_P[k]) tot += sz['cat_img_' + k + '.js'] || 0;
-          }
+          if (needT) tot += sz['equip_thumb.js'] || 0;
+          if (needM) tot += sz['equip_media.js'] || 0;
+          for (let k = 0; k < IMG_SECS.length; k++) if (!IMG_P[k]) tot += sz['cat_img_' + k + '.js'] || 0;
           try { DL.setTotal(NEEDROWS().length + tot); } catch (e) { }
         } catch (e) { }
       })();
@@ -764,12 +762,10 @@
       try { Q.patchImgs(); } catch (e) { }
       await sizeJob;
       // 2) المصغّرات، وبعدها الصور الكاملة
-      if (IMGS_ON()) {
-        if (needT) { if (await Q.mediaText('equip_thumb', true)) { try { applyMedia(TH(), false); } catch (e) { } } }
-        if (needM) { if (await Q.mediaText('equip_media', true)) { try { applyMedia(window.EQUIP_MEDIA, true); } catch (e) { } } }
-        // 3) صور الأصناف
-        for (let k = 0; k < IMG_SECS.length; k++) { try { await Q.loadImg(k, true); } catch (e) { } }
-      }
+      // 3) ملفات الكتالوج — بتتحفظ على الموبايل وبتفضل لغاية ما يمسح الكاش
+      if (needT) { if (await Q.mediaText('equip_thumb', true)) { try { applyMedia(TH(), false); } catch (e) { } } }
+      if (needM) { if (await Q.mediaText('equip_media', true)) { try { applyMedia(window.EQUIP_MEDIA, true); } catch (e) { } } }
+      for (let k = 0; k < IMG_SECS.length; k++) { try { await Q.loadImg(k, true); } catch (e) { } }
       // 4) الصور اللي المستخدم رفعها بنفسه: بتتحفظ على الموبايل كمان عشان تفتح أوفلاين
       try {
         for (const r of NEEDROWS()) {
@@ -1050,7 +1046,7 @@
   };
 
   A.eqSnAdd = id => {
-    const r = S().equip.find(x => x.id === id);
+    const r = (S().equip || []).find(x => x.id === id);
     if (!r) return;
 
     const old = document.getElementById('eqq');
@@ -1070,7 +1066,7 @@
   };
 
   A.eqSnSave = id => G(async () => {
-    const r = S().equip.find(x => x.id === id);
+    const r = (S().equip || []).find(x => x.id === id);
     if (!r) return;
 
     const sns = String((document.getElementById('eqqs') || {}).value || '')
@@ -1106,7 +1102,7 @@
   });
 
   A.eqMoveId = id => {
-    const r = S().equip.find(x => x.id === id);
+    const r = (S().equip || []).find(x => x.id === id);
     if (!r) return;
 
     const old = document.getElementById('eqq');
@@ -1130,7 +1126,7 @@
   };
 
   A.eqQtyGo = id => {
-    const r = S().equip.find(x => x.id === id);
+    const r = (S().equip || []).find(x => x.id === id);
     if (!r) return;
 
     const n = parseInt((document.getElementById('eqqn') || {}).value, 10);
@@ -1269,7 +1265,7 @@
     else { try { Q.load(); } catch (x) { } }
     try { Q.media(); } catch (x) { }
 
-    const r = S().equip.find(x => x.id === id);
+    const r = (S().equip || []).find(x => x.id === id);
     if (!r) return A.go('#/items');
 
     const parts = (Array.isArray(r.parts) ? r.parts : String(r.parts || '').split(/[،,]/))
@@ -1332,7 +1328,7 @@
   }
 
   A.eqAddStock = id => {
-    const r = S().equip.find(x => x.id === id);
+    const r = (S().equip || []).find(x => x.id === id);
     if (!r) return;
 
     Q.itPre = {
@@ -1424,7 +1420,7 @@
   async function form(id) {
     await Q.load();
 
-    const r = id ? S().equip.find(x => x.id === id) : null;
+    const r = id ? (S().equip || []).find(x => x.id === id) : null;
     if (id && !r) return A.go('#/items');
 
     EF = r

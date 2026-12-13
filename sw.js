@@ -2,7 +2,7 @@
 // Cache v258: بيفتح من الكاش فورًا وبيحدّث نفسه في الخلفية، وصور الكتالوج ليها كاش مستقل
 // عشان تحديث التطبيق ما يمسحش الصور، وتحديث الصورة ما يستناش تحديث التطبيق.
 
-const V = 'sigma-store-v310';
+const V = 'sigma-store-v322';
 
 const FILES = [
   'index.html','app.css','config.js','logo.png','iso.png',
@@ -78,6 +78,13 @@ self.addEventListener('activate', event => {
       } catch (_) {}
     }
     await self.clients.claim();
+    // إصلاح: أي ملف ناقص في الكاش بيتنزّل تاني (كان الملف لو فشل مرة يفضل ناقص والبرنامج يفصل أوفلاين)
+    try {
+      const c2 = await caches.open(V);
+      for (const file of FILES) {
+        try { if (!await c2.match(file)) await c2.add(new Request(file, { cache: 'reload' })); } catch (_) {}
+      }
+    } catch (_) {}
   })());
 });
 
@@ -121,6 +128,10 @@ self.addEventListener('fetch', event => {
       }
     }
 
+    // فتحة البرنامج أوفلاين: لو الصفحة نفسها مش في الكاش، نفتح index.html المحفوظة
+    if (!cached && request.mode === 'navigate') {
+      try { const idx = await caches.open(V).then(c => c.match('index.html')); if (idx) cached = idx; } catch (_) { }
+    }
     if (cached) {
       // الصورة بنسأل عليها مرة واحدة بس في الفتحة دي؛ الملفات بنحدّثها كل مرة (صغيرة)
       if (!media || !RECHECK.has(key)) {

@@ -26,7 +26,7 @@
   }
   X.timeline = function (i) {
     const s = S(), ev = [];
-    matchLines(i).forEach(l => { const d = s.docs.find(x => x.id === l.document_id); if (d) ev.push({ d, q: +l.qty || 1, k: dirOf(d.doc_type) }); });
+    matchLines(i).forEach(l => { const d = (s.docs || []).find(x => x.id === l.document_id); if (d) ev.push({ d, q: +l.qty || 1, k: dirOf(d.doc_type) }); });
     if (!ev.length) return '';
     ev.sort((a, b) => String(b.d.doc_date).localeCompare(String(a.d.doc_date)) || (parseInt(b.d.doc_no) || 0) - (parseInt(a.d.doc_no) || 0));
     const dm = ev.find(x => x.k !== 'n'), who = x => x.d.receiver || x.d.customer || '';
@@ -111,12 +111,12 @@
   };
 
   // ---------- item card header + export ----------
-  const itemRows = i => matchLines(i).map(l => { const d = S().docs.find(x => x.id === l.document_id); return d ? { d, date: d.doc_date || '', no: d.doc_no || '', type: (U.DOC_TYPES[d.doc_type] || {}).ar || '', desc: l.description || '', sn: l.sn || '', qty: +l.qty || 0, who: d.receiver || d.customer || '', k: dirOf(d.doc_type) } : null; }).filter(Boolean).sort((a, b) => String(b.date).localeCompare(String(a.date)));
-  X.stock = i => { const rows = itemRows(i), q = k => rows.filter(r => r.k === k).reduce((a, r) => a + r.qty, 0), dm = rows.find(r => r.k !== 'n'), sh = S().ids.find(x => x.item_id === i.id && x.kind === 'SHELF'); return { n: rows.length, inn: q('in'), out: q('out'), net: q('in') - q('out'), last: dm || null, shelf: sh ? sh.value : '' }; };
+  const itemRows = i => matchLines(i).map(l => { const d = (S().docs || []).find(x => x.id === l.document_id); return d ? { d, date: d.doc_date || '', no: d.doc_no || '', type: (U.DOC_TYPES[d.doc_type] || {}).ar || '', desc: l.description || '', sn: l.sn || '', qty: +l.qty || 0, who: d.receiver || d.customer || '', k: dirOf(d.doc_type) } : null; }).filter(Boolean).sort((a, b) => String(b.date).localeCompare(String(a.date)));
+  X.stock = i => { const rows = itemRows(i), q = k => rows.filter(r => r.k === k).reduce((a, r) => a + r.qty, 0), dm = rows.find(r => r.k !== 'n'), sh = (S().ids || []).find(x => x.item_id === i.id && x.kind === 'SHELF'); return { n: rows.length, inn: q('in'), out: q('out'), net: q('in') - q('out'), last: dm || null, shelf: sh ? sh.value : '' }; };
   X.eqStock = (items, names) => {
     const s = S(), seen = new Map(); items.forEach(i => matchLines(i).forEach(l => seen.set(l.id, l)));
     const nn = names.map(U.norm).filter(n => n.length > 2); s.lines.forEach(l => { if (nn.includes(U.norm(l.description))) seen.set(l.id, l); });
-    const rows = [...seen.values()].filter(l => !l.struck).map(l => { const d = s.docs.find(z => z.id === l.document_id); return d ? { k: dirOf(d.doc_type), qty: +l.qty || 0, sn: l.sn || '' } : null; }).filter(Boolean);
+    const rows = [...seen.values()].filter(l => !l.struck).map(l => { const d = (s.docs || []).find(z => z.id === l.document_id); return d ? { k: dirOf(d.doc_type), qty: +l.qty || 0, sn: l.sn || '' } : null; }).filter(Boolean);
     const q = k => rows.filter(r => r.k === k).reduce((a, r) => a + r.qty, 0), moved = rows.filter(r => r.k !== 'n');
     const ids = []; items.forEach(i => s.ids.filter(z => z.item_id === i.id && z.kind !== 'SECTION' && z.kind !== 'SHELF').forEach(z => ids.push(z.value)));
     const sns = [...new Set(rows.map(r => r.sn).filter(Boolean).concat(ids))];
@@ -124,12 +124,12 @@
   };
   X.stat = i => { const dm = itemRows(i).find(r => r.k !== 'n'); return dm ? `<div style="margin-top:6px"><span class="stb ${dm.k === 'out' ? 'out' : 'in'}">${dm.k === 'out' ? 'خرج' : 'في المخزن'}</span></div>` : ''; };
   X.itemHead = function (i) {
-    const rows = itemRows(i), dm = rows.find(r => r.k !== 'n'), sh = S().ids.find(x => x.item_id === i.id && x.kind === 'SHELF');
+    const rows = itemRows(i), dm = rows.find(r => r.k !== 'n'), sh = (S().ids || []).find(x => x.item_id === i.id && x.kind === 'SHELF');
     const st = !dm ? ['none', 'مفيش حركة'] : dm.k === 'out' ? ['out', 'خرج'] : ['in', 'في المخزن'];
     return `<div class=card><div class=ihd><b>${e(i.name || '')}</b><span class="stb ${st[0]}">${st[1]}</span></div><div class=sm style="margin-top:6px">${[i.model, i.size].filter(Boolean).map(e).join(' · ')}</div><div class=fgrid style="margin-top:10px"><div class=fb><small>الرف</small><b>${e(sh ? sh.value : '—')}</b></div><div class=fb><small>آخر حركة</small><b>${dm ? e(U.fmtDate(dm.date)) : '—'}</b></div></div>${rows.length ? `<div class=row style="margin-top:10px"><button class="btn sm sec" style="margin:0" onclick="A.itX('${i.id}')">Excel</button><button class="btn sm sec" style="margin:0" onclick="A.itP('${i.id}')">طباعة</button></div>` : ''}</div>`;
   };
   const HDR2 = ['التاريخ', 'النوع', 'رقم الإذن', 'SN', 'الكمية', 'الطرف'], iv = r => [U.fmtDate(r.date), r.type, r.no, r.sn, r.qty, r.who];
-  const itOf = id => S().items.find(x => x.id === id);
+  const itOf = id => (S().items || []).find(x => x.id === id);
   A.itX = id => G(async () => { const i = itOf(id); X.tblXlsx(HDR2, itemRows(i).map(iv), 'سجل الصنف', 'item_history_' + (i.name || '').slice(0, 20) + '.xlsx'); });
   A.itP = id => { const i = itOf(id); X.tblPrint('سجل حركة الصنف', i.name || '', HDR2, itemRows(i).map(iv)); };
 
@@ -163,7 +163,7 @@ ${reportTable()}`, 'home');
     const nm = i.name || i.name_ar || i.name_en || '', sub = i.name_en && i.name_ar ? i.name_en : ([i.model, i.size].filter(Boolean).join(' · '));
     return `<div class=lbl><div class=lq>${qrSvg('ERPITEM:' + i.id, 3)}</div><div class=lt><b>${e(nm)}</b><span dir=auto>${e(sub)}</span><span dir=ltr>${e(ids || i.part_no || '')}</span></div></div>`;
   }
-  const anyItem = id => S().items.find(x => x.id === id) || (S().equip || []).find(x => x.id === id);
+  const anyItem = id => (S().items || []).find(x => x.id === id) || (S().equip || []).find(x => x.id === id);
   let LN = 6;
   async function label(id) {
     try { await window.Lib.load('qrcode'); } catch (x) { }
@@ -182,7 +182,7 @@ ${reportTable()}`, 'home');
     const s = S(); txt = String(txt || '').trim(); stopCam();
     // جاي من شاشة «إذن بالسريال»؟ نرجّع القيمة لها بدل ما نفتح البحث
     try { if (typeof window.__snBack === 'function') { const f = window.__snBack; window.__snBack = null; f(txt); return; } } catch (x) { }
-    if (txt.startsWith('ERPITEM:')) { const id = txt.slice(8); if (s.items.find(x => x.id === id)) return A.go('#/item/' + id); if ((s.equip || []).find(x => x.id === id)) return A.go('#/equip/' + id); H().toast('الصنف ده مش موجود في المخزن'); return A.go('#/items'); }
+    if (txt.startsWith('ERPITEM:')) { const id = txt.slice(8); if ((s.items || []).find(x => x.id === id)) return A.go('#/item/' + id); if ((s.equip || []).find(x => x.id === id)) return A.go('#/equip/' + id); H().toast('الصنف ده مش موجود في المخزن'); return A.go('#/items'); }
     if (txt.startsWith('ERPSHELF:')) { const c = decodeURIComponent(txt.slice(9)); if ((S().settings.shelves || {})[c]) return A.go('#/shelf/' + encodeURIComponent(c)); H().toast('الرف ده مش موجود'); return A.go('#/shelves'); }
     s.sq = txt; A.go('#/search');
   }
