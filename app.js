@@ -1,5 +1,5 @@
 (function () {
-  window.APP_VER = 'v340';
+  window.APP_VER = 'v345';
   const e = U.e, app = document.getElementById('app');
   const S = { items: [], ids: [], docs: [], lines: [], settings: {}, F: null, filter: 'all', q: '', iq: '', itype: '', sq: '', tplOpen: false };
   const A = window.A = window.A || {};
@@ -197,14 +197,19 @@
     return '#/doc/new/' + d.doc_type + (d.wo_type ? '.' + d.wo_type : '');
   };
   let ROUTE_SEQ = 0;
+  let BOOT_ROUTE = true;   // أول مرة الراوتر بيشتغل بعد فتح البرنامج
   async function route() {
     const routeSeq = ++ROUTE_SEQ;
     // البرنامج لسه بيفتح ومحمدش لمس حاجة: ما نرسمش كارت معدة/صنف/إذن خالص — مش نرجّع بعد ما يظهر
     try {
-      if (window.__LAUNCH && !window.__TOUCHED && /^#\/(equip|item|doc)\//.test(location.hash || '')) {
+      // أول فتحة للبرنامج: مهما كان آخر مكان، ما نفتحش كارت لوحده. الكارت بيفتح بلمسة من محمد بس.
+      if (BOOT_ROUTE && !window.__NAVGONE && /^#\/(equip|item)\/[^/]+$/.test(location.hash || '')) {
+        history.replaceState(null, '', location.pathname + location.search + '#/items');
+      } else if (window.__LAUNCH && !window.__TOUCHED && /^#\/(equip|item|doc)\//.test(location.hash || '')) {
         history.replaceState(null, '', location.pathname + location.search + '#/items');
       }
     } catch (x) { }
+    BOOT_ROUTE = false;
     // التنقل ما يستناش الشبكة: مسودة الإذن بس هي اللي محتاجة السيرفر قبل الرسم، والباقي يكمّل في الخلفية
     if (!Draft._synced) {
       const needDraft = /^#\/(doc|types)(\/|$)/.test(location.hash || '');
@@ -327,6 +332,7 @@
     });
   } catch (x) { }
   A.go = h => {
+    try { window.__NAVGONE = true; } catch (x) { }
     if (location.hash !== h) { location.hash = h; return; }
     if (GOING) return;
     GOING = true;

@@ -239,7 +239,8 @@
       // صورة الكتالوج تظهر على طول لو موجودة، وصورة المعدة هي اللي تغلبها لما توصل.
       // كده لو صورة المعدة مش موجودة على السيرفر، الكارت بيفضل فيه صورة بدل مربع فاضي
       const cat = r.img_thumb || r.img_inline || '';
-      const first = cat || u0;
+      // مفيش تنزيل تلقائي: لو مفيش نسخة محلية أو كتالوج، بنعرض مكان فاضي والزرار هو اللي بينزّل
+      const first = cat;
       const fb = cat || PHFB;
       return `<img class="eqi ph"${first ? ` src="${e(first)}"` : ''} data-p="${e(mp)}" data-ci="0" data-id="${e(r.id)}" data-fb="${e(fb)}" onerror="A.phFail(this)">`;
     }
@@ -386,9 +387,7 @@
         });
 
       try { if (!Q.offline) localStorage.setItem('sg_eq_seeded', '1'); } catch (x) { }
-      try { if (DB.warmPhotos) DB.warmPhotos(S().equip); } catch (x) { }
-      try { if (DB.warmAll) DB.warmAll(S().equip); } catch (x) { }
-      try { setTimeout(() => { try { if (DB.warmAll) DB.warmAll(S().equip); } catch (x) { } }, 1500); } catch (x) { }
+      // مفيش تنزيل تلقائي: الصور بتنزل بس لما محمد يدوس الزرار
     })().catch(x => {
       Q._loadPromise = null;
       throw x;
@@ -430,7 +429,7 @@
   const IMG_BASE = 'https://zgxidkqkaaevuawchooc.supabase.co/storage/v1/object/public/equip-img/';
   const IMG_REMOTE = IMG_BASE;
   // صور الكتالوج شغالة (محمد عايز كل الصور تشتغل أوفلاين) — وتتقفل بس لو هو قفلها بنفسه
-  const IMGS_ON = () => { try { const v = localStorage.getItem('eq_imgs'); return v === null ? true : v === '1'; } catch (x) { return true; } };
+  const IMGS_ON = () => { try { return localStorage.getItem('eq_imgs') === '1'; } catch (x) { return false; } };
   const IMGS_SET = v => { try { v ? localStorage.setItem('eq_imgs', '1') : localStorage.removeItem('eq_imgs'); } catch (x) { } };
 
 
@@ -723,6 +722,8 @@
     const b = document.getElementById('dlbtn'); if (!b) return;
     if (pct == null) { b.innerHTML = DL_ICON; b.style.background = '#0F1B2D'; return; }
     const p = Math.max(0, Math.min(100, pct | 0));
+    // إعادة رسم الصفحة بتعمل زرار جديد مخفي — نرجّعه يبان طول ما التحميل شغال
+    b.style.display = 'flex'; b.style.opacity = '1'; b.style.transform = 'scale(1)';
     b.style.background = 'conic-gradient(#F5B942 ' + p + '%, #0F1B2D 0)';
     b.innerHTML = '<b style="font:800 11px/1 system-ui,-apple-system,sans-serif;letter-spacing:-.3px">' + p + '%</b>';
   };
@@ -733,6 +734,9 @@
   const dlSetDone = () => { try { localStorage.setItem(DLDONE_K, '1'); } catch (x) { } };
   Q.dlSync = () => {
     const b = document.getElementById('dlbtn'); if (!b) return;
+    // ممنوع يخفي الزرار وهو بينزّل أو وهو بيعرض علامة الصح — كان بيخفيه في النص فالنسبة والصح ما بيتشافوش
+    if (DLALL) return;
+    if (b.dataset && b.dataset.done === '1') return;
     // لسه مفيش معدات محمّلة؟ نستنى ونشوف تاني بدل ما نخفي الزرار نهائي
     try { if (!(S().equip || []).length) { setTimeout(() => { try { Q.dlSync(); } catch (x) { } }, 1200); return; } } catch (x) { }
     // الزرار بيظهر بس لو فيه صور لسه مش متحمّلة على الموبايل، وبيختفي أول ما تنزل
@@ -747,6 +751,8 @@
         return !((DB.phIdGet && DB.phIdGet(r.id, ph[0])) || (DB.phOkGet && DB.phOkGet(r.id)));
       });
     } catch (e) { }
+    // ملفات الكتالوج (المصغّرات والصور الكاملة) بتنزل من الزرار هي كمان — مفيش تنزيل تلقائي
+    try { if (!IMGS_ON() || !window.EQUIP_THUMB || !window.EQUIP_MEDIA) need = true; } catch (e) { }
     if (!need) {
       // مفيش حاجة ننزّلها خلاص؟ يبقى الشغل خلص وما نرجّعش الزرار تاني
       try { if ((S().equip || []).length) dlSetDone(); } catch (x) { }
@@ -757,6 +763,7 @@
   // خلص تحميل: علامة صح، وبعدها الزرار يختفي بحركة ناعمة
   const dlDone = id => {
     const b = document.getElementById(id); if (!b) return;
+    try { b.dataset.done = '1'; } catch (x) { }
     b.style.background = '#0E7A44';
     b.innerHTML = '<b style="font:800 15px/1 system-ui,-apple-system,sans-serif">✓</b>';
     setTimeout(() => {
@@ -794,8 +801,9 @@
       Q._force = true;
       // التحميل يبدأ في نفس اللحظة: الزرار والنسبة بيتحركوا قبل أي طلب شبكة
       dlBtn(0); DL.mute(true); DL.fixed(true); DL.hook(dlBtn); DL.start();
-      // النسبة تتحرك من أول صورة، مش تقعد على 0.0
-      try { DL.reset(NEEDROWS().length); } catch (e) { }
+      // النسبة تتحرك من أول صورة، مش تقعد على 0.0 — والعدد بيشمل ملفات الكتالوج كمان
+      const UNITS = NEEDROWS().length + ((!window.EQUIP_THUMB) ? 1 : 0) + ((!window.EQUIP_MEDIA) ? 1 : 0) + IMG_SECS.length;
+      try { DL.reset(UNITS); } catch (e) { }
       H().toast('بننزّل صور المخزن…', 2000);
       // 1) إجمالي حجم اللي هننزّله (من ليستة الملفات على سوبابيز) عشان النسبة تطلع صح من أولها لآخرها
       let tot = 0;
@@ -810,7 +818,7 @@
           if (needT) tot += sz['equip_thumb.js'] || 0;
           if (needM) tot += sz['equip_media.js'] || 0;
           for (let k = 0; k < IMG_SECS.length; k++) if (!IMG_P[k]) tot += sz['cat_img_' + k + '.js'] || 0;
-          try { DL.setTotal(NEEDROWS().length + tot); } catch (e) { }
+          // في وضع الزرار بنعدّ ملفات مش بايتات، فما بنغيّرش الإجمالي هنا
         } catch (e) { }
       })();
       // 1) صور المستخدم الأول — هي اللي بتخلي الشغل يشتغل أوفلاين
@@ -827,12 +835,15 @@
       await sizeJob;
       // 2) المصغّرات، وبعدها الصور الكاملة
       // 3) ملفات الكتالوج — بتتحفظ على الموبايل وبتفضل لغاية ما يمسح الكاش
-      if (needT) { if (await Q.mediaText('equip_thumb', true, true)) { try { applyMedia(TH(), false); } catch (e) { } } }
-      if (needM) { if (await Q.mediaText('equip_media', true, true)) { try { applyMedia(window.EQUIP_MEDIA, true); } catch (e) { } } }
-      for (let k = 0; k < IMG_SECS.length; k++) { try { await Q.loadImg(k, true, true); } catch (e) { } }
+      if (needT) { if (await Q.mediaText('equip_thumb', true, true)) { try { applyMedia(TH(), false); } catch (e) { } } try { DL.add(1, 0); } catch (e) { } }
+      if (needM) { if (await Q.mediaText('equip_media', true, true)) { try { applyMedia(window.EQUIP_MEDIA, true); } catch (e) { } } try { DL.add(1, 0); } catch (e) { } }
+      for (let k = 0; k < IMG_SECS.length; k++) { try { await Q.loadImg(k, true, true); } catch (e) { } try { DL.add(1, 0); } catch (e) { } }
       try { if (/^#\/equip\/[^/]+$/.test(location.hash)) view(location.hash.split('/')[2]); } catch (e) { }
       IMGS_SET(1);
       DL.done();
+      // النسبة توصل 100% الأول، وبعدها علامة الصح الخضراء
+      try { dlBtn(100); } catch (e) { }
+      await new Promise(r => setTimeout(r, 600));
       dlDone('dlbtn');
       // نقول الحقيقة: نزلت خلاص، ولا فيه معدات صورها مش راضية تنزل
       let still = false;
@@ -840,7 +851,7 @@
       // خلص: الزرار خلاص عمل شغله وبيختفي نهائي (الصور اللي مش راضية تنزل بتتعلم كفشل ومش بترجّعه)
       dlSetDone();
       H().toast(still ? 'نزّل اللي قدر عليه — فيه صور مش موجودة على السيرفر' : 'الصور نزلت وظهرت ✓', 4500);
-    } finally { DLALL = false; Q._force = false; DL.hook(null); DL.fixed(false); DL.mute(false); try { const _b = document.getElementById('dlbtn'); if (_b && _b.style.display !== 'none') dlBtn(null); } catch (x) { } Q._dlSettled = true; try { Q.dlSync(); } catch (e) { } }
+    } finally { DLALL = false; Q._force = false; DL.hook(null); DL.fixed(false); DL.mute(false); try { const _b = document.getElementById('dlbtn'); if (_b && _b.style.display !== 'none' && !(_b.dataset && _b.dataset.done === '1')) dlBtn(null); } catch (x) { } Q._dlSettled = true; try { Q.dlSync(); } catch (e) { } }
   });
 
   // photos (3MB) are a separate file: loaded in the background, then patched into the rows and the drawn cards in place
@@ -919,7 +930,7 @@
     try {
       // تخزين دائم: نطلب من الموبايل ما يمسحش صور المخزن لو المساحة قلت
       try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (x) { }
-      setTimeout(() => { try { Q.retryMissing(); } catch (x) { } }, 1200);
+      if (IMGS_ON() || Q._force) setTimeout(() => { try { Q.retryMissing(); } catch (x) { } }, 1200);
       if (Q._cur) return;
       let have = ''; try { have = localStorage.getItem(SNAP) || ''; } catch (x) { }
       if (have) { Q.preload(); return; }
@@ -1702,7 +1713,7 @@
     if (Q.pendingPhoto && window.Local && Local.downloaded()) {
       try {
         S().equip = normEq(await DB.list(TB));
-        await Local.addPhoto(row.id, Q.pendingPhoto);
+        await window.Local.addPhoto(row.id, Q.pendingPhoto);
       } catch (x) {}
     }
 
