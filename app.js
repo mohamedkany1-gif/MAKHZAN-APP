@@ -1,5 +1,5 @@
 (function () {
-  window.APP_VER = 'v324';
+  window.APP_VER = 'v329';
   const e = U.e, app = document.getElementById('app');
   const S = { items: [], ids: [], docs: [], lines: [], settings: {}, F: null, filter: 'all', q: '', iq: '', itype: '', sq: '', tplOpen: false };
   const A = window.A = window.A || {};
@@ -264,7 +264,15 @@
       if (h[0] === 'doc') { if (h[1] === 'new') return docForm(null, h[2] || 'delivery'); if (h[2] === 'edit') return docForm(h[1]); return docView(h[1]); }
       if (h[0] === 'items') {
         const r = window.Equip ? Equip.main() : items();
-        if (backToShelf) { const t0 = Date.now(), iv = setInterval(() => { if (location.hash !== '#/items' || Date.now() - t0 > 4000) return clearInterval(iv); window.scrollTo(0, backToShelf); if (Math.abs(window.scrollY - backToShelf) < 4) clearInterval(iv); }, 120); }
+        if (backToShelf) {
+          // الرجوع لمكان الوقوف: محاولات محدودة جدًا، وأي لمسة من المستخدم بتلغيها فورًا
+          const t0 = Date.now(), sc0 = USER_SCROLL; let tries = 0;
+          const iv = setInterval(() => {
+            if (location.hash !== '#/items' || Date.now() - t0 > 1200 || USER_SCROLL > sc0 || ++tries > 8) return clearInterval(iv);
+            window.scrollTo(0, backToShelf);
+            if (Math.abs(window.scrollY - backToShelf) < 4) clearInterval(iv);
+          }, 120);
+        }
         return r;
       }
       if (h[0] === 'item') return itemForm(h[1] === 'new' ? null : h[1]);
@@ -315,7 +323,10 @@
     if (location.hash !== h) { location.hash = h; return; }
     if (GOING) return;
     GOING = true;
-    try { route(); } catch (x) { } finally { GOING = false; }
+    // route بترجع وعد، فالعلامة تتشال لما الرسمة تخلص فعلاً (قبل كده كانت بتتشال فورًا والضغط المزدوج بيدخل مرتين)
+    let p;
+    try { p = route(); } catch (x) { GOING = false; return; }
+    Promise.resolve(p).catch(() => { }).then(() => { GOING = false; });
   };
   // ---- شبكة أمان للتنقل: لو طبقة عالقة (شيت/معاينة/سحب-للتحديث) منعت اللمس على شريط الأزرار، نضّفها وروّح ----
   const navClean = () => {
@@ -351,7 +362,18 @@
       const msg = (ev && ev.message) || 'خطأ غير معروف';
       // نسخة ملفات متلخبطة (ملف جديد مع ملف قديم من الكاش): بنحدّث الصفحة مرة واحدة بدل ما نوريه خطأ
       if (/guard/i.test(msg) && /is not a function/i.test(msg)) {
-        try { if (!sessionStorage.getItem('sgReload2')) { sessionStorage.setItem('sgReload2', '1'); location.reload(); return; } } catch (x) { }
+        try {
+          if (!sessionStorage.getItem('sgReload2')) {
+            sessionStorage.setItem('sgReload2', '1');
+            // التحديث من غير ما نمسح الكاش بيرجّع نفس الملف القديم ويفضل الخطأ — بنمسحه مرة واحدة قبل التحديث
+            const go = () => { try { location.reload(); } catch (x) { } };
+            try {
+              if (window.caches && caches.keys) caches.keys().then(ks => Promise.all(ks.map(k => caches.delete(k)))).then(go).catch(go);
+              else go();
+            } catch (x) { go(); }
+            return;
+          }
+        } catch (x) { }
       }
       try { errBar(msg); } catch (x) { }
     });
@@ -361,7 +383,7 @@
   // the home avatar letter: green while the server is actually reachable. Any real connection failure spins it into a red dot at once; a light check every 12s (4s timeout, never blocks the UI) brings it back with the same sequence. navigator.onLine stays an extra signal
   let NT = [], SRV = true, SRV_SEQ = 0;
   // النقطة الحمرا = وضع الأوفلاين بس. مبنربطهاش بـ navigator.onLine (أندرويد بيقول غلط) ولا بفحص السيرفر
-  const netDown = () => !!(window.DB && DB.offline && DB.offline());
+  const netDown = () => (!!(window.DB && DB.offline && DB.offline())) || SRV === false;
   const netTint = () => {
     try {
       NT.forEach(clearTimeout); NT = [];
@@ -376,19 +398,22 @@
   };
   const netSet = ok => { try { SRV = ok !== false; netTint(); } catch (x) { } };
   // لو الصورة فشلت: جرّب النسخة الاحتياطية، وبعدين امسح الكاش وجيبها تاني مرة واحدة
+  // لو الصورة فشلت: جرّب المسارات البديلة، وبعدين علامة صورة واضحة — من غير مربع مكسور
   A.phFail = function (el) {
     try {
       if (!el) return;
-      // صورة لسه مستنية hydrate (مفيش src خالص): مش فشل — لو دخلنا هنا نبقى بنلغي التحميل نفسه
       if (!el.getAttribute('src')) return;
-      // عندنا مسار صورة: سيبها لـ hydrate (بتحط النسخة المحفوظة على الموبايل) بدل ما نمسح المسار
-      if (el.dataset.p) { el.dataset.try = '1'; return; }
-      if (el.dataset.fb) { el.src = el.dataset.fb; el.removeAttribute('data-fb'); el.removeAttribute('data-p'); return; }
-      if (el.dataset.rt) return;
-      el.dataset.rt = '1';
-      const p = el.dataset.p; if (!p) return;
-      try { if (window.DB && DB.pbDel) DB.pbDel(p); } catch (x) { }
-      try { DB.photoUrl(p).then(u => { if (u) el.src = u; }).catch(() => { }); } catch (x) { }
+      const p = el.dataset.p || '';
+      const L = (p && A._cands) ? A._cands(p) : [];
+      const ci = (parseInt(el.dataset.ci || '0', 10) || 0) + 1;
+      if (ci < L.length) { el.dataset.ci = String(ci); el.src = L[ci]; return; }
+      const n = (parseInt(el.dataset.n || '0', 10) || 0) + 1;
+      el.dataset.n = String(n);
+      // جرّبنا كل حاجة: ندّي المحفوظ على الموبايل فرصة أخيرة، وبعدها علامة بدل الصورة
+      if (n <= 2) { el.dataset.ci = '0'; el.removeAttribute('src'); el.removeAttribute('data-loaded'); try { hydrate(); } catch (x) { } return; }
+      el.removeAttribute('data-p');
+      if (el.dataset.fb) { el.src = el.dataset.fb; el.removeAttribute('data-fb'); return; }
+      el.dataset.miss = '1';
     } catch (x) { }
   };
   // تحديث ذاتي: لو نزلت نسخة جديدة في الخلفية، الصفحة تتحدث لوحدها مرة واحدة بدل ما تقفل وتفتح مرتين
@@ -459,7 +484,7 @@
     try { const d = (e && e.detail) || {}; if (d.done) toast('اترفع ' + d.done + ' حاجة على السيرفر ✓', 4500); if (d.left) toast('فاضل ' + d.left + ' مستنيين الرفع' + (d.err ? ' · ' + String(d.err).slice(0, 70) : ''), 8000); } catch (x) { }
   });
   // مش بنحول أحمر غير لما السيرفر يفشل مرتين ورا بعض، عشان أول فحص على نت بطيء ميعملش وميض أوفلاين
-  let SRV_FAIL = 0, SRV_BUSY = false;
+  let SRV_FAIL = 0, SRV_BUSY = false, SRV_OK_AT = 0;
   // نجاح أي فحص = النت رجع: بنطفي علامة الأوفلاين (إلا لو محمد اختارها بإيده) فالنقطة بتبقى خضرا على طول
   const srvAlive = () => {
     try {
@@ -468,11 +493,13 @@
         try { window.dispatchEvent(new Event('offrecover')); } catch (x) { }
       }
     } catch (x) { }
-    SRV_FAIL = 0; netSet(true);
+    SRV_FAIL = 0; SRV_OK_AT = Date.now(); netSet(true);
   };
   const srvCheck = async () => {
     // بنفحص حتى لو أندرويد بيقول مفيش نت — العلامة دي ساعات بتفضل غلط
     if (document.hidden || SRV_BUSY) return;
+    // فيه طلب حقيقي نجح في آخر ثانيتين؟ يبقى مفيش داعي لفحص زيادة
+    if (SRV_OK_AT && Date.now() - SRV_OK_AT < 2000) return;
     SRV_BUSY = true;
     try {
       const ctl = new AbortController(); const tm = setTimeout(() => { try { ctl.abort(); } catch (x) { } }, 2000);
@@ -497,6 +524,7 @@
     } catch (x) { }
     return p;
   };
+  window.addEventListener('lsfull', () => { try { toast('مساحة التخزين على الموبايل قربت تتملي — الكاش مش بيتحدث', 6000); } catch (x) { } });
   window.addEventListener('online', () => { srvCheck(); }); window.addEventListener('offline', netTint);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) srvCheck(); });
   setInterval(srvCheck, 1000);
@@ -1418,12 +1446,13 @@ ${qtyRow(l, i)}
   // مفيش خروج من غير رصيد: الرصيد = الدخول والمرتجع ناقص الصرف والعهدة والتسليم والفك
   const OUT_TYPES = ['delivery', 'custody', 'site', 'disassembly'];
   const isOutDoc = t => OUT_TYPES.indexOf(String(t)) >= 0;
-  const itemStock = (itemId, name) => {
+  const itemStock = (itemId, name, skipDocId) => {
     const nm = name ? U.norm(name) : '';
     const dm = new Map((S.docs || []).map(d => [d.id, d]));
     let bal = 0;
     for (const l of (S.lines || [])) {
       if (l.struck) continue;
+      if (skipDocId && l.document_id === skipDocId) continue;
       const doc = dm.get(l.document_id); if (!doc) continue;
       const t = doc.doc_type;
       if (t !== 'entry' && t !== 'return' && !isOutDoc(t)) continue;
@@ -1461,7 +1490,7 @@ ${qtyRow(l, i)}
         if (l.struck || !(l.description || '').trim()) continue;
         const want = U.num(l.qty) || 0;
         const id = l.item_id || nameMap.get(U.norm(l.description)) || null;
-        const have = itemStock(id, l.description);
+        const have = itemStock(id, l.description, d.id);
         if (want > have) bad.push('• ' + String(l.description).trim() + ' — المتاح: ' + have + ' · المطلوب: ' + want);
       }
       if (bad.length) { alert('مش هينفع تصرف أكتر من الرصيد:\n\n' + bad.join('\n') + '\n\nاعمل إذن دخول الأول، أو قلّل العدد.'); return; }
@@ -2001,6 +2030,11 @@ ${dev ? '' : '<div class=lgl><span onclick="A.forgot()">كلم مدير المخ
     window.addEventListener('resize', () => { if (PERF.resizeFrame) cancelAnimationFrame(PERF.resizeFrame); PERF.resizeFrame = requestAnimationFrame(() => { PERF.resizeFrame = 0; hydrate(); }); }, { passive: true });
     // automatic backup if the last one is older than a day (server cron does it too when enabled)
     DB.step && DB.step('فتح الشاشة');
+    // البرنامج بيفتح على قايمة المخزن دايمًا — مش على كارت معدة اتبقى من مرة فاتت
+    try {
+      const h0 = String(location.hash || '');
+      if (/^#\/equip\/[^/]+\/?(edit)?$/.test(h0)) history.replaceState(null, '', location.pathname + location.search + '#/items');
+    } catch (x) { }
     await route();
     setTimeout(() => { try { window.Equip && Equip.warm && Equip.warm(); } catch (x) { } }, 0);
     try { window.__splashDone && window.__splashDone(); } catch (x) { }
@@ -2051,7 +2085,7 @@ ${dev ? '' : '<div class=lgl><span onclick="A.forgot()">كلم مدير المخ
   const killLaunchCard = () => {
     try {
       if (USER_TOUCH) return;
-      if (!/^#\/equip\/[^/]+$/.test(location.hash || '')) return;
+      if (!/^#\/(equip|item|doc)\/[^/]+/.test(location.hash || '')) return;
       history.replaceState(null, '', location.pathname + location.search + '#/items');
       try { if (typeof route === 'function') route(); } catch (x) { }
     } catch (x) { }

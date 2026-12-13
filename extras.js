@@ -651,7 +651,7 @@ ${jardPaper(false)}
     inp.oninput = () => { const v = +String(inp.value).replace(/[^\d.]/g, ''); QS.q = isFinite(v) ? v : 0; };
     ok.onclick = () => { const i2 = QS.id, t2 = QS.type, q2 = QS.q; o.remove(); G(() => exSaveQty(i2, t2, q2)); };
     document.body.appendChild(o);
-    try { o.querySelectorAll('img[data-p]').forEach(async i => { try { i.src = await DB.photoLocal(i.dataset.p); } catch (x) { } }); } catch (x) { }
+    try { o.querySelectorAll('img[data-p]').forEach(i => { try { Promise.resolve(DB.photoLocal(i.dataset.p)).then(u => { if (u && i.isConnected) i.src = u; }).catch(() => { }); } catch (x) { } }); } catch (x) { }
     setTimeout(() => { try { inp.focus(); inp.select(); } catch (x) { } }, 80);
   }
   async function exSaveQty(id, type, q) {
@@ -823,7 +823,12 @@ ${jardPaper(false)}
     `, 'ext');
     // من غير سيرفر (أوفلاين أو نسخة على الموبايل): نعرض اللي محفوظ على طول بدل «بيحمّل» اللي مبيخلصش
     try { if (!EXC.items) EXC.items = lsGet(EXI) || []; if (!EXC.moves) EXC.moves = lsGet(EXK) || []; } catch (x) { }
-    if (first && CLOUD()) Promise.race([Promise.all([exLoadItems(), exLoadMoves()]), new Promise(r => setTimeout(r, 6000))]).then(() => { if ((location.hash || '').indexOf('#/ext') === 0) extPage(); });
+    if (first && CLOUD()) {
+      const onExt = () => (location.hash || '').indexOf('#/ext') === 0;
+      // رسم بدري عشان الشاشة متستناش، ورسم تاني لما التحميل يخلص فعلاً — قبل كده لو خلص بعد 6 ثواني مفيش رسم تاني
+      Promise.all([exLoadItems(), exLoadMoves()]).then(() => { if (onExt()) extPage(); }).catch(() => { });
+      setTimeout(() => { if (onExt()) extPage(); }, 2500);
+    }
   }
   // بحث أصناف الخارجي: شريط تحت العنوان، والنتايج تظهر تحته على طول
   const exNorm = s => String(s == null ? '' : s).toLowerCase().replace(/[أإآٱ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه').replace(/[\u064B-\u0652]/g, '');

@@ -187,15 +187,45 @@
   const PHFB = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120"><rect width="120" height="120" fill="#eef1f6"/><g fill="none" stroke="#9aa6bb" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><rect x="30" y="34" width="60" height="52" rx="7"/><circle cx="47" cy="51" r="5"/><path d="M31 79l16-16 12 12 9-9 15 13"/></g></svg>');
 
   A.eqImgFail = el => { try { const d = document.createElement('div'); d.className = 'eqi eqn'; d.textContent = 'لا توجد صورة'; el.replaceWith(d); } catch (x) { try { el.style.display = 'none'; } catch (y) { } } };
-  // رابط عام للصورة (مسار ph/... أو رابط كامل) — نحسبه على طول من غير نت
+  // روابط الصورة المحتملة — بنجربها بالترتيب لو الأول مش موجود
+  // (المسار ممكن يكون ph/... أو اسم ملف لوحده أو رابط موقّع قديم انتهت صلاحيته)
+  const CAND = Object.create(null);
+  const cands = p => {
+    const out = [];
+    try {
+      const s0 = String(p || '').trim();
+      if (!s0) return out;
+      const base = ((window.ERP_CONFIG || {}).SUPABASE_URL || '');
+      if (/^https?:/i.test(s0)) {
+        const m = s0.match(/\/storage\/v1\/object\/(?:public|sign|authenticated)\/([^/]+)\/([^?]+)/);
+        if (m && base) out.push(base + '/storage/v1/object/public/' + m[1] + '/' + m[2]);
+        out.push(s0);
+        return out;
+      }
+      const rel = s0.replace(/^\/+/, '');
+      if (!base) return out;
+      if (/^ph\//.test(rel)) { out.push(base + '/storage/v1/object/public/equip-img/' + rel); }
+      else {
+        out.push(base + '/storage/v1/object/public/equip-img/' + rel);
+        out.push(base + '/storage/v1/object/public/photos/' + rel);
+        // اسم ملف لوحده: مكانه الطبيعي جوه مجلد المخزن بتاعه
+        const bn = rel.split('/').pop();
+        if (rel.indexOf('/') < 0) {
+          const ws = (window.DB && DB.ws) || '';
+          if (ws) out.push(base + '/storage/v1/object/public/equip-img/ph/' + ws + '/' + bn);
+        }
+      }
+    } catch (x) { }
+    return out;
+  };
   const pubUrl = p => {
     try {
-      const s0 = String(p || '');
-      if (/^https?:/i.test(s0)) return s0;
-      const base = ((window.ERP_CONFIG || {}).SUPABASE_URL || '');
-      return base ? base + '/storage/v1/object/public/equip-img/' + s0.replace(/^\/+/, '') : '';
+      const s0 = String(p || '').trim(); if (!s0) return '';
+      const L = CAND[s0] = cands(s0);
+      return L.length ? L[0] : '';
     } catch (x) { return ''; }
   };
+  A._cands = cands;
   const img = (r, th, noCat) => {
     // الصورة اللي المستخدم رفعها بتغلب الصورة الأصلية المدمجة في الكود
     const mp = PH(r)[0];
@@ -205,7 +235,8 @@
       if (L) return `<img class="eqi ph" src="${e(L)}">`;
       // بنحط رابط الصورة على طول (بدل ما نستنى الجافاسكريبت) — الصورة تظهر فورًا،
       // ولو كانت محفوظة على الموبايل النسخة المحلية بتحل مكانه
-      return `<img class="eqi ph" src="${e(pubUrl(mp))}" data-p="${e(mp)}" data-id="${e(r.id)}" data-fb="${PHFB}" onerror="A.phFail(this)">`;
+      const u0 = pubUrl(mp);
+      return `<img class="eqi ph"${u0 ? ` src="${e(u0)}"` : ''} data-p="${e(mp)}" data-ci="0" data-id="${e(r.id)}" data-fb="${PHFB}" onerror="A.phFail(this)">`;
     }
     // شال صورته بنفسه؟ يبقى مفيش صورة الكتالوج القديمة ترجع
     if (NOPH(r.id)) return '<div class="eqi eqn">لا توجد صورة</div>';
@@ -761,7 +792,7 @@
       try {
         for (const r of NEEDROWS()) {
           let ok = false;
-          for (const pp of PH(r)) { try { if (await DB.photoLocal(pp)) ok = true; } catch (e) { } }
+          for (const pp of PH(r)) { try { if (await withT(DB.photoLocal(pp), 15000)) ok = true; } catch (e) { } }
           if (ok) { if (DB.phOkSet) { try { DB.phOkSet(r.id); } catch (e) { } } if (DB.phFailDel) { try { DB.phFailDel(r.id); } catch (e) { } } }
           else if (DB.phFailSet) { try { DB.phFailSet(r.id); } catch (e) { } }
           try { DL.add(1, 0); } catch (e) { }
@@ -774,17 +805,6 @@
       if (needT) { if (await Q.mediaText('equip_thumb', true)) { try { applyMedia(TH(), false); } catch (e) { } } }
       if (needM) { if (await Q.mediaText('equip_media', true)) { try { applyMedia(window.EQUIP_MEDIA, true); } catch (e) { } } }
       for (let k = 0; k < IMG_SECS.length; k++) { try { await Q.loadImg(k, true); } catch (e) { } }
-      // 4) الصور اللي المستخدم رفعها بنفسه: بتتحفظ على الموبايل كمان عشان تفتح أوفلاين
-      try {
-        for (const r of NEEDROWS()) {
-          let ok = false;
-          for (const pp of PH(r)) { try { if (await DB.photoLocal(pp)) ok = true; } catch (e) { } }
-          if (ok) { if (DB.phOkSet) { try { DB.phOkSet(r.id); } catch (e) { } } if (DB.phFailDel) { try { DB.phFailDel(r.id); } catch (e) { } } }
-          else if (DB.phFailSet) { try { DB.phFailSet(r.id); } catch (e) { } }
-          try { DL.add(1, 0); } catch (e) { }
-        }
-      } catch (e) { }
-      try { Q.patchImgs(); } catch (e) { }
       try { if (/^#\/equip\/[^/]+$/.test(location.hash)) view(location.hash.split('/')[2]); } catch (e) { }
       IMGS_SET(1);
       DL.done();
@@ -793,7 +813,7 @@
       let still = false;
       try { Q.dlSync(); const b = document.getElementById('dlbtn'); still = !!(b && getComputedStyle(b).display !== 'none'); } catch (e) { }
       H().toast(still ? 'نزّل اللي قدر عليه — فيه معدات صورها مش راضية تنزل، دوس تاني' : 'الصور نزلت وظهرت ✓', 4500);
-    } finally { DLALL = false; Q._force = false; DL.hook(null); DL.fixed(false); DL.mute(false); dlBtn(null); Q._dlSettled = true; try { Q.dlSync(); } catch (e) { } }
+    } finally { DLALL = false; Q._force = false; DL.hook(null); DL.fixed(false); DL.mute(false); try { const _b = document.getElementById('dlbtn'); if (_b && _b.style.display !== 'none') dlBtn(null); } catch (x) { } Q._dlSettled = true; try { Q.dlSync(); } catch (e) { } }
   });
 
   // photos (3MB) are a separate file: loaded in the background, then patched into the rows and the drawn cards in place
@@ -1251,12 +1271,13 @@
   A.eqq = v => {
     q = v;
     const l = S().equip.filter(r => !v || U.fuzzy(v, text(r)) > 0);
-    document.getElementById('eql').innerHTML = cards(l);
+    const _eql = document.getElementById('eql'); if (!_eql) return;
+    _eql.innerHTML = cards(l);
 
     try {
-      document.querySelectorAll('#eql img[data-p]').forEach(async i => {
-        try { i.src = await (DB.photoLocal ? DB.photoLocal(i.dataset.p) : DB.photoUrl(i.dataset.p)); } catch (x) { }
-      });
+      for (const i of document.querySelectorAll('#eql img[data-p]')) {
+        try { const u = await (DB.photoLocal ? DB.photoLocal(i.dataset.p) : DB.photoUrl(i.dataset.p)); if (u && i.isConnected) i.src = u; } catch (x) { }
+      }
     } catch (x) {}
     try { ownAll(); } catch (x) { }
   };
@@ -1499,10 +1520,19 @@
           try {
             let d = await toD(bl);
             if (!d || d.length > 300000) { try { const sb = await U.resizeImage(fl[i], 480); d = await toD(sb); } catch (x) { } }
-            if (d && d.length > 100) { DB.phIdSave(EF.id, d); DB.phSave(path, d); inlineNew = true; }
+            if (d && d.length > 100) { DB.phIdSave(EF.id, d, path); DB.phSave(path, d); inlineNew = true; }
           } catch (x) { }
         } else { a.push(path); added++; }
-        if (DB.uploadPhotoBg) { const _d = inlineNew && i === 0 ? DB.phGet(path) : ''; DB.uploadPhotoBg(bl, path, _d); }
+        if (DB.uploadPhotoBg) {
+          // بيانات كل صورة بتروح معاها للطابور — قبل كده كانت بتتبعت فاضية لأي صورة بعد الأولى فتضيع
+          let _d = '';
+          try {
+            _d = await toD(bl);
+            if (_d && _d.length > 300000) { try { const sb2 = await U.resizeImage(fl[i], 480); _d = await toD(sb2); } catch (x) { } }
+            if (_d && _d.length > 100) { try { DB.phSave(path, _d); } catch (x) { } }
+          } catch (x) { }
+          DB.uploadPhotoBg(bl, path, _d || '');
+        }
         else await DB.uploadPhoto(bl, path);
       } catch (x) { }
     }
