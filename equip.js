@@ -187,6 +187,15 @@
   const PHFB = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120"><rect width="120" height="120" fill="#eef1f6"/><g fill="none" stroke="#9aa6bb" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><rect x="30" y="34" width="60" height="52" rx="7"/><circle cx="47" cy="51" r="5"/><path d="M31 79l16-16 12 12 9-9 15 13"/></g></svg>');
 
   A.eqImgFail = el => { try { const d = document.createElement('div'); d.className = 'eqi eqn'; d.textContent = 'لا توجد صورة'; el.replaceWith(d); } catch (x) { try { el.style.display = 'none'; } catch (y) { } } };
+  // رابط عام للصورة (مسار ph/... أو رابط كامل) — نحسبه على طول من غير نت
+  const pubUrl = p => {
+    try {
+      const s0 = String(p || '');
+      if (/^https?:/i.test(s0)) return s0;
+      const base = ((window.ERP_CONFIG || {}).SUPABASE_URL || '');
+      return base ? base + '/storage/v1/object/public/equip-img/' + s0.replace(/^\/+/, '') : '';
+    } catch (x) { return ''; }
+  };
   const img = (r, th, noCat) => {
     // الصورة اللي المستخدم رفعها بتغلب الصورة الأصلية المدمجة في الكود
     const mp = PH(r)[0];
@@ -194,14 +203,13 @@
       // النسخة المحلية مربوطة بمسار الصورة؛ لو المسار اتغير يبقى دي نسخة قديمة تتشال
       const L = (DB.phIdGet ? DB.phIdGet(r.id, mp) : '') || (DB.phGet ? DB.phGet(mp) : '');
       if (L) return `<img class="eqi ph" src="${e(L)}">`;
-      // لو صورة المستخدم مش متخزنة على الموبايل، بنعرض مكان فاضي بدل صورة الكتالوج القديمة
-      // (صورة الكتالوج مكانها غلط هنا: بتوهم إن دي صورة المعدة وهو مش شايف صورته)
-      return `<img class="eqi ph" data-p="${e(mp)}" data-id="${e(r.id)}" data-fb="${PHFB}" onerror="A.phFail(this)">`;
+      // بنحط رابط الصورة على طول (بدل ما نستنى الجافاسكريبت) — الصورة تظهر فورًا،
+      // ولو كانت محفوظة على الموبايل النسخة المحلية بتحل مكانه
+      return `<img class="eqi ph" src="${e(pubUrl(mp))}" data-p="${e(mp)}" data-id="${e(r.id)}" data-fb="${PHFB}" onerror="A.phFail(this)">`;
     }
     // شال صورته بنفسه؟ يبقى مفيش صورة الكتالوج القديمة ترجع
     if (NOPH(r.id)) return '<div class="eqi eqn">لا توجد صورة</div>';
-    // في الكروت: صور الكتالوج مش بتظهر خالص — الكارت يعرض صورة المستخدم بس، ولو مفيش يبقى اسم بس
-    if (noCat) return '';
+    // الكروت بتعرض صورة الكتالوج لو مفيش صورة من المستخدم (محمد عايز كل الصور تظهر)
     if (!th && r.img_full) return `<img class=eqi loading=lazy decoding=async src="${e(r.img_full)}" data-full="1" onerror="A.eqImgFail(this)">`;
     if (r.img_inline) return `<img class=eqi loading=lazy decoding=async src="${e(th && r.img_thumb ? r.img_thumb : r.img_inline)}" data-full="1" onerror="A.eqImgFail(this)">`;
     if (!IMGS_ON()) return '<div class="eqi eqn"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" style="opacity:.45"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="8.5" cy="9.5" r="1.6"/><path d="M4 17l4.5-4.5 3.5 3.5 3-3L20 17"/></svg></div>';

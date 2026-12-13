@@ -1,5 +1,5 @@
 (function () {
-  window.APP_VER = 'v322';
+  window.APP_VER = 'v324';
   const e = U.e, app = document.getElementById('app');
   const S = { items: [], ids: [], docs: [], lines: [], settings: {}, F: null, filter: 'all', q: '', iq: '', itype: '', sq: '', tplOpen: false };
   const A = window.A = window.A || {};
@@ -360,8 +360,8 @@
 
   // the home avatar letter: green while the server is actually reachable. Any real connection failure spins it into a red dot at once; a light check every 12s (4s timeout, never blocks the UI) brings it back with the same sequence. navigator.onLine stays an extra signal
   let NT = [], SRV = true, SRV_SEQ = 0;
-  // النقطة الحمرا = أوفلاين فعلاً. مبنربطهاش بنتيجة فحص السيرفر عشان ما تفضلش حمرا وهو أونلاين
-  const netDown = () => (window.DB && DB.offline && DB.offline()) || navigator.onLine === false;
+  // النقطة الحمرا = وضع الأوفلاين بس. مبنربطهاش بـ navigator.onLine (أندرويد بيقول غلط) ولا بفحص السيرفر
+  const netDown = () => !!(window.DB && DB.offline && DB.offline());
   const netTint = () => {
     try {
       NT.forEach(clearTimeout); NT = [];
@@ -381,6 +381,8 @@
       if (!el) return;
       // صورة لسه مستنية hydrate (مفيش src خالص): مش فشل — لو دخلنا هنا نبقى بنلغي التحميل نفسه
       if (!el.getAttribute('src')) return;
+      // عندنا مسار صورة: سيبها لـ hydrate (بتحط النسخة المحفوظة على الموبايل) بدل ما نمسح المسار
+      if (el.dataset.p) { el.dataset.try = '1'; return; }
       if (el.dataset.fb) { el.src = el.dataset.fb; el.removeAttribute('data-fb'); el.removeAttribute('data-p'); return; }
       if (el.dataset.rt) return;
       el.dataset.rt = '1';
@@ -469,7 +471,8 @@
     SRV_FAIL = 0; netSet(true);
   };
   const srvCheck = async () => {
-    if (navigator.onLine === false || document.hidden || SRV_BUSY) return;
+    // بنفحص حتى لو أندرويد بيقول مفيش نت — العلامة دي ساعات بتفضل غلط
+    if (document.hidden || SRV_BUSY) return;
     SRV_BUSY = true;
     try {
       const ctl = new AbortController(); const tm = setTimeout(() => { try { ctl.abort(); } catch (x) { } }, 2000);
