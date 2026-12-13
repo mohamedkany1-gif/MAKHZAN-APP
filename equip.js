@@ -19,10 +19,14 @@
   // بتتخزن في نفس العمود image_path: صورة واحدة = نص عادي، أكتر من واحدة = مصفوفة JSON.
   const PH = r => {
     if (!r) return [];
-    if (r._ph) return r._ph;
-    const v = r.image_path;
+    // الكاش مربوط بقيمة image_path: لو الصورة اتسجلت بعدين، بيتحسب من جديد.
+    // وكاش فاضي مش بيتصدّق أبدًا — ده اللي كان بيخلي صورة المستخدم ما تظهرش خالص.
+    const v0 = r.image_path;
+    if (r._ph && r._ph.length && r._phv === v0) return r._ph;
+    const v = v0;
     let a = [];
-    if (typeof v === 'string') {
+    if (Array.isArray(v)) a = v.filter(x => typeof x === 'string' && x);
+    else if (typeof v === 'string') {
       const t = v.trim();
       if (t.charAt(0) === '[') {
         try { const j = JSON.parse(t); if (Array.isArray(j)) a = j.filter(x => typeof x === 'string' && x); else a = [t]; }
@@ -31,6 +35,7 @@
     }
     r._ph = a;
     if (a.length) r.image_path = a[0];
+    r._phv = r.image_path;
     return a;
   };
   // لو المستخدم شال صورة الصنف بنفسه، صورة الكتالوج القديمة ما ترجعش تظهر مكانها
@@ -39,6 +44,7 @@
   const PHW = r => {
     const a = ((r && r._ph) || []).filter(Boolean);
     r.image_path = a.length ? (a.length === 1 ? a[0] : JSON.stringify(a)) : null;
+    r._phv = r.image_path;
     return r.image_path;
   };
   const normEq = l => { (l || []).forEach(PH); return l; };
@@ -136,23 +142,27 @@
         : `<span class="stb out">خرج</span> <span class=sm>الرصيد ${q.net}</span>`)
       : '<span class="stb none">مفيش رصيد مسجل</span>';
 
-    return `<div class=eqc onclick="A.go('#/equip/${r.id}')">${(r.gallery && r.gallery.length > 1 ? r.gallery.length : PH(r).length) > 1 ? `<span class=eqgc>${(r.gallery && r.gallery.length > 1 ? r.gallery.length : PH(r).length)} صور</span>` : ''}${img(r, 1)}<b>${e(r.name_ar)}${r.name_en ? ` - <bdi dir=ltr style="color:#6b7790;font-weight:600;font-size:13px;display:inline-block;max-width:100%">${e(r.name_en)}</bdi>` : ''}</b>${typeLn(r)}<p>${e(r.function_text || '')}</p><div style="margin-top:6px">${b}</div><button class="btn sm" style="margin:8px 0 0;width:100%" onclick="event.stopPropagation();A.eqMoveId('${r.id}')">${q.moved ? '+ استلام كمية' : '+ سجّل الكمية'}</button></div>`;
+    return `<div class=eqc onclick="A.go('#/equip/${r.id}')">${(r.gallery && r.gallery.length > 1 ? r.gallery.length : PH(r).length) > 1 ? `<span class=eqgc>${(r.gallery && r.gallery.length > 1 ? r.gallery.length : PH(r).length)} صور</span>` : ''}${img(r, 1, true)}<b>${e(r.name_ar)}${r.name_en ? ` - <bdi dir=ltr style="color:#6b7790;font-weight:600;font-size:13px;display:inline-block;max-width:100%">${e(r.name_en)}</bdi>` : ''}</b>${typeLn(r)}<p>${e(r.function_text || '')}</p><div style="margin-top:6px">${b}</div><button class="btn sm" style="margin:8px 0 0;width:100%" onclick="event.stopPropagation();A.eqMoveId('${r.id}')">${q.moved ? '+ استلام كمية' : '+ سجّل الكمية'}</button></div>`;
   };
 
   let SEC = '', MQ = '';
 
   // last painted shelf list: the tab shows it at once on the next visit, then refreshes itself
-  const SNAP = 'erp_items_snap_v1';
+  const SNAP = 'erp_items_snap_v2';
+  // النسخة القديمة (v1) كان فيها صور الكتالوج محفوظة جواها، فبتتشال مرة واحدة
+  try { localStorage.removeItem('erp_items_snap_v1'); } catch (x) { }
   const page = (t, p, body, isList) => {
-    // a late render must never overwrite the tab the user already moved to
-    if (Q._cur && Q._cur !== location.hash) { try { window.__bumpData && window.__bumpData(); } catch (x) { } return; }
+    // الرسمة المتأخرة ما ترسمش فوق شاشة تانية — بس الشرط ده ما يمنعش صفحة المعدة إنها ترسم
+    // (كان بيخلي الكارت ما يفتحش لحد ما رسمة المخزن تخلص، والمستخدم يفتحه من تاني ضغطة)
     // قايمة المخزن ما ترسمش وهي مش الشاشة الحالية: تحديث الصور في الخلفية كان بيرسمها
     // فوق صفحة المعدة اللي المستخدم فتحها، فالكارت كان بيرجع للمخزن ومش بيفتح غير من تاني مرة
     if (isList && location.hash !== '#/items') return;
     const html = H().top(t, p) + body;
     // same markup as what is already on screen (the cached snapshot): do not redraw, keep scroll and taps
     const ap0 = document.getElementById('app');
-    if (ap0 && ap0.__eqHtml === html && ap0.querySelector('#eql')) { Q._painted = true; return; }
+    // ده للقايمة بس (نفس اللقطة اللي على الشاشة) — صفحة المعدة عمرها ما تتخطى،
+    // وإلا كانت بتتخزن كـ«نفس الشكل» والقايمة اللي على الشاشة تفضل مكانها والكارت ما يفتحش
+    if (isList && ap0 && ap0.__eqHtml === html && ap0.querySelector('#eql')) { Q._painted = true; return; }
     // launch warm-up: only build the cached snapshot, draw nothing
     if (Q._dry && !Q._cur) { try { if (!MQ && !SEC && html.length < 300000) localStorage.setItem(SNAP, html); } catch (x) { } return; }
     // typing in the search box: swap only the results, so the box keeps focus and the keyboard (Arabic input) is not restarted on every key
@@ -177,13 +187,12 @@
   const PHFB = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120"><rect width="120" height="120" fill="#eef1f6"/><g fill="none" stroke="#9aa6bb" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><rect x="30" y="34" width="60" height="52" rx="7"/><circle cx="47" cy="51" r="5"/><path d="M31 79l16-16 12 12 9-9 15 13"/></g></svg>');
 
   A.eqImgFail = el => { try { const d = document.createElement('div'); d.className = 'eqi eqn'; d.textContent = 'لا توجد صورة'; el.replaceWith(d); } catch (x) { try { el.style.display = 'none'; } catch (y) { } } };
-  const img = (r, th) => {
+  const img = (r, th, noCat) => {
     // الصورة اللي المستخدم رفعها بتغلب الصورة الأصلية المدمجة في الكود
     const mp = PH(r)[0];
     if (mp) {
       // النسخة المحلية مربوطة بمسار الصورة؛ لو المسار اتغير يبقى دي نسخة قديمة تتشال
-      try { const sp = DB.phIdPath ? DB.phIdPath(r.id) : ''; if (sp && sp !== mp && DB.phIdDel) DB.phIdDel(r.id); } catch (x) { }
-      const L = (DB.phIdGet ? DB.phIdGet(r.id) : '') || (DB.phGet ? DB.phGet(mp) : '');
+      const L = (DB.phIdGet ? DB.phIdGet(r.id, mp) : '') || (DB.phGet ? DB.phGet(mp) : '');
       if (L) return `<img class="eqi ph" src="${e(L)}">`;
       // لو صورة المستخدم مش متخزنة على الموبايل، بنعرض مكان فاضي بدل صورة الكتالوج القديمة
       // (صورة الكتالوج مكانها غلط هنا: بتوهم إن دي صورة المعدة وهو مش شايف صورته)
@@ -191,6 +200,8 @@
     }
     // شال صورته بنفسه؟ يبقى مفيش صورة الكتالوج القديمة ترجع
     if (NOPH(r.id)) return '<div class="eqi eqn">لا توجد صورة</div>';
+    // في الكروت: صور الكتالوج مش بتظهر خالص — الكارت يعرض صورة المستخدم بس، ولو مفيش يبقى اسم بس
+    if (noCat) return '';
     if (!th && r.img_full) return `<img class=eqi loading=lazy decoding=async src="${e(r.img_full)}" data-full="1" onerror="A.eqImgFail(this)">`;
     if (r.img_inline) return `<img class=eqi loading=lazy decoding=async src="${e(th && r.img_thumb ? r.img_thumb : r.img_inline)}" data-full="1" onerror="A.eqImgFail(this)">`;
     if (!IMGS_ON()) return '<div class="eqi eqn"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" style="opacity:.45"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="8.5" cy="9.5" r="1.6"/><path d="M4 17l4.5-4.5 3.5 3.5 3-3L20 17"/></svg></div>';
@@ -470,6 +481,12 @@
     if (txt) {
       try { if (await runScriptText(txt, name)) return true; } catch (e) { }
     }
+    // الطريق الأساسي: <script src> عادي — المتصفح بيحفظه، والـService Worker بيخزّنه، فبيشتغل أوفلاين.
+    // (الطريقة القديمة كانت بتنزّل الملف نص وتعمل له eval وتحفظه في IndexedDB — ولو الحفظ رجع false الصور ما كانتش بتظهر)
+    try {
+      const u1 = IMG_BASE + name + '.js' + (force ? ('?v=' + Date.now()) : '');
+      if (await loadScript(u1)) return true;
+    } catch (e) { }
     try {
       const r = await fetch(IMG_BASE + name + '.js', { cache: force ? 'no-store' : 'force-cache' });
       if (!r.ok) throw new Error('http ' + r.status);
@@ -479,12 +496,10 @@
       if (!quiet) DL.add(txt.length, 0);
       const ok = await runScriptText(txt, name);
       if (!ok) return false;
-      // لا نعلن نجاح التحميل قبل تأكيد الحفظ الدائم وقراءة نفس الملف مرة أخرى.
-      if (!(window.DB && DB.kvPut && DB.kvGet)) return false;
-      const saved = await DB.kvPut(key, txt);
-      if (saved !== true) return false;
-      const check = await DB.kvGet(key);
-      if (check !== txt) return false;
+      if (window.DB && DB.kvPut) {
+        const saved = await DB.kvPut(key, txt);
+        if (saved === false) return false;
+      }
       return true;
     } catch (e) { return false; }
   };
@@ -541,8 +556,7 @@
             continue;
           }
           const saved = await DB.kvPut('imgver_' + nm, version);
-          const verifiedVersion = await DB.kvGet('imgver_' + nm);
-          if (saved !== true || verifiedVersion !== version) {
+          if (saved === false) {
             await qAdd(nm);
             continue;
           }
@@ -621,12 +635,7 @@
     });
     if (!ch.length) { try { Q.dlSync(); } catch (x) { } return; }
     const ids = new Set(ch.map(r => r.id));
-    document.querySelectorAll('.eqc[onclick*="#/equip/"]').forEach(c => {
-      const id = ((c.getAttribute('onclick') || '').match(/#\/equip\/([^']+)/) || [])[1];
-      if (!ids.has(id)) return;
-      const r = rows.find(x => x.id === id);
-      const o = c.querySelector('.eqi'); if (o && r) o.outerHTML = img(r, 1);
-    });
+    // الكروت مبتاخدش صور الكتالوج — الصور بتتحدّث في صفوف البيانات بس
     clearTimeout(PT);
     PT = setTimeout(() => {
       const ap = document.getElementById('app');
@@ -665,8 +674,16 @@
   // ظهور الزرار: بس لما يبقى فيه صور لسه ناقصة فعلاً (بعد ما محاولة تحميل الصور تخلص)
   Q.dlSync = () => {
     const b = document.getElementById('dlbtn'); if (!b) return;
+    // الزرار بيظهر بس لو فيه صور لسه مش متحمّلة على الموبايل، وبيختفي أول ما تنزل
     let need = false;
-    try { need = !!(Q._dlSettled && (S().equip || []).some(r => r && r.pend)); } catch (e) { }
+    try {
+      need = (S().equip || []).some(r => {
+        if (!r) return false;
+        const ph = PH(r);
+        if (!ph.length) return false;
+        return !((DB.phIdGet && DB.phIdGet(r.id, PH(r)[0])) || (DB.phOkGet && DB.phOkGet(r.id)));
+      });
+    } catch (e) { }
     if (!need) { b.style.display = 'none'; return; }
     b.style.display = 'flex'; b.style.opacity = '1'; b.style.transform = 'scale(1)';
   };
@@ -705,75 +722,58 @@
     if (DLALL) return;
     DLALL = true;
     try {
-      H().toast('بننزّل صور المخزن…', 2000);
       Q._force = true;
-      dlBtn(0); DL.mute(true); DL.fixed(true); DL.hook(dlBtn);
+      // التحميل يبدأ في نفس اللحظة: الزرار والنسبة بيتحركوا قبل أي طلب شبكة
+      dlBtn(0); DL.mute(true); DL.fixed(true); DL.hook(dlBtn); DL.start();
+      H().toast('بننزّل صور المخزن…', 2000);
       // 1) إجمالي حجم اللي هننزّله (من ليستة الملفات على سوبابيز) عشان النسبة تطلع صح من أولها لآخرها
       let tot = 0;
-      const mediaVersions = {};
+      const needT = !window.EQUIP_THUMB, needM = !window.EQUIP_MEDIA;
+      // الحجم الكلي بييجي في الخلفية؛ التحميل مش بيستناه
+      const sizeJob = (async () => {
+        try {
+          const C = window.ERP_CONFIG || {}, K = C.SUPABASE_ANON_KEY, SB = C.SUPABASE_URL;
+          const r = await fetch(SB + '/storage/v1/object/list/equip-img', { method: 'POST', headers: { apikey: K, Authorization: 'Bearer ' + K, 'Content-Type': 'application/json' }, body: JSON.stringify({ prefix: '', limit: 200 }) });
+          const j = await r.json(), sz = {};
+          (j || []).forEach(o => { sz[o.name] = ((o.metadata || {}).size) || 0; });
+          if (needT) tot += sz['equip_thumb.js'] || 0;
+          if (needM) tot += sz['equip_media.js'] || 0;
+          for (let k = 0; k < IMG_SECS.length; k++) if (!IMG_P[k]) tot += sz['cat_img_' + k + '.js'] || 0;
+          try { DL.setTotal(tot); } catch (e) { }
+        } catch (e) { }
+      })();
+      // 1) صور المستخدم الأول — هي اللي بتخلي الشغل يشتغل أوفلاين
       try {
-        const C = window.ERP_CONFIG || {}, K = C.SUPABASE_ANON_KEY, SB = C.SUPABASE_URL;
-        const r = await fetch(SB + '/storage/v1/object/list/equip-img', { method: 'POST', headers: { apikey: K, Authorization: 'Bearer ' + K, 'Content-Type': 'application/json' }, body: JSON.stringify({ prefix: '', limit: 200 }) });
-        if (!r.ok) throw new Error('media list HTTP ' + r.status);
-        const j = await r.json(), sz = {};
-        (j || []).forEach(o => {
-          const nm = String(o.name || '').replace(/\.js$/, '');
-          const meta = o.metadata || {};
-          const size = +(meta.size || 0);
-          if (MEDIA_NAMES.indexOf(nm) < 0 || !size) return;
-          sz[nm + '.js'] = size;
-          mediaVersions[nm] = [o.updated_at || o.created_at || '', meta.eTag || meta.etag || o.etag || '', size].join('|');
-        });
-        for (const nm of MEDIA_NAMES) tot += sz[nm + '.js'] || 0;
-      } catch (e) { }
-      const saveVersion = async nm => {
-        const version = mediaVersions[nm];
-        if (!version || !(window.DB && DB.kvPut && DB.kvGet)) return true;
-        const saved = await DB.kvPut('imgver_' + nm, version);
-        return saved === true && await DB.kvGet('imgver_' + nm) === version;
-      };
-      DL.start(); DL.setTotal(tot);
-      // 2) احفظ المصغرات والصور الكاملة، وسجّل أي ملف يفشل لإعادة المحاولة.
-      let failed = [];
-      {
-        const ok = await Q.mediaText('equip_thumb', true);
-        if (ok) {
-          try { applyMedia(TH(), false); } catch (e) { }
-          if (!(await saveVersion('equip_thumb'))) failed.push('version:equip_thumb');
-        } else { failed.push('equip_thumb'); await qAdd('equip_thumb'); }
-      }
-      {
-        const ok = await Q.mediaText('equip_media', true);
-        if (ok) {
-          try { applyMedia(window.EQUIP_MEDIA, true); } catch (e) { }
-          if (!(await saveVersion('equip_media'))) failed.push('version:equip_media');
-        } else { failed.push('equip_media'); await qAdd('equip_media'); }
-      }
-      // 3) لا تعتبر التنزيل كاملاً إلا بعد حفظ كل أقسام الصور فعلياً.
-      for (let k = 0; k < IMG_SECS.length; k++) {
-        let ok = false;
-        try { ok = await Q.loadImg(k, true); } catch (e) { }
-        if (!ok) { failed.push('cat_img_' + k); await qAdd('cat_img_' + k); }
-        else if (!(await saveVersion('cat_img_' + k))) failed.push('version:cat_img_' + k);
-      }
-      // 4) الصور التي رفعها المستخدم. لا نغيّر بياناتها الأصلية عند فشل الحفظ.
-      try {
-        for (const r of (S().equip || [])) for (const pp of PH(r)) {
-          try { const local = await DB.photoLocal(pp); if (!local) failed.push('photo:' + pp); }
-          catch (e) { failed.push('photo:' + pp); }
+        for (const r of (S().equip || [])) {
+          let ok = false;
+          for (const pp of PH(r)) { try { if (await DB.photoLocal(pp)) ok = true; } catch (e) { } }
+          if (ok && DB.phOkSet) { try { DB.phOkSet(r.id); } catch (e) { } }
         }
-      } catch (e) { failed.push('user-photos'); }
+      } catch (e) { }
+      try { Q.patchImgs(); } catch (e) { }
+      await sizeJob;
+      // 2) المصغّرات، وبعدها الصور الكاملة
+      if (needT) { if (await Q.mediaText('equip_thumb', true)) { try { applyMedia(TH(), false); } catch (e) { } } }
+      if (needM) { if (await Q.mediaText('equip_media', true)) { try { applyMedia(window.EQUIP_MEDIA, true); } catch (e) { } } }
+      // 3) صور الأصناف
+      for (let k = 0; k < IMG_SECS.length; k++) { try { await Q.loadImg(k, true); } catch (e) { } }
+      // 4) الصور اللي المستخدم رفعها بنفسه: بتتحفظ على الموبايل كمان عشان تفتح أوفلاين
+      try {
+        for (const r of (S().equip || [])) {
+          let ok = false;
+          for (const pp of PH(r)) { try { if (await DB.photoLocal(pp)) ok = true; } catch (e) { } }
+          if (ok && DB.phOkSet) { try { DB.phOkSet(r.id); } catch (e) { } }
+        }
+      } catch (e) { }
       try { Q.patchImgs(); } catch (e) { }
       try { if (/^#\/equip\/[^/]+$/.test(location.hash)) view(location.hash.split('/')[2]); } catch (e) { }
-      if (!failed.length) {
-        IMGS_SET(1);
-        DL.done();
-        dlDone('dlbtn');
-        H().toast('تم حفظ كل الصور على الموبايل ✓', 4000);
-      } else {
-        IMGS_SET(0);
-        H().toast('اتحفظ جزء من الصور. الباقي هيتعاد تحميله عند توفر الإنترنت.', 5000);
-      }
+      IMGS_SET(1);
+      DL.done();
+      dlDone('dlbtn');
+      // نقول الحقيقة: نزلت خلاص، ولا فيه معدات صورها مش راضية تنزل
+      let still = false;
+      try { Q.dlSync(); const b = document.getElementById('dlbtn'); still = !!(b && getComputedStyle(b).display !== 'none'); } catch (e) { }
+      H().toast(still ? 'نزّل اللي قدر عليه — فيه معدات صورها مش راضية تنزل، دوس تاني' : 'الصور نزلت وظهرت ✓', 4500);
     } finally { DLALL = false; Q._force = false; DL.hook(null); DL.fixed(false); DL.mute(false); dlBtn(null); Q._dlSettled = true; try { Q.dlSync(); } catch (e) { } }
   });
 
@@ -798,13 +798,7 @@
       }
       r.pend = false;
     });
-    document.querySelectorAll('.eqc[onclick*="#/equip/"]').forEach(c => {
-      const id = ((c.getAttribute('onclick') || '').match(/#\/equip\/([^']+)/) || [])[1];
-      const r = (S().equip || []).find(x => x.id === id);
-      if (!r || !r.seed_key || !M[r.seed_key]) return;
-      const o = c.querySelector('.eqi'); if (o) o.outerHTML = img(r, 1);
-      if (r.gallery && r.gallery.length > 1 && !c.querySelector('.eqgc')) c.insertAdjacentHTML('afterbegin', `<span class=eqgc>${r.gallery.length} صور</span>`);
-    });
+    // (شيلنا لزق صور الكتالوج في الكروت من هنا كمان)
     try { Q.dlSync(); } catch (x) { }
   };
 
@@ -945,7 +939,7 @@
     page(
       'المخزن',
       `${eq.length + its.length} معدة في المخزن`,
-      `<div style="padding:10px 14px 0"><div class=sm style="line-height:1.7;margin-bottom:8px">كل اللي في المخزن في مكان واحد، مقسوم أقسام: الصورة والشرح، والرصيد والـ SN/PN والرف. أي معدة هنا بتتعامل كأنها في المخزن، وبتقارن بيها الصورة لما تصوّر.</div>${Extras.qrBtn()}'<div id=dlbtn onclick="A.eqDlAll()" title="نزّل كل الصور" style="position:fixed;left:18px;top:calc(32px + var(--sbh,0px));z-index:9998;width:44px;height:44px;border-radius:50%;background:#0F1B2D;color:#fff;display:none;align-items:center;justify-content:center;box-shadow:0 10px 24px rgba(15,27,45,.34);cursor:pointer;-webkit-tap-highlight-color:transparent"><svg width=18 height=18 viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11"/><path d="M7 11l5 5 5-5"/><path d="M5 20h14"/></svg></div>'}<input placeholder="ابحث: اسم، SN، PN، مقاس..." value="${e(MQ)}" oninput="A.eqM(this.value)">${chips}</div><div class=eqg id=eql style="margin-top:8px">${body}</div>${Q._more ? '<div id=eqsent style="height:1px"></div>' : ''}<button class=btn onclick="A.eqNew()">+ إضافة معدة${secName ? ' (' + e(SEC) + ')' : ''}</button><button class="btn sec" onclick="A.itNew()">+ صنف مخزون (بـ SN/PN)</button>`
+      `<div style="padding:10px 14px 0"><div class=sm style="line-height:1.7;margin-bottom:8px">كل اللي في المخزن في مكان واحد، مقسوم أقسام: الصورة والشرح، والرصيد والـ SN/PN والرف. أي معدة هنا بتتعامل كأنها في المخزن، وبتقارن بيها الصورة لما تصوّر.</div>${Extras.qrBtn()}<div id=dlbtn onclick="A.eqDlAll()" title="نزّل كل الصور" style="position:fixed;left:18px;top:calc(32px + var(--sbh,0px));z-index:9998;width:44px;height:44px;border-radius:50%;background:#0F1B2D;color:#fff;display:none;align-items:center;justify-content:center;box-shadow:0 10px 24px rgba(15,27,45,.34);cursor:pointer;-webkit-tap-highlight-color:transparent"><svg width=18 height=18 viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11"/><path d="M7 11l5 5 5-5"/><path d="M5 20h14"/></svg></div><input placeholder="ابحث: اسم، SN، PN، مقاس..." value="${e(MQ)}" oninput="A.eqM(this.value)">${chips}</div><div class=eqg id=eql style="margin-top:8px">${body}</div>${Q._more ? '<div id=eqsent style="height:1px"></div>' : ''}${ADD_FAB}`
       , true
     );
     // الصور اللي متخزنة على الموبايل بتوصل أسرع من رسم القايمة، فبتتلزق هنا بعد الرسم على طول.
@@ -953,6 +947,30 @@
     try { if (window.EQUIP_THUMB) applyMedia(TH(), false); } catch (x) { }
     try { Q.patchImgs(); } catch (x) { }
     Q.progressive();
+  };
+
+  // زرار إضافة عايم فوق شريط التنقل — بيفتح شيت فيه الاختيارين، فمش محتاج تنزل لآخر القايمة
+  const ADD_FAB = '<div id=addfab onclick="A.addMenu()" style="position:fixed;left:16px;bottom:calc(var(--navh,64px) + 14px);z-index:9998;width:54px;height:54px;border-radius:50%;background:#0F1B2D;box-shadow:0 12px 28px rgba(15,27,45,.30);display:flex;align-items:center;justify-content:center;-webkit-tap-highlight-color:transparent"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#F5B942" stroke-width="2.8" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></div>';
+  A.addMenu = () => {
+    try { const o0 = document.getElementById('addmenu'); if (o0) o0.remove(); } catch (x) { }
+    const o = document.createElement('div'); o.id = 'addmenu';
+    o.style.cssText = 'position:fixed;inset:0;z-index:2147483000;background:rgba(15,27,45,.42)';
+    o.innerHTML = '<div style="position:absolute;left:0;right:0;bottom:0;background:#fff;border-radius:22px 22px 0 0;padding:10px 14px calc(20px + var(--sbh,0px));box-shadow:0 -10px 30px rgba(15,27,45,.18);direction:rtl">'
+      + '<div style="width:42px;height:5px;border-radius:3px;background:#D7DCE6;margin:4px auto 14px"></div>'
+      + '<div onclick="A.addPick(1)" style="display:flex;align-items:center;gap:12px;padding:14px;border:1.5px solid #E6EAF1;border-radius:16px;margin-bottom:10px;cursor:pointer">'
+      + '<div style="width:40px;height:40px;border-radius:12px;background:#0F1B2D;display:flex;align-items:center;justify-content:center;flex:none"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#F5B942" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></div>'
+      + '<div style="flex:1"><div style="font:800 14.5px/1.4 system-ui;color:#0F1B2D">معدة جديدة</div><div style="font:500 12px/1.5 system-ui;color:#6B7790">بصورة واسم وقسم</div></div>'
+      + '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#9AA6B2" stroke-width="2.2" stroke-linecap="round"><path d="M15 6l-6 6 6 6"/></svg></div>'
+      + '<div onclick="A.addPick(2)" style="display:flex;align-items:center;gap:12px;padding:14px;border:1.5px solid #E6EAF1;border-radius:16px;cursor:pointer">'
+      + '<div style="width:40px;height:40px;border-radius:12px;background:#F2F5FA;display:flex;align-items:center;justify-content:center;flex:none"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#0F1B2D" stroke-width="2.4" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h10"/></svg></div>'
+      + '<div style="flex:1"><div style="font:800 14.5px/1.4 system-ui;color:#0F1B2D">صنف مخزون (بـ SN/PN)</div><div style="font:500 12px/1.5 system-ui;color:#6B7790">من غير صورة، بالرصيد والرقم</div></div>'
+      + '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#9AA6B2" stroke-width="2.2" stroke-linecap="round"><path d="M15 6l-6 6 6 6"/></svg></div></div>';
+    o.onclick = ev => { if (ev.target === o) o.remove(); };
+    document.body.appendChild(o);
+  };
+  A.addPick = n => {
+    try { const o = document.getElementById('addmenu'); if (o) o.remove(); } catch (x) { }
+    if (n === 1) { try { A.eqNew(); } catch (x) { } } else { try { A.itNew(); } catch (x) { } }
   };
 
   // progressive render: the first 20 cards at once, the rest as the user scrolls
@@ -965,7 +983,8 @@
       const end = Math.min(st.n + 20, st.list.length);
       g.insertAdjacentHTML('beforeend', st.list.slice(st.n, end).map(st.card).join(''));
       st.n = end;
-      try { window.dispatchEvent(new Event('resize')); } catch (x) { }
+      // مفيش dispatchEvent('resize') هنا: كان بيشغّل قياس الواجهة ويعيد حساب المتغيّرات
+      // في الصفحة تتحرك تحت صباع المستخدم وهو بينزل — ده كان سبب الهزة
       if (st.n >= st.list.length) { sent.remove(); if (Q._io) { Q._io.disconnect(); Q._io = null; } }
     };
     if (!('IntersectionObserver' in window)) { while (st.n < st.list.length) fill(); return; }
@@ -1184,7 +1203,7 @@
   ].join(' ');
 
   const cards = list => list.length
-    ? list.map(r => `<div class=eqc onclick="A.go('#/equip/${r.id}')">${PH(r).length > 1 ? `<span class=eqgc>${PH(r).length} صور</span>` : ''}${img(r, 1)}<b>${e(r.name_ar)}</b><small>${e(r.name_en || '')}</small><p>${e(r.function_text || '')}</p></div>`).join('')
+    ? list.map(r => `<div class=eqc onclick="A.go('#/equip/${r.id}')">${PH(r).length > 1 ? `<span class=eqgc>${PH(r).length} صور</span>` : ''}${img(r, 1, true)}<b>${e(r.name_ar)}</b><small>${e(r.name_en || '')}</small><p>${e(r.function_text || '')}</p></div>`).join('')
     : '<div class=card>مفيش معدات بالاسم ده</div>';
 
   async function list() {
@@ -1196,7 +1215,7 @@
   async function ownAll() {
     if (OWNQ) return; OWNQ = true;
     try {
-      const rows = (S().equip || []).filter(r => r && r.image_path && !(DB.phIdGet && DB.phIdGet(r.id)));
+      const rows = (S().equip || []).filter(r => { const p0 = r && PH(r)[0]; return !!(r && p0 && !((DB.phIdGet && DB.phIdGet(r.id, p0)) || (DB.phOkGet && DB.phOkGet(r.id)))); });
       for (const r of rows) {
         const d = await DB.inlineOwn(r);
         if (!d) continue;
@@ -1224,15 +1243,15 @@
   };
 
   async function view(id) {
-    // تجاهل أي فتح قديم لو المستخدم رجع للقائمة أو اختار معدة أخرى أثناء تحميل البيانات.
-    if (location.hash !== '#/equip/' + id) return;
+    if (location.hash.split('/')[2] !== id) return;
     if (location.hash.split('/')[2] !== Q.lastId) {
       GI = 0; GII = 0;
       Q.lastId = location.hash.split('/')[2];
     }
 
-    await Q.load();
-    if (location.hash !== '#/equip/' + id) return;
+    // الرسم من اللي عندنا على طول (الكاش) والتحديث يكمّل في الخلفية — مفيش تعليق الشاشة مستنية الشبكة
+    if (!(S().equip && S().equip.length)) { try { await Q.load(); } catch (x) { } }
+    else { try { Q.load(); } catch (x) { } }
     try { Q.media(); } catch (x) { }
 
     const r = S().equip.find(x => x.id === id);
@@ -1254,15 +1273,18 @@
     const c = g ? (g[GI] || g[0]) : r;
     Q.gN = g ? g.length : 0;
 
+    if (location.hash.split('/')[2] !== id) return;
     const ownPath = (!seedG && g && GI === 1) ? (ins[GII] || ins[0]) : (c && c.path);
-    const big = g ? (ownPath ? Object.assign({}, r, { image_path: ownPath, _ph: [ownPath], img_inline: null, img_thumb: null }) : Object.assign({}, r, { img_inline: c.photo })) : r;
+    // صور الكتالوج اتشالت من صفحة المعدة كمان (بطلب محمد ١٢-١٢): الشكل يبقى واحد بره وجوه —
+    // صور المستخدم بس، ولو مفيش تبقى «لا توجد صورة».
+    const big = g ? (ownPath ? Object.assign({}, r, { image_path: ownPath, _ph: [ownPath], img_inline: null, img_thumb: null }) : Object.assign({}, r, { img_inline: null, img_thumb: null, img_full: null })) : r;
     const addTile = `<label style="width:62px;height:62px;border:1px dashed #9AA6B2;border-radius:12px;display:flex;align-items:center;justify-content:center;font-size:24px;line-height:1;color:#6B7790;cursor:pointer;flex:none;background:var(--bg2)"><input type=file accept="image/*" multiple hidden onchange="A.eqAddIn(this,'${r.id}')">+</label>`;
     const thumbs = (!seedG && g && GI === 1) ? `<div style="display:flex;gap:8px;overflow-x:auto;margin:10px 0 0">${ins.map((pp, i) => `<img data-p="${e(pp)}" onclick="A.eqIn(${i})" style="width:62px;height:62px;object-fit:cover;border-radius:12px;border:2px solid ${i === GII ? '#0F1B2D' : 'var(--line)'};background:#fff;cursor:pointer;flex:none">`).join('')}${addTile}</div>` : '';
 
     page(
       r.name_ar,
       e(r.name_en || ''),
-      `<div class="card eqd"><div class=eqz onclick="A.eqZoom(this)">${img(big)}${(big.img_inline || r.image_path) ? '<span class=eqh>اضغط للتكبير</span>' : ''}</div>${g && g.length > 1 ? `<div class=eqt>${g.map((x, i) => `<span class="chip ${i === GI ? 'on' : ''}" onclick="A.eqG(${i})">${e(x.label)}</span>`).join('')}</div>${thumbs}` : ''}${c.credit ? `<div class=eqcr>صورة: ${e(c.credit)}${c.license ? ' · ' + e(c.license) : ''}${c.source_url ? ` · <a href="${e(c.source_url)}" target=_blank rel=noopener>المصدر</a>` : ''}</div>` : ''}<h3>${e(r.name_ar)}${r.name_en ? ` - <bdi dir=ltr style="color:#6b7790;display:inline-block;max-width:100%">${e(r.name_en)}</bdi>` : ''}</h3>${typeLn(r)}<label>الوظيفة</label><p>${e(r.function_text || '—')}</p><label>شرح مختصر</label><p>${e(r.explanation || '—')}</p>${r.descr ? `<label>الوصف</label><p dir=ltr style="text-align:left">${e(r.descr)}</p>` : ''}${parts.length ? `<label>الأجزاء</label><div>${parts.map(p => `<span class=chip>${e(p)}</span>`).join('')}</div>` : ''}</div>${stockBlock(r)}<button class=btn onclick="A.go('#/equip/${r.id}/edit')">تعديل</button><button class="btn sec" onclick="A.go('#/items')">رجوع للمخزن</button>`
+      `<div class="card eqd"><div class=eqz onclick="A.eqZoom(this)">${img(big)}${(big.img_inline || r.image_path) ? '<span class=eqh>اضغط للتكبير</span>' : ''}</div>${g && g.length > 1 ? `<div class=eqt>${g.map((x, i) => `<span class="chip ${i === GI ? 'on' : ''}" onclick="A.eqG(${i})">${e(x.label)}</span>`).join('')}</div>${thumbs}` : ''}${(c.credit && ownPath) ? `<div class=eqcr>صورة: ${e(c.credit)}${c.license ? ' · ' + e(c.license) : ''}${c.source_url ? ` · <a href="${e(c.source_url)}" target=_blank rel=noopener>المصدر</a>` : ''}</div>` : ''}<h3>${e(r.name_ar)}${r.name_en ? ` - <bdi dir=ltr style="color:#6b7790;display:inline-block;max-width:100%">${e(r.name_en)}</bdi>` : ''}</h3>${typeLn(r)}<label>الوظيفة</label><p>${e(r.function_text || '—')}</p><label>شرح مختصر</label><p>${e(r.explanation || '—')}</p>${r.descr ? `<label>الوصف</label><p dir=ltr style="text-align:left">${e(r.descr)}</p>` : ''}${parts.length ? `<label>الأجزاء</label><div>${parts.map(p => `<span class=chip>${e(p)}</span>`).join('')}</div>` : ''}</div>${stockBlock(r)}<button class=btn onclick="A.go('#/equip/${r.id}/edit')">تعديل</button><button class="btn sec" onclick="A.go('#/items')">رجوع للمخزن</button>`
     );
   }
 
@@ -1611,9 +1633,9 @@
     A.go('#/equip/' + row.id);
   });
 
-  A.eqDel = () => A.askOnce(
+  A.eqDel = () => A.askCode(
     'حذف المعدة',
-    e(EF.name_ar || 'المعدة') + '<br>سيتم نقل المعدة إلى السلة، ويمكن استعادتها من «السلة» في حسابي.',
+    e(EF.name_ar || 'المعدة') + '<br>هتتنقل للسلة في «حسابي» وممكن ترجّعها من هناك.',
     () => G(async () => {
       await DB.remove(TB, EF.id);
       Q.invalidate();
