@@ -1,5 +1,5 @@
 (function () {
-  window.APP_VER = 'v329';
+  window.APP_VER = 'v331';
   const e = U.e, app = document.getElementById('app');
   const S = { items: [], ids: [], docs: [], lines: [], settings: {}, F: null, filter: 'all', q: '', iq: '', itype: '', sq: '', tplOpen: false };
   const A = window.A = window.A || {};
@@ -198,6 +198,12 @@
   let ROUTE_SEQ = 0;
   async function route() {
     const routeSeq = ++ROUTE_SEQ;
+    // البرنامج لسه بيفتح ومحمدش لمس حاجة: ما نرسمش كارت معدة/صنف/إذن خالص — مش نرجّع بعد ما يظهر
+    try {
+      if (window.__LAUNCH && !window.__TOUCHED && /^#\/(equip|item|doc)\//.test(location.hash || '')) {
+        history.replaceState(null, '', location.pathname + location.search + '#/items');
+      }
+    } catch (x) { }
     // التنقل ما يستناش الشبكة: مسودة الإذن بس هي اللي محتاجة السيرفر قبل الرسم، والباقي يكمّل في الخلفية
     if (!Draft._synced) {
       const needDraft = /^#\/(doc|types)(\/|$)/.test(location.hash || '');
@@ -1924,6 +1930,8 @@ ${dev ? '' : '<div class=lgl><span onclick="A.forgot()">كلم مدير المخ
   A.chgPw = () => guard(async () => { const p = prompt('كلمة السر الجديدة (8 حروف على الأقل)'); if (!p) return; if (p.length < 8) return alert('قصيرة'); await DB.changePassword(p); toast('اتغيرت كلمة السر'); });
 
   async function boot() {
+    // أول 6 ثواني من الفتح: أي محاولة من الموبايل يرجّع كارت قديم بترجع للمخزن قبل الرسم
+    try { window.__LAUNCH = true; setTimeout(() => { window.__LAUNCH = false; }, 6000); } catch (x) { }
     // البرنامج بيفتح على قايمة المعدات: لو الموبايل فتح على كارت معدة (من آخر مرة)، نرجّعه للقايمة قبل أي رسم
     try { if (/^#\/equip\/[^/]+$/.test(location.hash || '')) history.replaceState(null, '', location.pathname + location.search + '#/items'); } catch (x) { }
     app.innerHTML = '<div class=card>بحمّل...<div id=bst class=sm style="margin-top:6px"></div></div>';
@@ -2080,7 +2088,7 @@ ${dev ? '' : '<div class=lgl><span onclick="A.forgot()">كلم مدير المخ
   let USER_TOUCH = false;
   try {
     ['touchstart', 'pointerdown', 'keydown', 'wheel', 'mousedown'].forEach(ev =>
-      document.addEventListener(ev, () => { USER_TOUCH = true; }, { passive: true, capture: true }));
+      document.addEventListener(ev, () => { USER_TOUCH = true; window.__TOUCHED = true; }, { passive: true, capture: true }));
   } catch (x) { }
   const killLaunchCard = () => {
     try {

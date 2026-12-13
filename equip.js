@@ -712,8 +712,15 @@
     b.innerHTML = '<b style="font:800 11px/1 system-ui,-apple-system,sans-serif;letter-spacing:-.3px">' + p + '%</b>';
   };
   // ظهور الزرار: بس لما يبقى فيه صور لسه ناقصة فعلاً (بعد ما محاولة تحميل الصور تخلص)
+  // الزرار بيعمل شغله مرة واحدة بس: بعد أول تحميل كامل بيختفي وما يرجعش تاني
+  const DLDONE_K = 'sg_dl_done';
+  const dlIsDone = () => { try { return localStorage.getItem(DLDONE_K) === '1'; } catch (x) { return false; } };
+  const dlSetDone = () => { try { localStorage.setItem(DLDONE_K, '1'); } catch (x) { } };
   Q.dlSync = () => {
     const b = document.getElementById('dlbtn'); if (!b) return;
+    // لسه مفيش معدات محمّلة؟ نستنى ونشوف تاني بدل ما نخفي الزرار نهائي
+    try { if (!(S().equip || []).length) { setTimeout(() => { try { Q.dlSync(); } catch (x) { } }, 1200); return; } } catch (x) { }
+    if (dlIsDone()) { b.style.display = 'none'; return; }
     // الزرار بيظهر بس لو فيه صور لسه مش متحمّلة على الموبايل، وبيختفي أول ما تنزل
     let need = false;
     try {
@@ -726,7 +733,11 @@
         return !((DB.phIdGet && DB.phIdGet(r.id, ph[0])) || (DB.phOkGet && DB.phOkGet(r.id)));
       });
     } catch (e) { }
-    if (!need) { b.style.display = 'none'; return; }
+    if (!need) {
+      // مفيش حاجة ننزّلها خلاص؟ يبقى الشغل خلص وما نرجّعش الزرار تاني
+      try { if ((S().equip || []).length) dlSetDone(); } catch (x) { }
+      b.style.display = 'none'; return;
+    }
     b.style.display = 'flex'; b.style.opacity = '1'; b.style.transform = 'scale(1)';
   };
   // خلص تحميل: علامة صح، وبعدها الزرار يختفي بحركة ناعمة
@@ -812,7 +823,9 @@
       // نقول الحقيقة: نزلت خلاص، ولا فيه معدات صورها مش راضية تنزل
       let still = false;
       try { Q.dlSync(); const b = document.getElementById('dlbtn'); still = !!(b && getComputedStyle(b).display !== 'none'); } catch (e) { }
-      H().toast(still ? 'نزّل اللي قدر عليه — فيه معدات صورها مش راضية تنزل، دوس تاني' : 'الصور نزلت وظهرت ✓', 4500);
+      // خلص: الزرار خلاص عمل شغله وبيختفي نهائي (الصور اللي مش راضية تنزل بتتعلم كفشل ومش بترجّعه)
+      dlSetDone();
+      H().toast(still ? 'نزّل اللي قدر عليه — فيه صور مش موجودة على السيرفر' : 'الصور نزلت وظهرت ✓', 4500);
     } finally { DLALL = false; Q._force = false; DL.hook(null); DL.fixed(false); DL.mute(false); try { const _b = document.getElementById('dlbtn'); if (_b && _b.style.display !== 'none') dlBtn(null); } catch (x) { } Q._dlSettled = true; try { Q.dlSync(); } catch (e) { } }
   });
 

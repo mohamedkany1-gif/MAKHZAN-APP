@@ -577,7 +577,6 @@
     }
     await upRaw(name, blob);
     try { KV.put('pb2:' + name, blob); } catch (x) { }
-    try { if (blob && blob.size < 900000) DB.phSave(name, await toData(blob)); } catch (x) { }
     return name;
   };
   // Delete a stored photo/file with the signed-in session (not the public key).
@@ -671,7 +670,7 @@
         const bl = await r.blob();
         // بنستنى الكتابة تخلص: قبل كده كانت الكتابة ماشية في الهوا وبتضيع لو الصفحة اتقفلت
         try { await KV.put('pb2:' + path, bl); } catch (x) { }
-        if (bl && bl.size < 900000 && !DB.phGet(path)) { try { DB.phSave(path, await toData(bl)); } catch (x) { } }
+        // مفيش نسخة تانية في localStorage: كانت بتتملي المساحة وتخلي الكاش يتمسح، فالصور ترجع تختفي
         // المهم: نرجّع الملف المحفوظ نفسه، مش رابط النت — عشان الصورة تظهر من غير نت
         const loc = blobUrl(path, bl);
         if (loc) return loc;
@@ -739,11 +738,11 @@
       const had = DB.phIdGet(k, row.image_path); if (had) return had;
       const u = await DB.photoUrl(row.image_path); if (!u) return '';
       const r = await fetch(u); if (!r || !r.ok) return '';
-      const bl = await r.blob(); if (!bl || !bl.size || bl.size > 160000) return '';
-      const d = await toData(bl); if (!d || d.length < 100) return '';
-      DB.phIdSave(k, d, row.image_path);
-      try { DB.phSave(row.image_path, d); } catch (x) { }
-      return d;
+      const bl = await r.blob(); if (!bl || !bl.size) return '';
+      // الصورة بتتحفظ في IndexedDB بس: النسخة التانية في localStorage كانت بتملي مساحة الموبايل
+      try { await KV.put('pb2:' + row.image_path, bl); } catch (x) { }
+      try { DB.phOkSet(k); } catch (x) { }
+      return u;
     } catch (x) { return ''; }
   };
   DB.resetDemo = function () { localStorage.removeItem(KEY); location.reload(); };
