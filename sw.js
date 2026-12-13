@@ -2,7 +2,7 @@
 // Cache v258: بيفتح من الكاش فورًا وبيحدّث نفسه في الخلفية، وصور الكتالوج ليها كاش مستقل
 // عشان تحديث التطبيق ما يمسحش الصور، وتحديث الصورة ما يستناش تحديث التطبيق.
 
-const V = 'sigma-store-v339';
+const V = 'sigma-store-v340';
 
 const FILES = [
   'index.html','app.css','config.js','logo.png','iso.png',
@@ -88,9 +88,11 @@ self.addEventListener('activate', event => {
   })());
 });
 
-// ملفات التطبيق: من الكاش فورًا + تحديث في الخلفية (stale-while-revalidate)
-// صور الكتالوج: من الكاش فورًا، وبنتأكد منها مرة واحدة في كل فتحة برنامج
-const RECHECK = new Set();
+// ملفات التطبيق: الشبكة الأول بمهلة قصيرة (عشان أي تحديث يوصل من أول فتحة)، وبعدين الكاش
+// صور الكتالوج: من الكاش فورًا، وبنعيد التحقق منها كل 24 ساعة بدل مرة واحدة في عمر الصفحة
+const RECHECK = new Map();
+const CHECK_TTL = 24 * 3600 * 1000;
+const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rj) => setTimeout(() => rj(new Error('timeout')), ms))]);
 
 self.addEventListener('fetch', event => {
   const request = event.request;
@@ -114,6 +116,17 @@ self.addEventListener('fetch', event => {
       return response;
     };
 
+    // ملفات التطبيق نفسها: الشبكة الأول بمهلة 1.2 ثانية، والكاش لو النت بطيء أو مقطوع.
+    // كده أول فتحة بعد أي رفع بتشغّل الكود الجديد بدل القديم.
+    const shell = sameOrigin && /\.(js|css|html)$/.test(url.pathname);
+    if (shell && cached) {
+      try {
+        const fresh = await withTimeout(net(), 1200);
+        if (fresh && fresh.ok) return fresh;
+        return cached;
+      } catch (_) { return cached; }
+    }
+
     // طلب تحديث إجباري (لو الكود عمل fetch بـ cache:'reload')
     const force = request.cache === 'reload' || request.cache === 'no-store';
     if (force) {
@@ -134,8 +147,9 @@ self.addEventListener('fetch', event => {
     }
     if (cached) {
       // الصورة بنسأل عليها مرة واحدة بس في الفتحة دي؛ الملفات بنحدّثها كل مرة (صغيرة)
-      if (!media || !RECHECK.has(key)) {
-        RECHECK.add(key);
+      const last = RECHECK.get(key) || 0;
+      if (!media || Date.now() - last > CHECK_TTL) {
+        RECHECK.set(key, Date.now());
         event.waitUntil(net().catch(() => {}));
       }
       if (!media) warm();

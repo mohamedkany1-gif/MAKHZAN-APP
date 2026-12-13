@@ -1,5 +1,5 @@
 (function () {
-  window.APP_VER = 'v339';
+  window.APP_VER = 'v340';
   const e = U.e, app = document.getElementById('app');
   const S = { items: [], ids: [], docs: [], lines: [], settings: {}, F: null, filter: 'all', q: '', iq: '', itype: '', sq: '', tplOpen: false };
   const A = window.A = window.A || {};
@@ -243,10 +243,10 @@
         WANT_Y = y; WANT_HASH = key; WANT_UNTIL = Date.now() + 4000;
         // بنطوّل الصفحة لحظيًا لارتفاع المكان المطلوب، عشان المتصفح ما يقصّرش السكرول ويرجّعه لفوق
         const wrap = document.getElementById('app');
-        if (wrap && y > 0) { try { wrap.style.minHeight = (y + (window.innerHeight || 700)) + 'px'; } catch (x) { } setTimeout(() => { try { wrap.style.minHeight = ''; } catch (x) { } }, 1800); }
+        if (wrap && y > 0) { try { wrap.style.minHeight = (y + (window.innerHeight || 700)) + 'px'; } catch (x) { } setTimeout(() => { try { wrap.style.minHeight = ''; } catch (x) { } }, 900); }
         const tokR = USER_SCROLL;
         const put = () => { try { if (USER_SCROLL === tokR) window.scrollTo(0, y); } catch (x) { } };
-        put(); requestAnimationFrame(put); setTimeout(put, 60); setTimeout(put, 250); setTimeout(put, 800); setTimeout(put, 1600);
+        put(); requestAnimationFrame(put); setTimeout(put, 90);
         if (y > 0 && document.body.scrollHeight < y + window.innerHeight) {
           try { if (key === '#/items' && window.Equip) setTimeout(() => { try { Equip.main(); } catch (x) { } }, 120); } catch (x) { }
         }

@@ -682,7 +682,8 @@
     rows.forEach(r => {
       if (r.seed_key && r.is_builtin && M[r.seed_key]) {
         r.img_full = M[r.seed_key];
-        if (!r.img_inline && !r.image_path) { r.img_inline = M[r.seed_key]; r.pend = false; ch.push(r); }
+        // لو ملف الكتالوج اتحدّث، الصورة القديمة بتتستبدل — بس مش لو المعدة ليها صورة من عند محمد
+        if (!r.image_path && r.img_inline !== M[r.seed_key]) { r.img_inline = M[r.seed_key]; r.pend = false; ch.push(r); }
       }
     });
     if (!ch.length) { try { Q.dlSync(); } catch (x) { } return; }
