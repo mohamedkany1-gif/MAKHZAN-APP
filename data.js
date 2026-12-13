@@ -92,12 +92,10 @@
     };
     // a dead connection must fail with an error instead of waiting forever (uploads are left alone)
     const tfetch = (u, o) => {
-      // أي طلب للسيرفر رد = النت شغال، فبنطفي علامة الأوفلاين لو كانت عالقة
-      const alive = () => { try { if (DB.offline() && !DB.offManual()) { DB.setOffline(false); window.dispatchEvent(new Event('offrecover')); } } catch (x) { } };
-      if (/\/storage\/v1\//.test(String(u && u.url || u))) return fetch(u, o).then(r => { if (r) alive(); return r; });
+      if (/\/storage\/v1\//.test(String(u && u.url || u))) return fetch(u, o);
       const ac = new AbortController(), tm = setTimeout(() => ac.abort(), 30000);
       if (o && o.signal) o.signal.addEventListener('abort', () => ac.abort());
-      return fetch(u, Object.assign({}, o, { signal: ac.signal })).then(r => { if (r) alive(); return r; }).finally(() => clearTimeout(tm));
+      return fetch(u, Object.assign({}, o, { signal: ac.signal })).finally(() => clearTimeout(tm));
     };
     sb = window.supabase.createClient(C.SUPABASE_URL, C.SUPABASE_ANON_KEY, { auth: { lock }, global: { fetch: tfetch } });
     st('قراءة الجلسة');
@@ -252,63 +250,27 @@
     try { const d = await sb.from('settings').select('data').eq('workspace_id', DB.ws).maybeSingle(); if (d && !d.error) { const c = cGet(); c._settings = (d.data && d.data.data) || {}; cSet(c); } } catch (e) { }
     return n;
   };
-  // وضع اختاره محمد بنفسه: يفضل ثابت لحد ما هو يغيّره (الرجوع التلقائي ما يلغيهوش)
-  const OFMK = 'sg_offm';
-  DB.offManual = () => { try { return localStorage.getItem(OFMK) === '1'; } catch (x) { return false; } };
-  DB.setOffline = (on, manual) => {
+  DB.setOffline = on => {
     lsW(OFFK, !!on);
-    try { if (manual) { if (on) localStorage.setItem(OFMK, '1'); else localStorage.removeItem(OFMK); } } catch (x) { }
     if (!on) setTimeout(() => { DB.flush().catch(() => { }); }, 60);
     offFire();
   };
   try { setInterval(() => { if (cloud && !DB.offline() && DB.pending()) DB.flush().catch(() => { }); }, 25000); } catch (e) { }
-  // من غير أي زرار: الجهاز مش متصل → أوفلاين على طول؛ النت رجع → رفع الطابور
-  try {
-    if (typeof navigator !== 'undefined' && navigator.onLine === false) DB.setOffline(true);
-    window.addEventListener('offline', () => { try { DB.setOffline(true); } catch (e) { } });
-    window.addEventListener('online', () => { try { DB.flush().catch(() => { }); } catch (e) { } });
-  } catch (e) { }
 
   // النسخة المحلية من الجداول (بتتكتب كل مرة بنقرا من السيرفر)
   DB.cache = t => (cGet()[t] || []).slice();
 
-  // خطأ شبكة حقيقي بس هو اللي يخلي التطبيق أوفلاين.
-  // أخطاء الصلاحيات أو الاستعلام أو السيرفر بتظهر برسالتها من غير ما تقلب التطبيق أوفلاين.
-  const isNetErr = e => {
-    try {
-      const m = String((e && (e.message || e.name)) || e || '');
-      if (e && (e.name === 'AbortError')) return true;
-      return /failed to fetch|load failed|network|networkerror|timeout|timed out|offline|fetch failed|econn|enotfound|502|503|504/i.test(m);
-    } catch (x) { return false; }
-  };
-  let OFF_PROBE = 0;
-  // رجوع هادي من الأوفلاين: محاولة مرة كل ٣٠ ثانية؛ لو السيرفر رد بأي حاجة (حتى خطأ) يبقى النت رجع
-  async function offlineRecover(t) {
-    if (Date.now() - OFF_PROBE < 30000) return;
-    OFF_PROBE = Date.now();
-    try {
-      const r = await sb.from(t).select('id').limit(1);
-      if (r && (r.data || r.error) && !DB.offManual()) DB.setOffline(false);
-    } catch (e) { }
-  }
   DB.list = async function (t) {
     if (!cloud) return D.t[t].filter(r => !r.deleted_at);
-    if (DB.offline()) {
-      await offlineRecover(t);
-      if (DB.offline()) return (cGet()[t] || []).filter(r => !r.deleted_at);
-    }
+    if (DB.offline()) return (cGet()[t] || []).filter(r => !r.deleted_at);
     let rows;
     try {
       rows = await once('L:' + t, () => cloudAll(t, false));
     } catch (e) {
-      const net = isNetErr(e);
-      // انقطاع نت حقيقي: نشتغل من النسخة المحلية ونعلّم أوفلاين
-      if (net) { try { DB.setOffline(true); } catch (x) { } }
-      else { try { console.error('db list', t, e); } catch (x) { } }
-      const cached = (cGet()[t] || []).filter(r => !r.deleted_at);
-      // خطأ مش شبكة ومعندناش نسخة محلية: بنطلّع الخطأ بدل ما نعرض قايمة فاضية كدب
-      if (!cached.length && !net) throw e;
-      return cached;
+      // النت قطع أو السيرفر مش رادّ: نشتغل من النسخة المحلية
+      // (قبل كده كان بيرجع الكتالوج القديم، فكان بيوري المعدات القديمة بدل معدات المستخدم)
+      try { DB.setOffline(true); } catch (x) { }
+      return (cGet()[t] || []).filter(r => !r.deleted_at);
     }
     cRows(t, rows);
     const p = qGet().filter(x => x.t === t && x.op === 'up' && x.row);
@@ -320,37 +282,9 @@
   DB.listDeleted = async function (t) {
     if (!cloud) return D.t[t].filter(r => r.deleted_at);
     if (DB.offline()) return (cGet()[t] || []).filter(r => r.deleted_at);
-    try {
-      const all = await once('LD:' + t, () => cloudAll(t, true));
-      return all.filter(r => r.deleted_at);
-    } catch (e) {
-      if (isNetErr(e)) { try { DB.setOffline(true); } catch (x) { } return (cGet()[t] || []).filter(r => r.deleted_at); }
-      console.error('db listDeleted', t, e);
-      return (cGet()[t] || []).filter(r => r.deleted_at);
-    }
+    const all = await once('LD:' + t, () => cloudAll(t, true));
+    return all.filter(r => r.deleted_at);
   };
-  // السيرفر بيرفض الحفظ لو فيه عمود مش موجود في نسخته (بعد أي تحديث جداول).
-  // بنقرا اسم العمود من رسالة الخطأ ونشيله ونحاول تاني، بدل ما الحفظ كله يترفض.
-  const DROPPED = (() => { try { return JSON.parse(localStorage.getItem('sg_nocol') || '{}') || {}; } catch (x) { return {}; } })();
-  const droppedSave = () => { try { localStorage.setItem('sg_nocol', JSON.stringify(DROPPED)); } catch (x) { } };
-  const missCol = e => {
-    try {
-      const m = String((e && (e.message || e.details || e.hint)) || '');
-      let x = m.match(/Could not find the '([^']+)' column/i);
-      if (x) return x[1];
-      x = m.match(/column (?:[\w"]+\.)?"?([A-Za-z0-9_]+)"?\s*(?:of relation "?[\w]+"?\s*)?does not exist/i);
-      if (x) return x[1];
-      return '';
-    } catch (x) { return ''; }
-  };
-  const stripCol = (t, row, col) => {
-    if (!col || !(col in row)) return false;
-    delete row[col];
-    (DROPPED[t] = DROPPED[t] || []).push(col);
-    droppedSave();
-    return true;
-  };
-  const preStrip = (t, row) => { const d = DROPPED[t]; if (d && d.length) d.forEach(c => { try { delete row[c]; } catch (x) { } }); };
   DB.save = async function (t, row) {
     row = Object.assign({}, row);
     row.id = row.id || uid();
@@ -364,48 +298,14 @@
       persist(); return row;
     }
     if (DB.offline()) { cRow(t, row); enq({ t, id: row.id, op: 'up', row }); offFire(); return row; }
-    preStrip(t, row);
-    try {
-      for (let attempt = 0; attempt < 6; attempt++) {
-        const r = await sb.from(t).upsert(row).select().single();
-        if (!r.error) return r.data;
-        if (stripCol(t, row, missCol(r.error))) continue;
-        return chk(r);
-      }
-      return chk(await sb.from(t).upsert(row).select().single());
-    } catch (e) {
-      // النت قطع في نص الحفظ: الصف يتحفظ على الموبايل ويتحط في الطابور — مش بيضيع
-      if (!isNetErr(e)) throw e;
-      cRow(t, row); enq({ t, id: row.id, op: 'up', row });
-      try { DB.setOffline(true); } catch (x) { }
-      offFire();
-      return row;
-    }
+    return chk(await sb.from(t).upsert(row).select().single());
   };
   DB.saveMany = async function (t, rows) {
     if (!rows.length) return [];
     rows = rows.map(r => { const o = Object.assign({}, r, { id: r.id || uid(), workspace_id: DB.ws, updated_at: now() }); if (o.deleted_at == null) delete o.deleted_at; return o; });
     if (!cloud) { rows.forEach(r => { const i = D.t[t].findIndex(x => x.id === r.id); if (i >= 0) D.t[t][i] = Object.assign({}, D.t[t][i], r); else { r.created_at = now(); D.t[t].push(r); } }); persist(); return rows; }
     if (DB.offline()) { rows.forEach(r => cRow(t, r)); enq({ t, id: 'batch:' + uid(), op: 'up', rows }); offFire(); return rows; }
-    rows.forEach(r => preStrip(t, r));
-    try {
-      for (let i = 0; i < rows.length; i += 400) {
-        let batch = rows.slice(i, i + 400);
-        for (let attempt = 0; attempt < 6; attempt++) {
-          const r = await sb.from(t).upsert(batch);
-          if (!r.error) break;
-          const col = missCol(r.error);
-          if (col && batch.some(x => col in x)) { batch.forEach(x => { try { delete x[col]; } catch (y) { } }); (DROPPED[t] = DROPPED[t] || []).push(col); droppedSave(); continue; }
-          chk(r);
-          break;
-        }
-      }
-    } catch (e) {
-      if (!isNetErr(e)) throw e;
-      rows.forEach(r => cRow(t, r)); enq({ t, id: 'batch:' + uid(), op: 'up', rows });
-      try { DB.setOffline(true); } catch (x) { }
-      offFire();
-    }
+    for (let i = 0; i < rows.length; i += 400) chk(await sb.from(t).upsert(rows.slice(i, i + 400)));
     return rows;
   };
   // حفظ في الخلفية: لو الشبكة سقطت في نص الحفظ، الشغل بيتحط في الطابور ويتسجل أول ما النت يرجع
@@ -424,28 +324,9 @@
     const val = on ? now() : null;
     if (!cloud) { const r = D.t[t].find(x => x.id === id); if (r) r.deleted_at = val; persist(); return; }
     if (DB.offline()) { cRow(t, { id, deleted_at: val }); enq({ t, id, op: 'del', val }); offFire(); return; }
-    try {
-      const r0 = await sb.from(t).update({ deleted_at: val, updated_at: now() }).eq('id', id);
-      if (!r0.error) return;
-      if (!isNetErr(r0.error)) chk(r0);
-      throw r0.error;
-    } catch (e) {
-      if (!isNetErr(e)) throw e;
-      cRow(t, { id, deleted_at: val }); enq({ t, id, op: 'del', val });
-      try { DB.setOffline(true); } catch (x) { }
-      offFire(); return;
-    }
     chk(await sb.from(t).update({ deleted_at: val }).eq('id', id).eq('workspace_id', DB.ws));
   };
   DB.remove = async function (t, id) { return DB.setDeleted(t, id, true); };
-  // مسح نهائي من قاعدة البيانات (مش علامة محذوف) — بيتنادى بعد تأكيد الكود
-  DB.hardDel = async function (t, id) {
-    if (!id) return false;
-    if (!cloud) { D.t[t] = (D.t[t] || []).filter(r => r.id !== id); persist(); return true; }
-    if (DB.offline()) { const c = cGet(); (c[t] || []).forEach(r => { if (r.id === id) r.deleted_at = now(); }); cSet(c); enq({ t, id: 'hard:' + id, op: 'del', ids: [id] }); offFire(); return true; }
-    chk(await sb.from(t).delete().eq('id', id).eq('workspace_id', DB.ws));
-    return true;
-  };
   DB.restore = async function (t, id) { return DB.setDeleted(t, id, false); };
   DB.removeWhere = async function (t, col, val) {
     if (!cloud) { D.t[t].forEach(r => { if (r[col] === val && !r.deleted_at) r.deleted_at = now(); }); persist(); return; }
@@ -586,12 +467,7 @@
       return u;
     }
     const r = await sb.storage.from('photos').createSignedUrl(path, 3600);
-    if (r.error) {
-      // مفيش صلاحية للرابط الموقّع: نجرب المخزن العام قبل ما نسيب الصورة فاضية
-      const pub = ((window.ERP_CONFIG || {}).SUPABASE_URL || '') + '/storage/v1/object/public/photos/' + String(path).replace(/^\/+/, '');
-      urlCache[path] = { url: pub, exp: Date.now() + 86400 * 1000 };
-      return pub;
-    }
+    if (r.error) return '';
     urlCache[path] = { url: r.data.signedUrl, exp: Date.now() + 3000 * 1000 };
     return r.data.signedUrl;
   };
@@ -638,14 +514,17 @@
       const u = await DB.photoUrl(path);
       if (!u) return '';
       const r = await fetch(u);
-      if (r && r.ok) {
-        try {
-          const bl = await r.blob();
-          try { KV.put('pb2:' + path, bl); } catch (x) { }
-          if (bl && bl.size < 900000 && !DB.phGet(path)) { try { DB.phSave(path, await toData(bl)); } catch (x) { } }
-        } catch (x) { }
+      if (!r || !r.ok) return '';
+      const bl = await r.blob();
+      if (!bl || !bl.size) return '';
+      const saved = await KV.put('pb2:' + path, bl);
+      if (!saved) return '';
+      const check = await KV.get('pb2:' + path);
+      if (!check || !check.size) return '';
+      if (bl.size < 900000 && !DB.phGet(path)) {
+        try { DB.phSave(path, await toData(bl)); } catch (x) { }
       }
-      return u;
+      return URL.createObjectURL(check);
     } catch (x) { return ''; }
   };
 
@@ -676,10 +555,6 @@
     try { put(); }
     catch (x) { try { DB.phTrim(); put(); } catch (e) { } }
   };
-  // علامة صغيرة: صورة الصنف محفوظة على الموبايل (البلوب نفسه في IndexedDB، هنا علامة بس)
-  DB.phOkGet = function (id) { try { return id ? (localStorage.getItem('phok:' + id) || '') : ''; } catch (x) { return ''; } };
-  DB.phOkSet = function (id) { try { if (id) localStorage.setItem('phok:' + id, '1'); } catch (x) { } };
-  DB.phOkDel = function (id) { try { if (id) localStorage.removeItem('phok:' + id); } catch (x) { } };
   DB.phIdDel = function (id) { try { if (id) { localStorage.removeItem('phid:' + id); localStorage.removeItem('phidp:' + id); } } catch (x) { } };
   DB.phIdPath = function (id) { try { return id ? (localStorage.getItem('phidp:' + id) || '') : ''; } catch (x) { return ''; } };
   // نسخة الصورة الكاملة المحفوظة بالمسار — بتتمسح لما الصورة تتشال

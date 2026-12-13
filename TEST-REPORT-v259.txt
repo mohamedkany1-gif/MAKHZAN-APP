@@ -1,0 +1,20 @@
+MAKHZAN ERP v259 - Test Report
+Date: 2026-12-13
+
+Automated checks completed:
+1. JavaScript syntax check: all project root .js files passed Node.js --check.
+2. Catalog media integrity: cat_img_0.js through cat_img_8.js each contain parseable EQIMG assignments; equip_thumb.js and equip_media.js are present and non-empty.
+3. Service Worker precache integrity: all 25 entries in FILES exist in the project package.
+4. Version consistency: app.js reports v259 and sw.js uses sigma-store-v259.
+5. Navigation race guard: equipment detail view now checks the current route before and after awaiting Q.load, preventing a stale detail render after returning to the list or selecting another route.
+6. Offline persistence: catalog media writes now require IndexedDB transaction success and a matching read-back before being reported as saved.
+7. User-uploaded equipment photos: photoLocal now waits for IndexedDB persistence and verifies the saved Blob before returning a local object URL.
+8. Download completion: the download action no longer marks the catalog as fully downloaded when any media section or user photo fails. Failed catalog media is added to the retry queue.
+
+Not verified in this environment:
+- Real Android/HONOR device navigation and Back-button timing.
+- Real Supabase Storage response, permissions, and network interruption behavior.
+- Relaunching the installed APK in airplane mode.
+- Pixel-level UI and touch behavior on the user's phone.
+
+Reason: no authenticated Android device or live app session is attached to this test environment. These checks require the deployed app and device. Do not treat them as passed until tested on the phone.

@@ -1,0 +1,30 @@
+MAKHZAN ERP v260 - Verification Report
+Date: 2026-12-13
+
+What was corrected after reviewing v259:
+1. The first download saved the image scripts in IndexedDB, but did not save the matching server version identifiers (imgver_*).
+2. On a later inventory visit, mediaCheck saw missing version identifiers and treated the already-downloaded files as outdated. It could therefore fetch all image sections again.
+3. The download action now records and verifies the server version identifier for equip_thumb, equip_media, and cat_img_0 through cat_img_8 after each corresponding local file has been validated and saved.
+4. The download action now checks the local IndexedDB copy for thumbnails and full equipment media even if the JavaScript globals are already populated in memory. Q.mediaText reads the local copy first and only fetches from the server when the local copy is absent/invalid or a version update is forced.
+5. mediaCheck now verifies that each version identifier was durably written and read back before considering that version current.
+6. When the server version is unchanged, mediaCheck skips the image file download. When the server version changes, it fetches the new copy and saves it before replacing the prior local copy.
+7. User-uploaded equipment photos continue to use DB.photoLocal, which checks IndexedDB first and returns the local Blob URL when present.
+
+Static checks completed:
+- Node.js syntax check passed for every root JavaScript file.
+- Confirmed all 11 catalog media names are covered by the version-marker save path.
+- Confirmed the download action calls Q.mediaText for thumbnails and full media, and saves version markers only after successful local validation.
+- Confirmed mediaCheck skips a file when its saved version equals the current server version.
+- Confirmed Q.mediaText reads IndexedDB before network fetch unless a forced update is requested.
+- Confirmed DB.photoLocal reads the local Blob before requesting the remote URL.
+- Confirmed all Service Worker precache entries exist.
+- Confirmed app.js version v260 matches Service Worker cache sigma-store-v260.
+- ZIP integrity test passed.
+
+Not verified in this environment:
+- Actual Android/HONOR phone behavior after installing the update.
+- Real Supabase Storage metadata and permissions.
+- Full airplane-mode relaunch test on the user's device.
+
+Important:
+This report distinguishes code inspection and static checks from real-device testing. It does not claim the phone's offline behavior has been physically verified.

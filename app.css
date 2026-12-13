@@ -1,4 +1,3 @@
-html,body{overflow-anchor:none}
 @font-face{font-family:'Cairo';src:url(cairo.woff2) format('woff2');font-weight:400 800;font-style:normal;font-display:swap}
 /* مخزني - app theme (navy + amber), print sheet below is untouched */
 :root{--bg:#0a0e1a;--bg2:#10162a;--card:#131a2e;--line:#232c4a;--tx:#eef1fb;--mut:#8a93b0;--am:#ff5d6a;--amt:#fff;--gr:#6ee7a8;--grb:#10302a;--rd:#d92d3a;--nv:#1b2340}
@@ -576,7 +575,6 @@ input,textarea,select,[contenteditable="true"]{-webkit-user-select:text;user-sel
 .hv-av.off .av-k{transform:rotate(360deg) scale(.1);opacity:0}
 .hv-av.off .av-d{transform:rotate(360deg) scale(1);opacity:1}
 .hv-av.avok .av-d{background:#22C55E}
-.hv-av.off .av-d{background:#EF4444}
 
 .mvp{direction:rtl;font-family:'Noto Sans Arabic',Arial,sans-serif;color:#0F1B2D;padding:34px 36px;background:#fff}
 .mvh{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:4px solid #F59E0B;padding-bottom:12px}

@@ -42,25 +42,20 @@
     ind.style.opacity = 1;
     txt.textContent = 'بيحدّث…';
     arw.style.transform = '';
-    var done = false;
-    // المؤشر بيتشال بعد ٢.٥ ثانية على الأكثر — ميقعدش يلف دقيقة والمستخدم مستني
-    var stopSpin = function () { ind.classList.remove('run'); paint(0); };
-    var guard = setTimeout(stopSpin, 2500);
-    var fin = function (msg) {
-      if (done) return; done = true;
-      clearTimeout(guard); stopSpin(); busy = false;
-      try { APP.toast(msg, 3500); } catch (x) { }
-    };
-    var hard = setTimeout(function () { fin('خد وقت — جرّب تاني بعد شوية'); }, 15000);
+    var t0 = Date.now();
     Promise.resolve()
       .then(function () { return APP.reload(true); })
       // لو مفيش حاجة اتغيرت على السيرفر، مفيش إعادة رسم: الشاشة تفضل زي ما هي
-      .then(function (changed) {
-        if (changed === false) return 'مفيش جديد — البيانات زي ما هي';
-        return Promise.resolve().then(function () { return APP.route(); }).then(function () { return 'اتحدّث ✓'; });
-      })
-      .then(function (msg) { clearTimeout(hard); fin(msg); })
-      .catch(function () { clearTimeout(hard); fin('مفيش نت، اللي على الجهاز زي ما هو'); });
+      .then(function (changed) { if (changed !== false) return APP.route(); })
+      .catch(function () { try { APP.toast('مفيش نت، اللي على الجهاز زي ما هو'); } catch (x) { } })
+      .then(function () {
+        var w = Math.max(0, 300 - (Date.now() - t0));
+        setTimeout(function () {
+          ind.classList.remove('run');
+          paint(0);
+          busy = false;
+        }, w);
+      });
   }
 
   document.addEventListener('touchstart', function (ev) {
