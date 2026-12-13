@@ -1,5 +1,5 @@
 (function () {
-  window.APP_VER = 'v305';
+  window.APP_VER = 'v310';
   const e = U.e, app = document.getElementById('app');
   const S = { items: [], ids: [], docs: [], lines: [], settings: {}, F: null, filter: 'all', q: '', iq: '', itype: '', sq: '', tplOpen: false };
   const A = window.A = window.A || {};
@@ -165,7 +165,7 @@
         if (!PERF.photoJobs.has(path)) PERF.photoJobs.set(path, Promise.resolve(DB.photoLocal ? DB.photoLocal(path) : DB.photoUrl(path)).then(u => { if (u) PERF.photoUrls.set(path, u); return u || ''; }).catch(() => '').finally(() => { PERF.photoJobs.delete(path); }));
         PERF.photoJobs.get(path).then(u => {
           if (!im.isConnected) return;
-          if (u) { im.src = u; im.dataset.loaded = '1'; return; }
+          if (u) { im.src = u; im.dataset.loaded = '1'; try { const id0 = im.dataset.id; if (id0 && DB.phOkSet) DB.phOkSet(id0); } catch (x) { } return; }
           if (im.dataset.fb) { im.src = im.dataset.fb; im.dataset.loaded = '1'; im.removeAttribute('data-p'); return; }
           // الصورة مش راضية تتحمل: ما نسيبش الكارت فاضي في صمت — علامة واضحة ولمسة لإعادة المحاولة
           im.dataset.miss = '1';
@@ -2019,5 +2019,22 @@ ${dev ? '' : '<div class=lgl><span onclick="A.forgot()">كلم مدير المخ
   });
   setTimeout(() => { try { A.needLogo(); } catch (x) { } }, 2500);
   window.APP = { S, toast, guard, reload, setPage, top, route, go: A.go, blankLine, needLogo: A.needLogo };
+  // ---- البرنامج يفتح على قايمة المعدات مهما حصل ----
+  // الموبايل ساعات بيرجّع آخر صفحة (كارت معدة) بعد ما الصفحة تكون فتحت، فالفحص بيتكرر أول 5 ثواني،
+  // وبيشتغل بس لو محمد ما لمسش الشاشة — عشان لو هو اللي فتح الكارت بإيده يفضل زي ما هو.
+  let USER_TOUCH = false;
+  try {
+    ['touchstart', 'pointerdown', 'keydown', 'wheel', 'mousedown'].forEach(ev =>
+      document.addEventListener(ev, () => { USER_TOUCH = true; }, { passive: true, capture: true }));
+  } catch (x) { }
+  const killLaunchCard = () => {
+    try {
+      if (USER_TOUCH) return;
+      if (!/^#\/equip\/[^/]+$/.test(location.hash || '')) return;
+      history.replaceState(null, '', location.pathname + location.search + '#/items');
+      try { if (typeof route === 'function') route(); } catch (x) { }
+    } catch (x) { }
+  };
+  [150, 400, 800, 1400, 2200, 3200, 4500].forEach(t => setTimeout(killLaunchCard, t));
   boot();
 })();

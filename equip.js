@@ -196,7 +196,7 @@
       if (L) return `<img class="eqi ph" src="${e(L)}">`;
       // لو صورة المستخدم مش متخزنة على الموبايل، بنعرض مكان فاضي بدل صورة الكتالوج القديمة
       // (صورة الكتالوج مكانها غلط هنا: بتوهم إن دي صورة المعدة وهو مش شايف صورته)
-      return `<img class="eqi ph" data-p="${e(mp)}" data-fb="${PHFB}" onerror="A.phFail(this)">`;
+      return `<img class="eqi ph" data-p="${e(mp)}" data-id="${e(r.id)}" data-fb="${PHFB}" onerror="A.phFail(this)">`;
     }
     // شال صورته بنفسه؟ يبقى مفيش صورة الكتالوج القديمة ترجع
     if (NOPH(r.id)) return '<div class="eqi eqn">لا توجد صورة</div>';
@@ -385,7 +385,8 @@
   // وبعد كده بيفتحها من الذاكرة الدائمة من غير نت
   const IMG_BASE = 'https://zgxidkqkaaevuawchooc.supabase.co/storage/v1/object/public/equip-img/';
   const IMG_REMOTE = IMG_BASE;
-  const IMGS_ON = () => { try { const v = localStorage.getItem('eq_imgs'); return v === null ? true : v === '1'; } catch (x) { return true; } };
+  // صور الكتالوج القديمة مقفولة افتراضيًا (محمد: «الكتالوج عامل أزمة») — بتشتغل بس لو هو شغّلها بنفسه
+  const IMGS_ON = () => { try { return localStorage.getItem('eq_imgs') === '1'; } catch (x) { return false; } };
   const IMGS_SET = v => { try { v ? localStorage.setItem('eq_imgs', '1') : localStorage.removeItem('eq_imgs'); } catch (x) { } };
 
 
@@ -681,7 +682,9 @@
         if (!r) return false;
         const ph = PH(r);
         if (!ph.length) return false;
-        return !((DB.phIdGet && DB.phIdGet(r.id, PH(r)[0])) || (DB.phOkGet && DB.phOkGet(r.id)));
+        // صورة فشلت قبل كده ما نرجعش نزنّ عليها كل شوية — بترجع بس لو الصورة اتغيرت
+        if (DB.phFailGet && DB.phFailGet(r.id)) return false;
+        return !((DB.phIdGet && DB.phIdGet(r.id, ph[0])) || (DB.phOkGet && DB.phOkGet(r.id)));
       });
     } catch (e) { }
     if (!need) { b.style.display = 'none'; return; }
@@ -718,6 +721,8 @@
   });
 
   let DLALL = false;
+  // المعدات اللي ليها صور — الوحدة اللي بنعد بيها النسبة
+  const NEEDROWS = () => (S().equip || []).filter(r => r && PH(r).length);
   A.eqDlAll = () => G(async () => {
     if (DLALL) return;
     DLALL = true;
@@ -725,6 +730,8 @@
       Q._force = true;
       // التحميل يبدأ في نفس اللحظة: الزرار والنسبة بيتحركوا قبل أي طلب شبكة
       dlBtn(0); DL.mute(true); DL.fixed(true); DL.hook(dlBtn); DL.start();
+      // النسبة تتحرك من أول صورة، مش تقعد على 0.0
+      try { DL.reset(NEEDROWS().length); } catch (e) { }
       H().toast('بننزّل صور المخزن…', 2000);
       // 1) إجمالي حجم اللي هننزّله (من ليستة الملفات على سوبابيز) عشان النسبة تطلع صح من أولها لآخرها
       let tot = 0;
@@ -736,33 +743,41 @@
           const r = await fetch(SB + '/storage/v1/object/list/equip-img', { method: 'POST', headers: { apikey: K, Authorization: 'Bearer ' + K, 'Content-Type': 'application/json' }, body: JSON.stringify({ prefix: '', limit: 200 }) });
           const j = await r.json(), sz = {};
           (j || []).forEach(o => { sz[o.name] = ((o.metadata || {}).size) || 0; });
-          if (needT) tot += sz['equip_thumb.js'] || 0;
-          if (needM) tot += sz['equip_media.js'] || 0;
-          for (let k = 0; k < IMG_SECS.length; k++) if (!IMG_P[k]) tot += sz['cat_img_' + k + '.js'] || 0;
-          try { DL.setTotal(tot); } catch (e) { }
+          if (IMGS_ON()) {
+            if (needT) tot += sz['equip_thumb.js'] || 0;
+            if (needM) tot += sz['equip_media.js'] || 0;
+            for (let k = 0; k < IMG_SECS.length; k++) if (!IMG_P[k]) tot += sz['cat_img_' + k + '.js'] || 0;
+          }
+          try { DL.setTotal(NEEDROWS().length + tot); } catch (e) { }
         } catch (e) { }
       })();
       // 1) صور المستخدم الأول — هي اللي بتخلي الشغل يشتغل أوفلاين
       try {
-        for (const r of (S().equip || [])) {
+        for (const r of NEEDROWS()) {
           let ok = false;
           for (const pp of PH(r)) { try { if (await DB.photoLocal(pp)) ok = true; } catch (e) { } }
-          if (ok && DB.phOkSet) { try { DB.phOkSet(r.id); } catch (e) { } }
+          if (ok) { if (DB.phOkSet) { try { DB.phOkSet(r.id); } catch (e) { } } if (DB.phFailDel) { try { DB.phFailDel(r.id); } catch (e) { } } }
+          else if (DB.phFailSet) { try { DB.phFailSet(r.id); } catch (e) { } }
+          try { DL.add(1, 0); } catch (e) { }
         }
       } catch (e) { }
       try { Q.patchImgs(); } catch (e) { }
       await sizeJob;
       // 2) المصغّرات، وبعدها الصور الكاملة
-      if (needT) { if (await Q.mediaText('equip_thumb', true)) { try { applyMedia(TH(), false); } catch (e) { } } }
-      if (needM) { if (await Q.mediaText('equip_media', true)) { try { applyMedia(window.EQUIP_MEDIA, true); } catch (e) { } } }
-      // 3) صور الأصناف
-      for (let k = 0; k < IMG_SECS.length; k++) { try { await Q.loadImg(k, true); } catch (e) { } }
+      if (IMGS_ON()) {
+        if (needT) { if (await Q.mediaText('equip_thumb', true)) { try { applyMedia(TH(), false); } catch (e) { } } }
+        if (needM) { if (await Q.mediaText('equip_media', true)) { try { applyMedia(window.EQUIP_MEDIA, true); } catch (e) { } } }
+        // 3) صور الأصناف
+        for (let k = 0; k < IMG_SECS.length; k++) { try { await Q.loadImg(k, true); } catch (e) { } }
+      }
       // 4) الصور اللي المستخدم رفعها بنفسه: بتتحفظ على الموبايل كمان عشان تفتح أوفلاين
       try {
-        for (const r of (S().equip || [])) {
+        for (const r of NEEDROWS()) {
           let ok = false;
           for (const pp of PH(r)) { try { if (await DB.photoLocal(pp)) ok = true; } catch (e) { } }
-          if (ok && DB.phOkSet) { try { DB.phOkSet(r.id); } catch (e) { } }
+          if (ok) { if (DB.phOkSet) { try { DB.phOkSet(r.id); } catch (e) { } } if (DB.phFailDel) { try { DB.phFailDel(r.id); } catch (e) { } } }
+          else if (DB.phFailSet) { try { DB.phFailSet(r.id); } catch (e) { } }
+          try { DL.add(1, 0); } catch (e) { }
         }
       } catch (e) { }
       try { Q.patchImgs(); } catch (e) { }

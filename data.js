@@ -638,13 +638,12 @@
       const u = await DB.photoUrl(path);
       if (!u) return '';
       const r = await fetch(u);
-      if (r && r.ok) {
-        try {
-          const bl = await r.blob();
-          try { KV.put('pb2:' + path, bl); } catch (x) { }
-          if (bl && bl.size < 900000 && !DB.phGet(path)) { try { DB.phSave(path, await toData(bl)); } catch (x) { } }
-        } catch (x) { }
-      }
+      if (!(r && r.ok)) return ''; // التحميل فشل (الملف مش موجود): ما نعتبرهاش محفوظة
+      try {
+        const bl = await r.blob();
+        try { KV.put('pb2:' + path, bl); } catch (x) { }
+        if (bl && bl.size < 900000 && !DB.phGet(path)) { try { DB.phSave(path, await toData(bl)); } catch (x) { } }
+      } catch (x) { }
       return u;
     } catch (x) { return ''; }
   };
@@ -675,12 +674,13 @@
       const data = localStorage.getItem('phid:' + id) || '';
       if (!data) return '';
       const savedPath = localStorage.getItem('phidp:' + id) || '';
-      if (path && savedPath !== path) { try { DB.phIdDel(id); } catch (x) { } return ''; }
+      if (path && savedPath !== path) { try { DB.phIdDel(id); } catch (x) { } try { if (DB.phFailDel) DB.phFailDel(id); } catch (x) { } return ''; }
       return data;
     } catch (x) { return ''; }
   };
   // النسخة المحلية مربوطة بمسار الصورة كمان: لو الصورة اتغيرت على السيرفر، النسخة القديمة بتترمي
   DB.phIdSave = function (id, dataUrl, path) {
+    try { if (DB.phFailDel) DB.phFailDel(id); } catch (x) { }
     if (!id || !dataUrl) return;
     const put = () => { localStorage.setItem('phid:' + id, dataUrl); if (path) localStorage.setItem('phidp:' + id, path); };
     try { put(); }
@@ -690,6 +690,10 @@
   DB.phOkGet = function (id) { try { return id ? (localStorage.getItem('phok:' + id) || '') : ''; } catch (x) { return ''; } };
   DB.phOkSet = function (id) { try { if (id) localStorage.setItem('phok:' + id, '1'); } catch (x) { } };
   DB.phOkDel = function (id) { try { if (id) localStorage.removeItem('phok:' + id); } catch (x) { } };
+  // علامة فشل: صورة معدة مش راضية تنزل — ما نرجعش نعرض زرار التحميل عليها كل شوية
+  DB.phFailGet = function (id) { try { return id ? (parseInt(localStorage.getItem('phf:' + id) || '0', 10) || 0) : 0; } catch (x) { return 0; } };
+  DB.phFailSet = function (id) { try { if (id) localStorage.setItem('phf:' + id, String(Date.now())); } catch (x) { } };
+  DB.phFailDel = function (id) { try { if (id) localStorage.removeItem('phf:' + id); } catch (x) { } };
   DB.phIdDel = function (id) { try { if (id) { localStorage.removeItem('phid:' + id); localStorage.removeItem('phidp:' + id); } } catch (x) { } };
   DB.phIdPath = function (id) { try { return id ? (localStorage.getItem('phidp:' + id) || '') : ''; } catch (x) { return ''; } };
   // نسخة الصورة الكاملة المحفوظة بالمسار — بتتمسح لما الصورة تتشال
