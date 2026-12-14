@@ -589,6 +589,11 @@
       body: blob
     });
     if (!r.ok) throw new Error('upload ' + r.status);
+    // نتأكد إن الملف وصل فعلاً: لو مش موجود على السيرفر، بنعتبر الرفع فشل ويفضل في الطابور
+    try {
+      const v = await fetch(C.SUPABASE_URL + '/storage/v1/object/public/equip-img/' + String(path).replace(/^\/+/, '') + '?v=' + Date.now(), { cache: 'no-store' });
+      if (!v.ok) throw new Error('upload verify ' + v.status);
+    } catch (e) { throw new Error('upload verify ' + ((e && e.message) || e)); }
     return path;
   };
 
@@ -622,9 +627,18 @@
       if (!path || !cloud) return false;
       const C = window.ERP_CONFIG || {};
       const name = String(path).replace(/^\/+/, '');
-      const r = await fetch(C.SUPABASE_URL + '/storage/v1/object/' + bucket, { method: 'DELETE', headers: { apikey: C.SUPABASE_ANON_KEY, Authorization: 'Bearer ' + C.SUPABASE_ANON_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ prefixes: [name] }) }).catch(() => null);
-      try { KV.put('pb2:' + name, null); } catch (x) { }
-      return !(r && r.error);
+      // الحذف لازم يتم باسم المستخدم المسجّل (الجلسة)، مش بمفتاح البرنامج العام
+      let tok = C.SUPABASE_ANON_KEY;
+      try { const ss = (sb && sb.auth) ? (await sb.auth.getSession()).data.session : null; if (ss && ss.access_token) tok = ss.access_token; } catch (e) { }
+      const r = await fetch(C.SUPABASE_URL + '/storage/v1/object/' + bucket, { method: 'DELETE', headers: { apikey: C.SUPABASE_ANON_KEY, Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json' }, body: JSON.stringify({ prefixes: [name] }) }).catch(() => null);
+      // نتأكد إن الملف اختفى فعلاً — قبل كده كان السيرفر يرد تمام والملف يفضل مكانه
+      let gone = false;
+      try {
+        const v = await fetch(C.SUPABASE_URL + '/storage/v1/object/public/equip-img/' + name + '?v=' + Date.now(), { cache: 'no-store' });
+        gone = !v.ok;
+      } catch (e) { gone = false; }
+      if (gone) { try { KV.put('pb2:' + name, null); } catch (x) { } }
+      return gone;
     } catch (x) { return false; }
   };
 

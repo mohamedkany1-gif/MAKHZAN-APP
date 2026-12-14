@@ -516,6 +516,11 @@
   });
 
   // النسخة المحلية تفتح فوراً. التحديث يجلب نسخة السيرفر ويتأكد منها ويحفظها قبل اعتمادها.
+  // علامة إن ملف اتقرأ/اتنزّل على الموبايل قبل كده (عشان الزرار ما يظهرش من غير داعي)
+  const okfSet = nm => { try { localStorage.setItem('okf_' + nm, '1'); localStorage.removeItem('failf_' + nm); } catch (e) { } };
+  const failfSet = nm => { try { localStorage.setItem('failf_' + nm, String(Date.now())); } catch (e) { } };
+  const okfGet = nm => { try { return localStorage.getItem('okf_' + nm) === '1'; } catch (e) { return false; } };
+  const failfGet = nm => { try { return !!localStorage.getItem('failf_' + nm); } catch (e) { return false; } };
   Q.mediaText = async (name, quiet, force) => {
     const key = 'img_' + name;
     let txt = null;
@@ -523,19 +528,19 @@
       try { txt = (window.DB && DB.kvGet) ? await DB.kvGet(key) : null; } catch (e) { }
     }
     if (txt) {
-      try { if (await runScriptText(txt, name)) return true; } catch (e) { }
+      try { if (await runScriptText(txt, name)) { okfSet(name); return true; } } catch (e) { }
     }
     // الطريق الأساسي: <script src> عادي — المتصفح بيحفظه، والـService Worker بيخزّنه، فبيشتغل أوفلاين.
     // (الطريقة القديمة كانت بتنزّل الملف نص وتعمل له eval وتحفظه في IndexedDB — ولو الحفظ رجع false الصور ما كانتش بتظهر)
     try {
       const u1 = IMG_BASE + name + '.js' + (force ? ('?v=' + Date.now()) : '');
-      if (await loadScript(u1)) return true;
+      if (await loadScript(u1)) { okfSet(name); return true; }
     } catch (e) { }
     // مفيش نت وقت التحديث؟ نرجع لآخر نسخة سليمة محفوظة بدل ما نسيب الصور فاضية
     if (force) {
       try {
         const old = (window.DB && DB.kvGet) ? await DB.kvGet(key) : null;
-        if (old) { try { if (await runScriptText(old, name)) return true; } catch (e) { } }
+        if (old) { try { if (await runScriptText(old, name)) { okfSet(name); return true; } } catch (e) { } }
       } catch (e) { }
     }
     try {
@@ -549,10 +554,11 @@
       if (!ok) return false;
       if (window.DB && DB.kvPut) {
         const saved = await DB.kvPut(key, txt);
-        if (saved === false) return false;
+        if (saved === false) { failfSet(name); return false; }
       }
+      okfSet(name);
       return true;
-    } catch (e) { return false; }
+    } catch (e) { failfSet(name); return false; }
   };
 
   // طابور الصور الناقصة: بيتحفظ على الموبايل نفسه، فأي ملف فشل بيرجع لوحده
@@ -717,16 +723,29 @@
   });
 
   const DL_ICON = '<svg width=18 height=18 viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11"/><path d="M7 11l5 5 5-5"/><path d="M5 20h14"/></svg>';
-  // الزرار نفسه بيبقى شريط تقدّم: دايره بتتلوّن + النسبة في النص (20% 21% ...)
-  const dlBtn = pct => {
+  // الزرار: دايرة بحلقة تقدّم حوالينها — الأيقونة تفضل في النص والنسبة بتحوطها
+  const DL_R = 20, DL_C = 2 * Math.PI * DL_R;
+  const dlPaint = (pct, done) => {
     const b = document.getElementById('dlbtn'); if (!b) return;
-    if (pct == null) { b.innerHTML = DL_ICON; b.style.background = '#0F1B2D'; return; }
-    const p = Math.max(0, Math.min(100, pct | 0));
-    // إعادة رسم الصفحة بتعمل زرار جديد مخفي — نرجّعه يبان طول ما التحميل شغال
     b.style.display = 'flex'; b.style.opacity = '1'; b.style.transform = 'scale(1)';
-    b.style.background = 'conic-gradient(#F5B942 ' + p + '%, #0F1B2D 0)';
-    b.innerHTML = '<b style="font:800 11px/1 system-ui,-apple-system,sans-serif;letter-spacing:-.3px">' + p + '%</b>';
+    const p = pct == null ? null : Math.max(0, Math.min(100, pct | 0));
+    const ringCol = done ? '#9AD9B4' : '#F5B942';
+    const trackCol = done ? '#0E7A44' : '#DCE2EC';
+    const frac = done ? 1 : (p == null ? 0 : p / 100);
+    const off = DL_C * (1 - frac);
+    const inner = done
+      ? '<b style="font:800 15px/1 system-ui,-apple-system,sans-serif;color:#fff">\u2713</b>'
+      : (p == null
+        ? DL_ICON
+        : '<b style="font:800 11px/1 system-ui,-apple-system,sans-serif;letter-spacing:-.3px;color:#fff">' + p + '%</b>');
+    b.style.background = done ? '#0E7A44' : '#0F1B2D';
+    b.style.color = done ? '#fff' : '#F5B942';
+    b.innerHTML = '<svg width="48" height="48" viewBox="0 0 48 48" style="position:absolute;left:-2px;top:-2px;transform:rotate(-90deg);pointer-events:none">'
+      + '<circle cx="24" cy="24" r="' + DL_R + '" fill="none" stroke="' + trackCol + '" stroke-width="3"/>'
+      + '<circle cx="24" cy="24" r="' + DL_R + '" fill="none" stroke="' + ringCol + '" stroke-width="3" stroke-linecap="round" stroke-dasharray="' + DL_C.toFixed(1) + '" stroke-dashoffset="' + off.toFixed(1) + '" style="transition:stroke-dashoffset .18s linear"/>'
+      + '</svg>' + inner;
   };
+  const dlBtn = pct => dlPaint(pct, false);
   // ظهور الزرار: بس لما يبقى فيه صور لسه ناقصة فعلاً (بعد ما محاولة تحميل الصور تخلص)
   // الزرار بيعمل شغله مرة واحدة بس: بعد أول تحميل كامل بيختفي وما يرجعش تاني
   const DLDONE_K = 'sg_dl_done';
@@ -734,6 +753,7 @@
   const dlSetDone = () => { try { localStorage.setItem(DLDONE_K, '1'); } catch (x) { } };
   Q.dlSync = () => {
     const b = document.getElementById('dlbtn'); if (!b) return;
+    try { if (window.EQUIP_THUMB) okfSet('equip_thumb'); if (window.EQUIP_MEDIA) okfSet('equip_media'); } catch (e) { }
     // ممنوع يخفي الزرار وهو بينزّل أو وهو بيعرض علامة الصح — كان بيخفيه في النص فالنسبة والصح ما بيتشافوش
     if (DLALL) return;
     if (b.dataset && b.dataset.done === '1') return;
@@ -751,8 +771,14 @@
         return !((DB.phIdGet && DB.phIdGet(r.id, ph[0])) || (DB.phOkGet && DB.phOkGet(r.id)));
       });
     } catch (e) { }
-    // ملفات الكتالوج (المصغّرات والصور الكاملة) بتنزل من الزرار هي كمان — مفيش تنزيل تلقائي
-    try { if (!IMGS_ON() || !window.EQUIP_THUMB || !window.EQUIP_MEDIA) need = true; } catch (e) { }
+    // ملفات الكتالوج: الزرار يظهر بس لو فيه ملف فعلاً لسه ما نزلش على الموبايل (ومش فاشل قبل كده)
+    try {
+      if (!need) {
+        const miss = nm => !okfGet(nm) && !failfGet(nm);
+        if (miss('equip_thumb') || miss('equip_media')) need = true;
+        else { for (let k = 0; k < IMG_SECS.length; k++) { if (miss('cat_img_' + k)) { need = true; break; } } }
+      }
+    } catch (e) { }
     if (!need) {
       // مفيش حاجة ننزّلها خلاص؟ يبقى الشغل خلص وما نرجّعش الزرار تاني
       try { if ((S().equip || []).length) dlSetDone(); } catch (x) { }
@@ -764,8 +790,7 @@
   const dlDone = id => {
     const b = document.getElementById(id); if (!b) return;
     try { b.dataset.done = '1'; } catch (x) { }
-    b.style.background = '#0E7A44';
-    b.innerHTML = '<b style="font:800 15px/1 system-ui,-apple-system,sans-serif">✓</b>';
+    try { dlPaint(100, true); } catch (x) { }
     setTimeout(() => {
       b.style.transition = 'transform .42s cubic-bezier(.4,0,.2,1),opacity .42s ease';
       b.style.transform = 'scale(.35)'; b.style.opacity = '0';
@@ -835,8 +860,8 @@
       await sizeJob;
       // 2) المصغّرات، وبعدها الصور الكاملة
       // 3) ملفات الكتالوج — بتتحفظ على الموبايل وبتفضل لغاية ما يمسح الكاش
-      if (needT) { if (await Q.mediaText('equip_thumb', true, true)) { try { applyMedia(TH(), false); } catch (e) { } } try { DL.add(1, 0); } catch (e) { } }
-      if (needM) { if (await Q.mediaText('equip_media', true, true)) { try { applyMedia(window.EQUIP_MEDIA, true); } catch (e) { } } try { DL.add(1, 0); } catch (e) { } }
+      if (needT) { let o1 = false; try { o1 = await Q.mediaText('equip_thumb', true, true); } catch (e) { } if (o1) { try { applyMedia(TH(), false); } catch (e) { } } else { failfSet('equip_thumb'); } try { DL.add(1, 0); } catch (e) { } }
+      if (needM) { let o2 = false; try { o2 = await Q.mediaText('equip_media', true, true); } catch (e) { } if (o2) { try { applyMedia(window.EQUIP_MEDIA, true); } catch (e) { } } else { failfSet('equip_media'); } try { DL.add(1, 0); } catch (e) { } }
       for (let k = 0; k < IMG_SECS.length; k++) { try { await Q.loadImg(k, true, true); } catch (e) { } try { DL.add(1, 0); } catch (e) { } }
       try { if (/^#\/equip\/[^/]+$/.test(location.hash)) view(location.hash.split('/')[2]); } catch (e) { }
       IMGS_SET(1);
@@ -1829,4 +1854,58 @@
   })();
 
   Q.chip = () => `<span onclick="A.go('#/items')">المخزن</span>`;
+  // ---------- أول فتحة: تحميل حقيقي مرة واحدة على شاشة الفتح نفسها (الحلقة حوالين اللوجو = النسبة) ----------
+  const BOOTK = 'sg_boot_v1';
+  Q.bootLoad = async () => {
+    try { if (localStorage.getItem(BOOTK) === '1') return; } catch (e) { return; }
+    if (navigator.onLine === false) return;
+    const SPL = typeof window.__splProg === 'function';
+    const paint = (p, m) => { if (SPL) { try { window.__splProg(p, m); } catch (e) { } } };
+    // استنى لحد ما البرنامج يرسم شاشته الأولى عشان عدد الوحدات يطلع صح
+    for (let i = 0; i < 120 && !window.__APP_UI; i++) await new Promise(r => setTimeout(r, 250));
+    const names = ['equip_thumb', 'equip_media'].concat(IMG_SECS.map((_, k) => 'cat_img_' + k));
+    const rows = NEEDROWS();
+    const units = Math.max(1, names.length + rows.length);
+    let done = 0;
+    const lbl = () => 'فاضل ' + Math.max(0, units - done) + ' من ' + units + ' — بعدها كل حاجة بتفتح من الكاش';
+    paint(0, lbl());
+    const step = () => { done++; paint(Math.round(done / units * 100), lbl()); };
+    for (const nm of names) {
+      // اللي موجود على الموبايل خلاص مش بننزّله تاني — التحميل حقيقي بس للناقص
+      if (!okfGet(nm)) { try { const ok = await Q.mediaText(nm, true, true); if (ok) okfSet(nm); } catch (e) { } }
+      step();
+    }
+    for (const r of rows) {
+      const p0 = PH(r)[0];
+      const have = (DB.phIdGet && DB.phIdGet(r.id, p0)) || (DB.phOkGet && DB.phOkGet(r.id));
+      if (!have) { try { for (const pp of PH(r)) { await withT(DB.photoLocal(pp), 20000); } } catch (e) { } }
+      step();
+    }
+    try { IMGS_SET(1); } catch (e) { }
+    try { localStorage.setItem(BOOTK, '1'); } catch (e) { }
+    try { Q.patchImgs(); } catch (e) { }
+    paint(100, lbl());
+    if (SPL) { try { window.__splTick && window.__splTick(); } catch (e) { } }
+    await new Promise(r => setTimeout(r, 500));
+    try { (window.__splashFinish || window.__splashDone) && (window.__splashFinish || window.__splashDone)(); } catch (e) { }
+    try { Q.dlSync(); } catch (e) { }
+  };
+  setTimeout(() => { try { Q.bootLoad(); } catch (e) { } }, 900);
+
+  // مرة واحدة عند الفتح: لو ملفات الكتالوج محفوظة على الموبايل من قبل، نسجّل إنها موجودة (قراءة محلية، مفيش نت)
+  setTimeout(() => {
+    try {
+      (async () => {
+        const names = ['equip_thumb', 'equip_media'].concat(IMG_SECS.map((_, k) => 'cat_img_' + k));
+        for (const nm of names) {
+          if (okfGet(nm)) continue;
+          let has = false;
+          try { const v = await DB.kvGet('img_' + nm); has = !!v; } catch (e) { }
+          if (!has && window.caches) { try { const r = await caches.match(IMG_BASE + nm + '.js'); has = !!r; } catch (e) { } }
+          if (has) okfSet(nm);
+        }
+        try { Q.dlSync(); } catch (e) { }
+      })();
+    } catch (e) { }
+  }, 1500);
 })();
