@@ -718,7 +718,7 @@ ${jardPaper(false)}
       let n = 0;
       for (let i = 0; i < todo.length; i += 25) {
         const batch = todo.slice(i, i + 25).map(o => ({
-          id: DB.uid(), name_ar: o.x.name, name_en: '', category: o.x.cat || '',
+          id: (o.newId = DB.uid()), name_ar: o.x.name, name_en: '', category: o.x.cat || '',
           descr: '', img_thumb: '', site: o.x.site, serial: o.x.sn || '',
           model: o.x.model || '', note: o.x.note || '', job_no: o.x.job || '', seed_key: o.k
         }));
@@ -730,7 +730,7 @@ ${jardPaper(false)}
       for (const o of todo) {
         const q = +o.x.qty || 0;
         if (q > 1) {
-          const mv = { id: DB.uid(), item_id: null, name: o.x.name, type: 'entry', qty: q, moved_on: U.today(), ts: Date.now(), note: 'رصيد ابتدائي' };
+          const mv = { id: DB.uid(), item_id: o.newId, name: o.x.name, type: 'entry', qty: q, moved_on: U.today(), ts: Date.now(), note: 'رصيد ابتدائي' };
           try { await DB.save('ext_moves', mv); } catch (x) { }
         }
       }
@@ -1038,6 +1038,40 @@ ${v.serial ? `<small dir=ltr style="text-align:right;margin-top:4px">${e(v.seria
     };
     document.body.appendChild(o);
   };
+  A.exItemEdit = id => {
+    const it = (exItems() || []).find(x => x.id === id); if (!it) return;
+    const inp = 'width:100%;padding:13px;border:1px solid var(--line);border-radius:14px;background:var(--bg2);color:var(--tx);font-family:inherit;font-size:15px;margin-top:6px';
+    const o = document.createElement('div'); o.className = 'qsh';
+    o.innerHTML = `<div class=qbox><div class=qhd><b>تعديل المعدة</b><button class=qx type=button>✕</button></div>
+      <div class=sm style="margin:2px 0 4px">الاسم</div><input id=eisn style="${inp}" value="${e(it.name_ar || '')}">
+      <div class=sm style="margin:10px 0 4px">السيريال</div><input id=eiss dir=ltr style="${inp};text-align:left" value="${e(it.serial || '')}">
+      <div class=sm style="margin:10px 0 4px">الموديل</div><input id=eism dir=ltr style="${inp};text-align:left" value="${e(it.model || '')}">
+      <div class=sm style="margin:10px 0 4px">Job no (التشغيلة)</div><input id=eisj dir=ltr style="${inp};text-align:left" value="${e(it.job_no || '')}">
+      <div class=sm style="margin:10px 0 4px">ملاحظة</div><input id=eisnt style="${inp}" value="${e(it.note || '')}">
+      <div class=sm style="margin:10px 0 4px">الموقع</div><input id=eisst style="${inp}" value="${e(it.site || '')}">
+      <div class=sm style="margin:10px 0 4px">الوصف بالإنجليزي</div><textarea id=eisd dir=ltr style="${inp};min-height:80px;text-align:left">${e(it.descr || '')}</textarea>
+      <button class=btn type=button id=eisok style="margin-top:12px">احفظ التعديل</button></div>`;
+    o.addEventListener('click', ev => { if (ev.target === o) o.remove(); });
+    o.querySelector('.qx').onclick = () => o.remove();
+    o.querySelector('#eisok').onclick = () => G(async () => {
+      const nm = String(o.querySelector('#eisn').value || '').trim();
+      if (!nm) return H().toast('اكتب اسم المعدة');
+      const row = Object.assign({}, it, {
+        name_ar: nm,
+        serial: String(o.querySelector('#eiss').value || '').trim(),
+        model: String(o.querySelector('#eism').value || '').trim(),
+        job_no: String(o.querySelector('#eisj').value || '').trim(),
+        note: String(o.querySelector('#eisnt').value || '').trim(),
+        site: String(o.querySelector('#eisst').value || '').trim(),
+        descr: String(o.querySelector('#eisd').value || '').trim()
+      });
+      try { await DB.save('ext_items', row); } catch (x) { return H().toast('مش قادر يحفظ: ' + String((x && x.message) || x).slice(0, 80), 8000); }
+      EXC.items = (exItems() || []).map(x => x.id === row.id ? row : x);
+      o.remove(); H().toast('اتحفظ التعديل');
+      exItemPage(row.id);
+    });
+    document.body.appendChild(o);
+  };
   A.exSeedPhoto = (inp, encKey) => G(async () => {
     const key = decodeURIComponent(encKey);
     const f = inp.files && inp.files[0]; if (!f) return;
@@ -1233,6 +1267,7 @@ ${v.serial ? `<small dir=ltr style="text-align:right;margin-top:4px">${e(v.seria
       ${it.site ? `<div style="display:flex;justify-content:space-between;gap:12px;padding:9px 0"><span class=sm style="font-size:12.5px">الموقع</span><b style="font-size:13px">${e(it.site)}</b></div>` : ''}
       <div class=qbal><div class=qtop><span class=sm2>الرصيد في الخارجي</span><b class="${net < 0 ? 'neg' : ''}">${net}</b></div><div class=acts2 style="margin:0"><button class="btn sm" style="margin:0" onclick="A.exMoveId('${it.id}','entry')">استلام كمية</button><button class="btn sm sec" style="margin:0" onclick="A.exMoveId('${it.id}','delivery')">صرف كمية</button></div></div></div>
       ${dscLine}<div class=card><div class=hd><b>حركات الصنف</b><span class=sm>${mv.length}</span></div>${rows}</div>
+      <div class=card style="padding:12px"><button class=btn style="margin:0;width:100%" onclick="A.exItemEdit('${it.id}')">عدّل البيانات</button></div>
       <div class=card><button class="btn red" style="margin:0;width:100%" onclick="A.exItemDel('${it.id}',1)">حذف الصنف</button></div>`, 'ext');
   }
   const EXWH_CODES = (U.EXWH_LOCS || []).map(l => l.code);
