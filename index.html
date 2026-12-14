@@ -271,10 +271,12 @@ mo.observe(ap,{childList:true,subtree:true});
 if(ready()) done();
 }
 if(hold){
+/* أول ما البرنامج يبقى جاهز، الشاشة تقفل على طول — مش تستنى 6.5 ثانية */
 var w1=setInterval(function(){
-if(gone||started){ clearInterval(w1); return; }
-if(Date.now()-t0>12000&&!window.__APP_UI){ clearInterval(w1); done(); }
-},400);
+if(gone){ clearInterval(w1); return; }
+if(window.__APP_UI){ clearInterval(w1); done(); return; }
+if(Date.now()-t0>12000){ clearInterval(w1); done(); }
+},120);
 setTimeout(function(){ done(); },6500);
 }else{
 arm();

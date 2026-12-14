@@ -790,3 +790,20 @@ img[data-miss]{animation:none}
 .lgp.lkc2 .lgb{height:54px;border-radius:14px;background:#F59E0B;color:#0F1B2D;font-weight:800;font-size:17px;display:flex;align-items:center;justify-content:center;margin-top:4px;cursor:pointer;box-shadow:none;border:0}
 .lgp.lkc2 .lgl{display:flex;justify-content:center;font-size:13px;color:#556070;margin-top:12px}
 .lgp.lkc2 .lgn{position:static;margin-top:16px;text-align:center;font-size:12px;color:#7A8598;max-width:330px;line-height:1.7}
+
+/* ---- كارت المخزون في شاشة المعدة (شكل ٣) ---- */
+.eqgrid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
+.eqt2{background:#F7F9FC;border:1px solid #E1E6EE;border-radius:14px;padding:12px;text-align:center}
+.eqt2 small{display:block;font-size:12px;color:#556070}
+.eqt2 b{display:block;font-size:24px;color:#0F1B2D;margin-top:2px;line-height:1.2;overflow-wrap:anywhere}
+.eqmv{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
+.eqhint{font-size:12px;color:#556070;margin-top:8px;line-height:1.6}
+.eqchips{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap;align-items:center}
+.eqchips .chip{margin:0}
+.eqrows{margin-top:12px;border-top:1px solid #E1E6EE;padding-top:10px;display:flex;flex-direction:column;gap:10px}
+.eqrow{display:flex;align-items:center;gap:10px}
+.eqrl{flex:1;min-width:0}
+.eqrl b{display:block;font-size:14px;color:#0F1B2D}
+.eqrl span{display:block;font-size:12px;color:#556070;margin-top:2px}
+.eqids{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+.eqids .chip{margin:0;font-size:11px;padding:4px 10px}

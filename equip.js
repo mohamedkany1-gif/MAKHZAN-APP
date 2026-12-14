@@ -1360,29 +1360,31 @@
   function stockBlock(r) {
     const st = Q.stockOf(r);
     const nm1 = e(r.name_ar).replace(/'/g, '');
-
-    const mv = `<div class=row style="margin:6px 14px"><button class="btn sm" style="margin:0" onclick="A.eqMove('entry','${nm1}')">+ استلام</button><button class="btn sm sec" style="margin:0" onclick="A.eqMove('delivery','${nm1}')">+ صرف</button></div>`;
-
     const q0 = qtyOf(r);
+    const k0 = st.length ? Extras.stock(st[0]) : null;
+    const shelf = (k0 && k0.shelf) || '';
+    const pn = (st.length && st[0].part_no) || r.part_no || '';
+    const sns = q0.sns || [];
+    const net = q0.moved ? q0.net : 0;
 
-    if (!st.length && q0.moved) {
-      return `<div class=card><div class=hd><b>المخزون</b>${q0.net > 0 ? '<span class="stb in">رصيد في المخزن</span>' : '<span class="stb out">خرج</span>'}</div><div class=fgrid style="margin-top:8px"><div class=fb><small>الرصيد (من الأذون)</small><b>${q0.net}</b></div></div>${q0.sns.length ? `<div style="margin-top:8px"><small>الأرقام التسلسلية</small><br>${q0.sns.map(x => `<span class=chip dir=ltr>${e(x)}</span>`).join('')}</div>` : ''}<button class="btn sm" style="margin-top:8px" onclick="A.eqMoveId('${r.id}')">+ استلام كمية</button> <button class="btn sm sec" style="margin-top:8px" onclick="A.eqSnAdd('${r.id}')">+ أضف SN</button></div>${mv}`;
-    }
+    const grid = `<div class=eqgrid>
+<div class=eqt2><small>الرصيد</small><b>${net}</b></div>
+<div class=eqt2><small>أرقام SN</small><b>${sns.length || '—'}</b></div>
+<div class=eqt2><small>PN</small><b dir=ltr style="font-size:18px">${pn ? e(pn) : '—'}</b></div>
+<div class=eqt2><small>مكان الرف</small><b style="font-size:18px">${shelf ? e(shelf) : '—'}</b></div>
+</div>`;
 
-    if (!st.length) {
-      return `<div class=card><div class=hd><b>المخزون</b><span class="stb in">رصيد في المخزن</span></div><div class=sm style="margin:6px 0">المعدة دي في المخزن. سجّل الكمية باستلام، وبعدها هتظهر هنا.</div><button class="btn" style="margin:4px 0" onclick="A.eqMoveId('${r.id}')">+ سجّل الكمية (استلام)</button><button class="btn sm sec" onclick="A.eqSnAdd('${r.id}')">+ أضف SN</button> <button class="btn sm sec" onclick="A.eqAddStock('${r.id}')">PN / رف</button></div>${mv}`;
-    }
+    const acts = `<div class=eqmv><button class="btn red" style="margin:0" onclick="A.eqMove('entry','${nm1}')">+ استلام</button><button class="btn sec" style="margin:0" onclick="A.eqMove('delivery','${nm1}')">+ صرف</button></div>
+<div class=eqhint>«استلام» بيسجّل اللي داخل المخزن، و«صرف» بيسجّل اللي خارج للعميل.</div>
+<div class=eqchips>${sns.map(x => `<span class="chip dir=ltr">${e(x)}</span>`).join('')}<span class=chip onclick="A.eqSnAdd('${r.id}')">+ أضف SN</span><span class=chip onclick="A.eqAddStock('${r.id}')">تعديل PN والرف</span></div>`;
 
-    return st.map(i => {
+    const rows = st.length ? `<div class=eqrows>${st.map(i => {
       const k = Extras.stock(i);
-      const ids = S().ids.filter(x =>
-        x.item_id === i.id &&
-        x.kind !== 'SECTION' &&
-        x.kind !== 'SHELF'
-      );
+      const ids = S().ids.filter(x => x.item_id === i.id && x.kind !== 'SECTION' && x.kind !== 'SHELF');
+      return `<div class=eqrow><div class=eqrl><b>${e(i.name)}</b><span>الرصيد ${k.net}${k.shelf ? ' · رف ' + e(k.shelf) : ''}</span>${ids.length ? `<span class=eqids>${ids.map(x => `<span class="chip dir=ltr">${e(x.kind)}: ${e(x.value)}</span>`).join('')}</span>` : ''}</div><button class="btn sm sec" style="margin:0" onclick="A.go('#/item/${i.id}')">فتح</button></div>`;
+    }).join('')}</div>` : '';
 
-      return `<div class=card><div class=hd><b>المخزون: ${e(i.name)}</b></div><div class=fgrid style="margin-top:8px"><div class=fb><small>الرصيد (من الأذون)</small><b>${k.net}</b></div><div class=fb><small>الرف / المكان</small><b>${e(k.shelf || '—')}</b></div></div>${ids.length ? `<div style="margin-top:8px">${ids.map(x => `<span class=chip dir=ltr>${e(x.kind)}: ${e(x.value)}</span>`).join('')}</div>` : ''}<button class="btn sm sec" style="margin-top:8px" onclick="A.go('#/item/${i.id}')">فتح كارت الصنف</button> <button class="btn sm sec" style="margin-top:8px" onclick="A.eqSnAdd('${r.id}')">+ أضف SN</button></div>`;
-    }).join('') + mv;
+    return `<div class=card><div class=hd><b>المخزون</b></div>${grid}${acts}${rows}</div>`;
   }
 
   A.eqAddStock = id => {
@@ -1788,7 +1790,10 @@
   // لكن لازم ما يفتحش كارت لوحده: بنتأكد إن الصباع لسه على نفس الكارت، وإن اللمسة مش على زرار جواه،
   // وإن البرنامج مش لسه بيفتح، وإن الشاشة لسه قايمة المخزن.
   (function () {
-    let T = null;
+    let T = null, lastScroll = 0;
+    const sy = () => (document.scrollingElement ? document.scrollingElement.scrollTop : (window.scrollY || 0));
+    // أي سكرول (حتى لو مش من الصباع، زي القصور الذاتي) بيتسجل — عشان ما نفتحش كارت بالغلط وانت بتسكرول
+    document.addEventListener('scroll', () => { lastScroll = Date.now(); }, { passive: true, capture: true });
     const cardOf = el => (el && el.closest) ? el.closest('.eqc') : null;
     const idOfCard = c => { const m = c && /A\.go\('([^']+)'\)/.exec(c.getAttribute('onclick') || ''); return m ? m[1] : null; };
     document.addEventListener('touchstart', ev => {
@@ -1798,11 +1803,18 @@
       const inner = ev.target.closest && ev.target.closest('button,.btn,[onclick]');
       if (inner && inner !== card) return;
       const t = ev.touches[0];
-      T = { card: card, h: idOfCard(card), x: t.clientX, y: t.clientY, t: Date.now() };
+      T = { card: card, h: idOfCard(card), x: t.clientX, y: t.clientY, t: Date.now(), sy0: sy() };
       try { card.classList.add('eqp'); } catch (x) { }
     }, { passive: true });
     const clr = () => { try { document.querySelectorAll('.eqp').forEach(c => c.classList.remove('eqp')); } catch (x) { } };
-    document.addEventListener('touchmove', clr, { passive: true });
+    document.addEventListener('touchmove', ev => {
+      clr();
+      // الصباع اتحرك: ده سكرول مش ضغطة
+      try {
+        const t0 = T, t = ev.touches && ev.touches[0];
+        if (t0 && t && (Math.abs(t.clientX - t0.x) > 10 || Math.abs(t.clientY - t0.y) > 10)) T = null;
+      } catch (x) { }
+    }, { passive: true });
     document.addEventListener('touchcancel', () => { T = null; clr(); }, { passive: true });
     document.addEventListener('touchend', ev => {
       clr();
@@ -1811,6 +1823,9 @@
       if (window.__LAUNCH) return;
       const t = ev.changedTouches[0];
       if (Math.abs(t.clientX - s0.x) > 12 || Math.abs(t.clientY - s0.y) > 12 || Date.now() - s0.t > 600) return;
+      // لو القايمة اتحركت (سكرول) بين الضغط والرفع، أو كان فيه سكرول لسه شغال: مش ضغطة
+      if (Date.now() - lastScroll < 250) return;
+      if (Math.abs(sy() - s0.sy0) > 4) return;
       if (!s0.card.isConnected) return;
       if ((location.hash || '') !== '#/items') return;
       A.go(s0.h);
@@ -1849,7 +1864,8 @@
     }
     let nx = 0;
     const worker = async () => { while (nx < jobs.length) { const j = jobs[nx++]; try { await j(); } catch (e) { } step(); } };
-    await Promise.all([worker(), worker(), worker(), worker()]);
+    // سقف 25 ثانية: التحميل الأول ما يعلّقش الفتح كل مرة لو صورة بتفشل
+    await Promise.race([Promise.all([worker(), worker(), worker(), worker()]), new Promise(r => setTimeout(r, 25000))]);
     try { IMGS_SET(1); } catch (e) { }
     try { localStorage.setItem(BOOTK, '1'); } catch (e) { }
     try { Q.patchImgs(); } catch (e) { }
