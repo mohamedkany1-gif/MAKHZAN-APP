@@ -890,6 +890,21 @@
 
   let BG = false;
 
+  // بننزّل صور الكتالوج للأقسام اللي على الشاشة بس — مش الـ11 ملف كلهم مع كل فتحة
+  const secImgs = async (names) => {
+    if (!IMGS_ON() && !Q._force) return;
+    if (BG) return;
+    BG = true;
+    try {
+      const idx = [...new Set((names || []).map(n => IMG_SECS.indexOf(n)).filter(i => i >= 0))];
+      for (const n of idx) {
+        if (IMG_P[n]) continue;
+        try { await Q.loadImg(n); } catch (e) { }
+      }
+    } finally { BG = false; }
+  };
+  try { Q.secImgs = secImgs; } catch (e) { }
+
   const bgImgs = async () => {
     if (!IMGS_ON() && !Q._force) return;
     if (BG) return;
@@ -957,7 +972,7 @@
   Q._main = async function () {
     if (window.EQUIP_SEED2 && SEC && (IMGS_ON() || Q._force)) { Q.loadImg(IMG_SECS.indexOf(SEC)); }
 
-    if (!Q._dry) setTimeout(bgImgs, 300);
+    // صور الأقسام بتتحمّل بعد ما الكروت ترسم — واللي عليها الدور بس
 
     await Q.load();
 
@@ -998,6 +1013,7 @@
 
     const PG = 20, card1 = x => x.k === 'e' ? eqCard(x.r) : itCard(x.i);
     Q._more = shown.length > PG ? { list: shown, n: PG, card: card1 } : null;
+    try { const vis = shown.slice(0, PG).map(x => x.sec); setTimeout(() => { try { secImgs(vis); } catch (e) { } }, 400); } catch (e) { }
     const body = shown.length
       ? shown.slice(0, PG).map(card1).join('')
       : `<div class=card style="grid-column:1/-1"><div class=sm style="margin-bottom:8px">${MQ ? 'مفيش نتيجة. جرّب كلمة أقصر.' : (secName ? e(secName) + ' فاضي لسه.' : 'لسه مفيش معدات.')} ضيف أول معدة هنا.</div></div>`;
@@ -1047,8 +1063,10 @@
     const fill = () => {
       if (Q._more !== st || !g.isConnected) return;
       const end = Math.min(st.n + 20, st.list.length);
-      g.insertAdjacentHTML('beforeend', st.list.slice(st.n, end).map(st.card).join(''));
+      const chunk = st.list.slice(st.n, end);
+      g.insertAdjacentHTML('beforeend', chunk.map(st.card).join(''));
       st.n = end;
+      try { secImgs(chunk.map(x => x.sec)); } catch (e) { }
       // مفيش dispatchEvent('resize') هنا: كان بيشغّل قياس الواجهة ويعيد حساب المتغيّرات
       // في الصفحة تتحرك تحت صباع المستخدم وهو بينزل — ده كان سبب الهزة
       if (st.n >= st.list.length) { sent.remove(); if (Q._io) { Q._io.disconnect(); Q._io = null; } }
