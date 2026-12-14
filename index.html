@@ -123,6 +123,19 @@ border-radius:40px;
 box-shadow:0 14px 40px rgba(15,27,45,.3);
 animation:splpop .9s ease-out both
 }
+#spl .splt{
+position:absolute;
+left:0;
+right:0;
+bottom:-64px;
+text-align:center;
+opacity:0;
+transition:opacity .3s ease;
+white-space:nowrap
+}
+#spl .splt.on{opacity:1}
+#spl .splt b{display:block;font:800 21px/1.2 system-ui,-apple-system,sans-serif;color:#0F1B2D}
+#spl .splt span{display:block;font:500 13.5px/1.8 system-ui,-apple-system,sans-serif;color:#7A7461;margin-top:4px}
 #spl.spld{opacity:0;pointer-events:none}
 @keyframes splpop{
 0%{opacity:0;transform:translateY(20px) scale(.88)}
@@ -167,7 +180,7 @@ animation:splpop .9s ease-out both
 <body>
 
 <div id="spl">
-<div class="splw"><span class="splb"></span><span class="spls"></span><svg class="splr" viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="52"/></svg><img src="icon-192.png" alt=""></div>
+<div class="splw"><span class="splb"></span><span class="spls"></span><svg class="splr" viewBox="0 0 120 120" aria-hidden="true"><circle id="sppg" cx="60" cy="60" r="52"/></svg><img src="icon-192.png" alt=""><div class="splt" id="splt"><b id="sppct">0%</b></div></div>
 </div>
 
 <script>
@@ -200,7 +213,47 @@ setTimeout(out,240);
 },Math.max(0,w));
 }
 
-window.__splashDone=done;
+/* ---------- التحميل على نفس الشاشة: الدايرة هي النسبة والكلام تحتها ---------- */
+var C=327;
+var pg=document.getElementById("sppg");
+var box=document.getElementById("splt");
+var pctEl=document.getElementById("sppct");
+var msgEl=document.getElementById("spmsg");
+var started=false;
+var sv=document.querySelector("#spl .splr");
+/* قبل التحميل: مفيش دايرة صفرا، الشكل الأصلي بس */
+if(sv)sv.style.display="none";
+
+function show(){
+if(started)return;
+started=true;
+if(box)box.className="splt on";
+if(sv)sv.style.display="";
+/* الدايرة تبان فورًا حتى لو أول ملف لسه ما نزلش */
+if(pg){ pg.style.strokeDashoffset=(C*0.94)+"px"; }
+/* الافتراضي: الإطار الأبيض بس. أول ما يبدأ تحميل، الدايرة الصفرا تدخل على طول */
+if(sv){ sv.style.animation="none"; sv.style.opacity="1"; }
+if(pg){ pg.style.animation="none"; }
+}
+window.__splShow=show;
+window.__splProg=function(pct,msg){
+show();
+var p=Number(pct); if(!isFinite(p))p=0;
+p=Math.max(0,Math.min(100,Math.round(p)));
+if(pg){ pg.style.strokeDashoffset=(C*(1-p/100))+"px"; }
+if(pctEl)pctEl.textContent=p+"%";
+if(msg&&msgEl)msgEl.textContent=msg;
+};
+window.__splTick=function(){
+if(pctEl)pctEl.textContent="✓";
+};
+
+/* أول مرة: الشاشة دي نفسها شاشة التحميل، فمبتقفلش قبل ما التحميل يخلص */
+var hold=false;
+try{ hold=(navigator.onLine!==false)&&(localStorage.getItem("sg_boot_v1")!=="1"); }catch(e){ hold=false; }
+var forceFinish=false;
+window.__splashDone=function(){ if(hold&&!forceFinish)return; done(); };
+window.__splashFinish=function(){ forceFinish=true; done(); };
 /* the splash stays until the first real screen is drawn (anything in #app except the boot loading card);
    safety fallback after 8s so it can never stay forever */
 function arm(){
@@ -217,8 +270,16 @@ mo.observe(ap,{childList:true,subtree:true});
 }
 if(ready()) done();
 }
+if(hold){
+var w1=setInterval(function(){
+if(gone||started){ clearInterval(w1); return; }
+if(Date.now()-t0>12000&&!window.__APP_UI){ clearInterval(w1); done(); }
+},400);
+setTimeout(function(){ done(); },6500);
+}else{
 arm();
 setTimeout(done,8000);
+}
 })();
 </script>
 

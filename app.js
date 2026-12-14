@@ -1,5 +1,5 @@
 (function () {
-  window.APP_VER = 'v304';
+  window.APP_VER = 'v368';
   const e = U.e, app = document.getElementById('app');
   const S = { items: [], ids: [], docs: [], lines: [], settings: {}, F: null, filter: 'all', q: '', iq: '', itype: '', sq: '', tplOpen: false };
   const A = window.A = window.A || {};
@@ -50,16 +50,37 @@
     while (STASH.size > 8) STASH.delete(STASH.keys().next().value);
   };
 
+  // توست بشكل أنضف: أيقونة + شريط وقت بيروح لوحده، وبيتشال أوتوماتيك (من غير زرار إغلاق)
+  const TICON = {
+    ok: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12.5l5 5L20 6.5"/></svg>',
+    warn: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 8v6"/><circle cx="12" cy="17.4" r="1.1" fill="currentColor" stroke="none"/><path d="M10.3 4.2L2.6 18a2 2 0 001.7 3h15.4a2 2 0 001.7-3L13.7 4.2a2 2 0 00-3.4 0z"/></svg>',
+    info: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v6"/><circle cx="12" cy="7.6" r="1.1" fill="currentColor" stroke="none"/></svg>'
+  };
   function toast(m, ms, actLbl, actFn) {
-    const t = document.createElement('div'); t.className = 'toast';
-    if (actLbl && actFn) {
-      const sp = document.createElement('span'); sp.textContent = m; t.appendChild(sp);
-      const b = document.createElement('button'); b.textContent = actLbl;
-      b.style.cssText = 'margin-inline-start:10px;border:0;border-radius:8px;padding:4px 10px;font-weight:800;font-size:13px;background:#fff;color:#0F1B2D;font-family:inherit';
-      b.onclick = () => { try { actFn(); } catch (x) { } t.remove(); };
-      t.appendChild(b);
-    } else t.textContent = m;
-    document.body.appendChild(t); setTimeout(() => t.remove(), ms || 2200);
+    const dur = ms || 2400;
+    try {
+      const s0 = String(m == null ? '' : m);
+      const kind = /✓|اتحفظ|اتسجل|اتضاف|جاهز|خلص|تم |تمت/.test(s0) ? 'ok'
+        : (/مفيش|مش |خطأ|مقدرتش|متحمّل|مرفوض|ممنوع|لسه/.test(s0) ? 'warn' : 'info');
+      const old = document.querySelectorAll('.toast'); for (const o of old) { try { o.remove(); } catch (x) { } }
+      const t = document.createElement('div'); t.className = 'toast t-' + kind;
+      t.innerHTML = '<span class=tic>' + (TICON[kind] || TICON.info) + '</span><span class=ttx></span><i class=tbar><b></b></i>';
+      t.querySelector('.ttx').textContent = s0;
+      if (actLbl && actFn) {
+        const b = document.createElement('button'); b.className = 'tact'; b.textContent = actLbl;
+        b.onclick = ev => { try { ev.stopPropagation(); actFn(); } catch (x) { } kill(); };
+        t.appendChild(b);
+      }
+      const bar = t.querySelector('.tbar b'); if (bar) bar.style.animationDuration = dur + 'ms';
+      let done = false;
+      const kill = () => { if (done) return; done = true; clearTimeout(tm); try { t.classList.add('tout'); } catch (x) { } setTimeout(() => { try { t.remove(); } catch (x) { } }, 240); };
+      document.body.appendChild(t);
+      const tm = setTimeout(kill, dur);
+      t.addEventListener('click', kill);
+    } catch (x) {
+      const t = document.createElement('div'); t.className = 'toast'; t.textContent = String(m || '');
+      document.body.appendChild(t); setTimeout(() => t.remove(), dur);
+    }
   }
   // أي عملية بتاخد وقت: بعد ثانية ونص بنطلّع شارة «بيشتغل…» عشان الشاشة ما تبانش واقفة
   // الشارة ما تقعدش على الشاشة للأبد: لو العملية علّقت (نت واقف) بتغيّر كلامها وبعدين تختفي لوحدها
@@ -129,7 +150,9 @@
     if (y0 > 0) { try { app.style.minHeight = (y0 + (window.innerHeight || 700)) + 'px'; } catch (x) { } }
     app.innerHTML = (TESTMODE() ? '<div class=tmode>وضع الاختبار · البيانات على الموبايل بس (مفيش سيرفر)</div>' : '') + html + (on ? nav(on) : '');
     if (y0 > 0) setTimeout(() => { try { app.style.minHeight = ''; } catch (x) { } }, 1800);
-    STASH_KEY = h; hydrate();
+    STASH_KEY = h;
+    // الشاشة ترسم الأول، وبعد أول إطار نحمّل الصور — عشان الضغطة تحس إنها فتحت على طول
+    requestAnimationFrame(() => { try { hydrate(); } catch (x) { } });
     window.scrollTo(0, y0);
     if (y0 > 0) {
       const tok = USER_SCROLL;
@@ -162,10 +185,11 @@
         const cached = PERF.photoUrls.get(path);
         if (cached) { im.src = cached; im.dataset.loaded = '1'; return; }
         // العلامة بتتحط بعد ما الصورة توصل فعلاً، عشان اللي يفشل يتجرّب تاني في الرسمة اللي بعدها
-        if (!PERF.photoJobs.has(path)) PERF.photoJobs.set(path, Promise.resolve(DB.photoLocal ? DB.photoLocal(path) : DB.photoUrl(path)).then(u => { if (u) PERF.photoUrls.set(path, u); return u || ''; }).catch(() => '').finally(() => { PERF.photoJobs.delete(path); }));
+        // الرسم بياخد من الموبايل بس. التحميل من السيرفر بيحصل من زرار التحميل، مش من فتح البرنامج
+        if (!PERF.photoJobs.has(path)) PERF.photoJobs.set(path, Promise.resolve(DB.phLocalOnly ? DB.phLocalOnly(path) : '').then(u => { if (u) PERF.photoUrls.set(path, u); return u || ''; }).catch(() => '').finally(() => { PERF.photoJobs.delete(path); }));
         PERF.photoJobs.get(path).then(u => {
           if (!im.isConnected) return;
-          if (u) { im.src = u; im.dataset.loaded = '1'; return; }
+          if (u) { im.src = u; im.dataset.loaded = '1'; try { const id0 = im.dataset.id; if (id0 && DB.phOkSet) DB.phOkSet(id0); } catch (x) { } return; }
           if (im.dataset.fb) { im.src = im.dataset.fb; im.dataset.loaded = '1'; im.removeAttribute('data-p'); return; }
           // الصورة مش راضية تتحمل: ما نسيبش الكارت فاضي في صمت — علامة واضحة ولمسة لإعادة المحاولة
           im.dataset.miss = '1';
@@ -196,8 +220,19 @@
     return '#/doc/new/' + d.doc_type + (d.wo_type ? '.' + d.wo_type : '');
   };
   let ROUTE_SEQ = 0;
+  let BOOT_ROUTE = true;   // أول مرة الراوتر بيشتغل بعد فتح البرنامج
   async function route() {
     const routeSeq = ++ROUTE_SEQ;
+    // البرنامج لسه بيفتح ومحمدش لمس حاجة: ما نرسمش كارت معدة/صنف/إذن خالص — مش نرجّع بعد ما يظهر
+    try {
+      // أول فتحة للبرنامج: مهما كان آخر مكان، ما نفتحش كارت لوحده. الكارت بيفتح بلمسة من محمد بس.
+      if (BOOT_ROUTE && !window.__NAVGONE && /^#\/(equip|item)\/[^/]+$/.test(location.hash || '')) {
+        history.replaceState(null, '', location.pathname + location.search + '#/items');
+      } else if (window.__LAUNCH && !window.__TOUCHED && /^#\/(equip|item|doc)\//.test(location.hash || '')) {
+        history.replaceState(null, '', location.pathname + location.search + '#/items');
+      }
+    } catch (x) { }
+    BOOT_ROUTE = false;
     // التنقل ما يستناش الشبكة: مسودة الإذن بس هي اللي محتاجة السيرفر قبل الرسم، والباقي يكمّل في الخلفية
     if (!Draft._synced) {
       const needDraft = /^#\/(doc|types)(\/|$)/.test(location.hash || '');
@@ -207,6 +242,7 @@
     // لو المستخدم اختار تبويب تاني أثناء تجهيز المسودة، تجاهل التنقل القديم.
     if (routeSeq !== ROUTE_SEQ) return;
     const key = location.hash || '#/home';
+    try { if (window.__NAVLOG) window.__NAVLOG(key, (LASTKEY === key ? 'same' : (window.__NAVWHY || 'hash'))); window.__NAVWHY = ''; } catch (x) { }
     // بنفتكر آخر حاجة كان عليها جوه تبويب العمليات (إذن مفتوح / معاينة إذن / اختيار نوع)
     if (/^#\/(doc|types)(\/|$)/.test(key)) S._lastDocs = key;
     if (key === '#/docs') {
@@ -228,7 +264,8 @@
       if (st && st.dv === __DV) {
         stashNow(); STASH.delete(key);
         document.body.classList.remove('lg'); app.replaceChildren(st.node); shellMetrics();
-        STASH_KEY = key; PAINT_UNTIL = Date.now() + 1500; hydrate(); netTint();
+        STASH_KEY = key; PAINT_UNTIL = Date.now() + 1500; netTint();
+        requestAnimationFrame(() => { try { hydrate(); } catch (x) { } });
         // بنرجّع المكان أكتر من مرة: الصفحة المحفوظة ساعات بتكون قصيرة (اتحفظت قبل ما القايمة تكمّل)
         // فالمتصفح بيرجّعها لصفر، وبعد ما الصور/الكروت تكمل بنرجّع المكان الصح
         const y = st.y || 0;
@@ -236,16 +273,18 @@
         WANT_Y = y; WANT_HASH = key; WANT_UNTIL = Date.now() + 4000;
         // بنطوّل الصفحة لحظيًا لارتفاع المكان المطلوب، عشان المتصفح ما يقصّرش السكرول ويرجّعه لفوق
         const wrap = document.getElementById('app');
-        if (wrap && y > 0) { try { wrap.style.minHeight = (y + (window.innerHeight || 700)) + 'px'; } catch (x) { } setTimeout(() => { try { wrap.style.minHeight = ''; } catch (x) { } }, 1800); }
+        if (wrap && y > 0) { try { wrap.style.minHeight = (y + (window.innerHeight || 700)) + 'px'; } catch (x) { } setTimeout(() => { try { wrap.style.minHeight = ''; } catch (x) { } }, 900); }
         const tokR = USER_SCROLL;
         const put = () => { try { if (USER_SCROLL === tokR) window.scrollTo(0, y); } catch (x) { } };
-        put(); requestAnimationFrame(put); setTimeout(put, 60); setTimeout(put, 250); setTimeout(put, 800); setTimeout(put, 1600);
+        put(); requestAnimationFrame(put); setTimeout(put, 90);
         if (y > 0 && document.body.scrollHeight < y + window.innerHeight) {
           try { if (key === '#/items' && window.Equip) setTimeout(() => { try { Equip.main(); } catch (x) { } }, 120); } catch (x) { }
         }
         return;
       }
     }
+    // نسلّم إطار للمتصفح الأول (زي addPostFrameCallback) — لمسة التاب تتّرسم قبل أي شغل تقيل
+    try { await new Promise(r => requestAnimationFrame(() => r())); } catch (x) { }
     // مبنفضّيش الشاشة قبل ما الصفحة الجديدة تجهز — الصفحة القديمة تفضل ظاهرة لحد اللحظة اللي بنبدّل فيها
     const h = (location.hash || '#/home').replace(/^#\/?/, '').split('/');
     try {
@@ -264,7 +303,15 @@
       if (h[0] === 'doc') { if (h[1] === 'new') return docForm(null, h[2] || 'delivery'); if (h[2] === 'edit') return docForm(h[1]); return docView(h[1]); }
       if (h[0] === 'items') {
         const r = window.Equip ? Equip.main() : items();
-        if (backToShelf) { const t0 = Date.now(), iv = setInterval(() => { if (location.hash !== '#/items' || Date.now() - t0 > 4000) return clearInterval(iv); window.scrollTo(0, backToShelf); if (Math.abs(window.scrollY - backToShelf) < 4) clearInterval(iv); }, 120); }
+        if (backToShelf) {
+          // الرجوع لمكان الوقوف: محاولات محدودة جدًا، وأي لمسة من المستخدم بتلغيها فورًا
+          const t0 = Date.now(), sc0 = USER_SCROLL; let tries = 0;
+          const iv = setInterval(() => {
+            if (location.hash !== '#/items' || Date.now() - t0 > 1200 || USER_SCROLL > sc0 || ++tries > 8) return clearInterval(iv);
+            window.scrollTo(0, backToShelf);
+            if (Math.abs(window.scrollY - backToShelf) < 4) clearInterval(iv);
+          }, 120);
+        }
         return r;
       }
       if (h[0] === 'item') return itemForm(h[1] === 'new' ? null : h[1]);
@@ -296,26 +343,34 @@
     if (deep && fresh) { history.replaceState(null, '', location.pathname + location.search + '#/items'); }
     else if (deep) { location.replace(location.pathname + location.search + '#/items'); }
   } catch (x) { }
-  // رجوع للبرنامج بعد غياب: ما يفتحش على كارت معدة كان مفتوح — يبدأ من قايمة المخزن
-  try {
-    let HID_AT = 0;
-    document.addEventListener('visibilitychange', () => {
-      if (document.hidden) { HID_AT = Date.now(); return; }
-      const away = HID_AT ? Date.now() - HID_AT : 0;
-      if (away < 3000) return;
-      const h = location.hash || '';
-      // كارت معدة فقط (مش إذن شغال عليه) — يرجع لقايمة المعدات
-      if (/^#\/equip\/[^/]+$/.test(h)) {
-        try { history.replaceState(null, '', location.pathname + location.search + '#/items'); } catch (x) { }
-        try { if (typeof route === 'function') route(); } catch (x) { }
-      }
-    });
-  } catch (x) { }
+  // ملاحظة: كان فيه هنا «رجوع تلقائي لقايمة المخزن بعد أي غياب 3 ثواني» — ده كان بيرجّع الكارت
+  // لوحده لو الشاشة خفت أو الكيبورد فتح. الفتح على القايمة بقى مضمون من BOOT_ROUTE وقت الفتح بس.
+  // (سجل التنقل تحت بيسجّل أي انتقال عشان لو حصل تاني نعرف مصدره)
+  const NAVLOG_K = 'sg_navlog';
+  const navLog = (to, why) => {
+    try {
+      const a = JSON.parse(localStorage.getItem(NAVLOG_K) || '[]');
+      a.push({ t: new Date().toISOString().slice(11, 19), to: String(to || ''), why: String(why || '') });
+      while (a.length > 40) a.shift();
+      localStorage.setItem(NAVLOG_K, JSON.stringify(a));
+    } catch (x) { }
+  };
+  window.__NAVLOG = navLog;
+  A.navLogPage = () => {
+    let a = [];
+    try { a = JSON.parse(localStorage.getItem(NAVLOG_K) || '[]'); } catch (x) { }
+    const rows = a.slice().reverse().map(x => `<div class=ln style="display:flex;gap:8px;padding:8px 2px;border-bottom:1px solid var(--line);font-size:12px"><span dir=ltr style="color:#6B7790;min-width:58px">${e(x.t)}</span><span dir=ltr style="flex:1;word-break:break-all">${e(x.to)}</span><span style="color:#9AA6B2">${e(x.why)}</span></div>`).join('');
+    setPage(top('سجل التنقل', 'آخر 40 انتقال') + `<div class=card>${rows || '<div class=sm>مفيش حاجة</div>'}</div><button class="btn sec" onclick="localStorage.removeItem('sg_navlog');A.navLogPage()">امسح السجل</button><button class="btn sec" style="margin-top:8px" onclick="history.back()">رجوع</button>`, 'settings');
+  };
   A.go = h => {
+    try { window.__NAVGONE = true; window.__NAVWHY = 'go'; } catch (x) { }
     if (location.hash !== h) { location.hash = h; return; }
     if (GOING) return;
     GOING = true;
-    try { route(); } catch (x) { } finally { GOING = false; }
+    // route بترجع وعد، فالعلامة تتشال لما الرسمة تخلص فعلاً (قبل كده كانت بتتشال فورًا والضغط المزدوج بيدخل مرتين)
+    let p;
+    try { p = route(); } catch (x) { GOING = false; return; }
+    Promise.resolve(p).catch(() => { }).then(() => { GOING = false; });
   };
   // ---- شبكة أمان للتنقل: لو طبقة عالقة (شيت/معاينة/سحب-للتحديث) منعت اللمس على شريط الأزرار، نضّفها وروّح ----
   const navClean = () => {
@@ -351,7 +406,18 @@
       const msg = (ev && ev.message) || 'خطأ غير معروف';
       // نسخة ملفات متلخبطة (ملف جديد مع ملف قديم من الكاش): بنحدّث الصفحة مرة واحدة بدل ما نوريه خطأ
       if (/guard/i.test(msg) && /is not a function/i.test(msg)) {
-        try { if (!sessionStorage.getItem('sgReload2')) { sessionStorage.setItem('sgReload2', '1'); location.reload(); return; } } catch (x) { }
+        try {
+          if (!sessionStorage.getItem('sgReload2')) {
+            sessionStorage.setItem('sgReload2', '1');
+            // التحديث من غير ما نمسح الكاش بيرجّع نفس الملف القديم ويفضل الخطأ — بنمسحه مرة واحدة قبل التحديث
+            const go = () => { try { location.reload(); } catch (x) { } };
+            try {
+              if (window.caches && caches.keys) caches.keys().then(ks => Promise.all(ks.map(k => caches.delete(k)))).then(go).catch(go);
+              else go();
+            } catch (x) { go(); }
+            return;
+          }
+        } catch (x) { }
       }
       try { errBar(msg); } catch (x) { }
     });
@@ -360,7 +426,8 @@
 
   // the home avatar letter: green while the server is actually reachable. Any real connection failure spins it into a red dot at once; a light check every 12s (4s timeout, never blocks the UI) brings it back with the same sequence. navigator.onLine stays an extra signal
   let NT = [], SRV = true, SRV_SEQ = 0;
-  const netDown = () => (window.DB && DB.offline && DB.offline()) || navigator.onLine === false || !SRV;
+  // النقطة الحمرا = وضع الأوفلاين بس. مبنربطهاش بـ navigator.onLine (أندرويد بيقول غلط) ولا بفحص السيرفر
+  const netDown = () => (!!(window.DB && DB.offline && DB.offline())) || SRV === false;
   const netTint = () => {
     try {
       NT.forEach(clearTimeout); NT = [];
@@ -368,24 +435,29 @@
       if (netDown()) { avs.forEach(x => { x.classList.remove('avok'); x.classList.add('off'); }); return; }
       if (!avs.some(x => x.classList.contains('off'))) { avs.forEach(x => x.classList.remove('avok')); return; }
       // connection is back: red dot stays a moment, turns green, then spins back into the letter
-      NT.push(setTimeout(() => avs.forEach(x => x.classList.add('avok')), 400));
-      NT.push(setTimeout(() => avs.forEach(x => x.classList.remove('off')), 1200));
-      NT.push(setTimeout(() => avs.forEach(x => x.classList.remove('avok')), 1900));
+      NT.push(setTimeout(() => avs.forEach(x => x.classList.add('avok')), 120));
+      NT.push(setTimeout(() => avs.forEach(x => x.classList.remove('off')), 450));
+      NT.push(setTimeout(() => avs.forEach(x => x.classList.remove('avok')), 820));
     } catch (x) { }
   };
   const netSet = ok => { try { SRV = ok !== false; netTint(); } catch (x) { } };
   // لو الصورة فشلت: جرّب النسخة الاحتياطية، وبعدين امسح الكاش وجيبها تاني مرة واحدة
+  // لو الصورة فشلت: جرّب المسارات البديلة، وبعدين علامة صورة واضحة — من غير مربع مكسور
   A.phFail = function (el) {
     try {
       if (!el) return;
-      // صورة لسه مستنية hydrate (مفيش src خالص): مش فشل — لو دخلنا هنا نبقى بنلغي التحميل نفسه
       if (!el.getAttribute('src')) return;
-      if (el.dataset.fb) { el.src = el.dataset.fb; el.removeAttribute('data-fb'); el.removeAttribute('data-p'); return; }
-      if (el.dataset.rt) return;
-      el.dataset.rt = '1';
-      const p = el.dataset.p; if (!p) return;
-      try { if (window.DB && DB.pbDel) DB.pbDel(p); } catch (x) { }
-      try { DB.photoUrl(p).then(u => { if (u) el.src = u; }).catch(() => { }); } catch (x) { }
+      const p = el.dataset.p || '';
+      const L = (p && A._cands) ? A._cands(p) : [];
+      const ci = (parseInt(el.dataset.ci || '0', 10) || 0) + 1;
+      if (ci < L.length) { el.dataset.ci = String(ci); el.src = L[ci]; return; }
+      const n = (parseInt(el.dataset.n || '0', 10) || 0) + 1;
+      el.dataset.n = String(n);
+      // جرّبنا كل حاجة: ندّي المحفوظ على الموبايل فرصة أخيرة، وبعدها علامة بدل الصورة
+      if (n <= 2) { el.dataset.ci = '0'; el.removeAttribute('src'); el.removeAttribute('data-loaded'); try { hydrate(); } catch (x) { } return; }
+      el.removeAttribute('data-p');
+      if (el.dataset.fb) { el.src = el.dataset.fb; el.removeAttribute('data-fb'); return; }
+      el.dataset.miss = '1';
     } catch (x) { }
   };
   // تحديث ذاتي: لو نزلت نسخة جديدة في الخلفية، الصفحة تتحدث لوحدها مرة واحدة بدل ما تقفل وتفتح مرتين
@@ -456,16 +528,32 @@
     try { const d = (e && e.detail) || {}; if (d.done) toast('اترفع ' + d.done + ' حاجة على السيرفر ✓', 4500); if (d.left) toast('فاضل ' + d.left + ' مستنيين الرفع' + (d.err ? ' · ' + String(d.err).slice(0, 70) : ''), 8000); } catch (x) { }
   });
   // مش بنحول أحمر غير لما السيرفر يفشل مرتين ورا بعض، عشان أول فحص على نت بطيء ميعملش وميض أوفلاين
-  let SRV_FAIL = 0;
-  const srvCheck = async () => {
-    if (navigator.onLine === false || document.hidden) return;
-    const seq = ++SRV_SEQ;
+  let SRV_FAIL = 0, SRV_BUSY = false, SRV_OK_AT = 0;
+  // نجاح أي فحص = النت رجع: بنطفي علامة الأوفلاين (إلا لو محمد اختارها بإيده) فالنقطة بتبقى خضرا على طول
+  const srvAlive = () => {
     try {
-      const ctl = new AbortController(); const tm = setTimeout(() => { try { ctl.abort(); } catch (x) { } }, 3500);
-      const r = await fetch(window.ERP_CONFIG.SUPABASE_URL + '/rest/v1/', { method: 'HEAD', headers: { apikey: window.ERP_CONFIG.SUPABASE_ANON_KEY }, cache: 'no-store', signal: ctl.signal });
+      if (window.DB && DB.offline && DB.offline() && !(DB.offManual && DB.offManual())) {
+        DB.setOffline(false);
+        try { window.dispatchEvent(new Event('offrecover')); } catch (x) { }
+      }
+    } catch (x) { }
+    SRV_FAIL = 0; SRV_OK_AT = Date.now(); netSet(true);
+  };
+  const srvCheck = async () => {
+    // بنفحص حتى لو أندرويد بيقول مفيش نت — العلامة دي ساعات بتفضل غلط
+    if (document.hidden || SRV_BUSY) return;
+    // فيه طلب حقيقي نجح في آخر ثانيتين؟ يبقى مفيش داعي لفحص زيادة
+    if (SRV_OK_AT && Date.now() - SRV_OK_AT < 2000) return;
+    SRV_BUSY = true;
+    try {
+      const ctl = new AbortController(); const tm = setTimeout(() => { try { ctl.abort(); } catch (x) { } }, 2000);
+      const r = await fetch(window.ERP_CONFIG.SUPABASE_URL + '/storage/v1/object/public/equip-img/_probe.jpg', { method: 'HEAD', cache: 'no-store', signal: ctl.signal });
       clearTimeout(tm);
-      if (seq === SRV_SEQ) { if (r && r.status < 500) { SRV_FAIL = 0; netSet(true); } else if (++SRV_FAIL >= 2) netSet(false); }
-    } catch (x) { if (seq === SRV_SEQ && ++SRV_FAIL >= 2) netSet(false); }
+      // أي رد = النت شغال (حتى لو 404). النجاح بيتقبل دايمًا
+      if (r) srvAlive();
+      else if (++SRV_FAIL >= 2) netSet(false);
+    } catch (x) { if (++SRV_FAIL >= 2) netSet(false); }
+    finally { SRV_BUSY = false; }
   };
   // any real failed call to the server flips the dot at once (success alone does not flip it back; the checker does, so it never flickers)
   const _fetch0 = window.fetch.bind(window);
@@ -473,13 +561,17 @@
     const p = _fetch0(u, o);
     try {
       const url = typeof u === 'string' ? u : (u && u.url) || '';
-      if (url.indexOf('supabase.co') >= 0) p.catch(x => { if (x && (x.name === 'AbortError' || /abort/i.test(String(x.message || '')))) return; if (++SRV_FAIL >= 2) netSet(false); });
+      if (url.indexOf('supabase.co') >= 0) {
+        p.then(r => { try { if (r && r.ok && (!SRV || (window.DB && DB.offline && DB.offline()))) srvAlive(); } catch (x) { } })
+          .catch(x => { if (x && (x.name === 'AbortError' || /abort/i.test(String(x.message || '')))) return; if (++SRV_FAIL >= 2) netSet(false); });
+      }
     } catch (x) { }
     return p;
   };
+  window.addEventListener('lsfull', () => { try { toast('مساحة التخزين على الموبايل قربت تتملي — الكاش مش بيتحدث', 6000); } catch (x) { } });
   window.addEventListener('online', () => { srvCheck(); }); window.addEventListener('offline', netTint);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) srvCheck(); });
-  setInterval(srvCheck, 1500);
+  setInterval(srvCheck, 1000);
   // phone system back (called from the APK): go back one screen inside the app; at the home screen tell the APK to leave
   A.sysBack = () => {
     try {
@@ -487,6 +579,7 @@
       if (h === '#/home' || h === '#/' || h === '' || /login/.test(location.search)) return 'exit';
       const before = h;
       const parent = /^#\/equip\/[^/]+/.test(h) ? '#/items' : '#/home';
+      try { window.__NAVWHY = 'sysback'; } catch (x) { }
       history.back();
       setTimeout(() => { if ((location.hash || '#/home') === before) location.hash = parent; }, 300);
       return 'back';
@@ -835,7 +928,7 @@ ${resumeCard}
 <div class=dv-sr><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input id=dq placeholder="رقم الإذن، العميل، SN، صنف ..." value="${e(S.q)}" oninput="A.dq(this.value)"></div>
 <div class=dv-chips><span class="${S.filter === 'all' ? 'on' : ''}" onclick="A.df('all')">الكل <em>${S.docs.length}</em></span>${shown.map(([k, v]) => `<span class="${S.filter === k ? 'on' : ''}" onclick="A.df('${k}')">${v.ar} <em>${cnt(k)}</em></span>`).join('')}<span class=more onclick="A.dtAll()">${S.dtAll ? 'أقل ▴' : 'كل الأنواع (' + types.length + ') ▾'}</span></div>
 <div class=dv-sum><span>${list.length} إذن</span><span>الأحدث أولاً</span></div>
-<div id=dl>${docCards(list.slice(0, DOC_PG), revs)}</div>${list.length > DOC_PG ? '<div id=dlmore style="height:1px"></div>' : ''}
+<div class=eqg id=dl>${docCards(list.slice(0, DOC_PG), revs)}</div>${list.length > DOC_PG ? '<div id=dlmore style="height:1px"></div>' : ''}
 <div class=dv-acts><div class=dv-btn onclick="A.go('#/pscan')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>مسح ورقة جديدة</div><div class=dv-links><span onclick="A.go('#/report')">سجل الحركات</span><span onclick="A.go('#/overdue')">العهدة المفتوحة</span><span onclick="A.go('#/types')">+ إذن بإيدي</span></div></div>
 <div class=dv-del onclick="A.delAllDocs()">مسح كل الأذون</div></div>`, 'docs');
     if (list.length > DOC_PG) docFill(list, DOC_PG, revs);
@@ -869,10 +962,14 @@ ${resumeCard}
     DOC_IO.observe(sent);
   }
   const TCOL = ['#7b8cc4', '#ff5d6a', '#6ee7a8', '#ffc857', '#b48cff', '#5bc8ff', '#ff8fd0', '#8a93b0'];
+  // كروت الأذون: ورقة بلون النوع + الرقم في بُصّة + العميل + النوع والتاريخ
+  const DOC_PAPER = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h8l5 5v13H6z"/><path d="M14 3v5h5"/><path d="M9 13h7M9 17h5"/></svg>';
+  const docTone = t => (['entry', 'return'].includes(t) ? ['#F1F8F3', '#1F9D57'] : ['wo', 'pr', 'maintenance'].includes(t) ? ['#F2F5FC', '#2F5FCC'] : ['#FFF8EE', '#B4740B']);
   function docCards(list, revs) {
-    const bar = t => (['entry', 'return'].includes(t) ? '#2bb673' : ['wo', 'pr', 'maintenance'].includes(t) ? '#3b6fd6' : '#F59E0B'), tgc = t => (['entry', 'return'].includes(t) ? 'i' : ['wo', 'pr', 'maintenance'].includes(t) ? 'w' : 'o');
-    const ic1 = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/></svg>', ic2 = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h8l5 5v13H6z"/></svg>';
-    return list.map(d => { const n = linesOf(d.id).length; return `<div class=dv-pc onclick="A.go('#/doc/${d.id}')"><div class=dv-bar style="background:${bar(d.doc_type)}"></div><div class=dv-in><div class=dv-r1><span class=dv-no>${e(d.doc_no || '—')}</span><span class="dv-tag ${tgc(d.doc_type)}">${e((U.DOC_TYPES[d.doc_type] || {}).ar || '')}</span></div><div class="dv-cu${(d.site || d.customer) ? '' : ' e'}">${(d.site || d.customer) ? e(d.site || d.customer) : '— بدون عميل'}</div>${d.eq_description ? `<div class=dv-eq>${e(d.eq_description)}</div>` : ''}<div class=dv-meta><span>${ic1}${e(U.fmtDate(d.doc_date))}</span><span>${ic2}${n} بند</span>${d.photo_path ? '<span>صورة</span>' : ''}${d.revision > 1 ? `<span class=dv-w>مراجعة ${d.revision}</span>` : revs(d) > 1 ? '<span class=dv-w>له مراجعات</span>' : ''}</div></div></div>`; }).join('') || '<div class=card><div class=sm>مفيش أذون بالشكل ده.</div></div>';
+    return list.map(d => {
+      const n = linesOf(d.id).length, tone = docTone(d.doc_type), who = d.site || d.customer;
+      return `<div class=docc onclick="A.go('#/doc/${d.id}')"><div class=docc-pap style="background:${tone[0]};color:${tone[1]}">${DOC_PAPER}<span class=docc-no>${e(d.doc_no || '—')}</span></div><div class="docc-cu${who ? '' : ' e'}">${who ? e(who) : 'بدون عميل'}</div><span class=docc-ty style="background:${tone[0]};color:${tone[1]}">${e((U.DOC_TYPES[d.doc_type] || {}).ar || 'إذن')}</span><div class=docc-ft><span>${e(U.fmtDate(d.doc_date))}</span><span>${n} بند${d.revision > 1 ? ' · مراجعة ' + e(d.revision) : (revs(d) > 1 ? ' · له مراجعات' : '')}</span></div></div>`;
+    }).join('') || '<div class=card style="grid-column:1/-1"><div class=sm>مفيش أذون بالشكل ده.</div></div>';
   }
   A.dq = v => { S.q = v; clearTimeout(PERF.timers.dq); PERF.timers.dq = setTimeout(() => { const box = $('#dl'); if (!box) return; const counts = new Map(); for (const x of S.docs) { const k = [x.doc_type, x.wo_type || '', x.doc_no, x.doc_year].join('|'); counts.set(k, (counts.get(k) || 0) + 1); } const revs = d => counts.get([d.doc_type, d.wo_type || '', d.doc_no, d.doc_year].join('|')) || 0; let list = sortDocs(S.docs); if (S.filter !== 'all') list = list.filter(d => d.doc_type === S.filter); if (v.trim()) list = list.map(d => [d, U.fuzzy(v, docText(d))]).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]).map(x => x[0]); box.innerHTML = docCards(list.slice(0, DOC_PG), revs); if (list.length > DOC_PG) docFill(list, DOC_PG, revs); }, 180); };
   A.df = k => { S.filter = k; docs(); };
@@ -1120,7 +1217,9 @@ ${qtyRow(l, i)}
       if (r.deleted_at) return;
       const sns = PSN(r);
       const hit = sns.filter(x => snN(x).indexOf(n) >= 0);
-      if (hit.length) out.push({ k: 'eq', id: r.id, name: (r.name_ar || '') + (r.name_en ? ' - ' + r.name_en : ''), desc: PDESC(r), sn: hit[0], pn: r.part_no || '', ph: r.photo_path || '' });
+      // كمان البارت نمبر: المعدة اللي ملهاش سريال بتتلاقى بالـPN اللي على الملصق
+      const pnHit = n.length >= 3 && snN(r.part_no || '').indexOf(n) >= 0;
+      if (hit.length || pnHit) out.push({ k: 'eq', id: r.id, name: (r.name_ar || '') + (r.name_en ? ' - ' + r.name_en : ''), desc: PDESC(r), sn: hit[0] || '', pn: r.part_no || '', ph: r.photo_path || '' });
     });
     (S.items || []).forEach(i => {
       if (i.deleted_at) return;
@@ -1205,9 +1304,9 @@ ${qtyRow(l, i)}
       ${SNS.newF ? `<div style="padding:10px 14px 0"><div class=card>
         <div style="display:flex;align-items:center;gap:8px"><b style="flex:1;font-size:14px">صنف جديد</b>${SNS.reading ? '<span class=sm style="margin:0;color:#B45309;font-weight:800">بقرا الاسم من العلبة…</span>' : ''}</div>
         <label style="font-size:12px;font-weight:800;display:block;margin-top:10px">اسم الصنف (إنجليزي)</label>
-        <input id=snname value="${e(SNS.newF.name)}" oninput="A.snNF('name',this.value)" dir=ltr placeholder="AIR FILTER ELEMENT" style="width:100%;padding:13px;border:1px solid var(--line);border-radius:12px;background:var(--bg2);color:var(--tx);font-family:inherit;font-size:15px;margin-top:6px;text-align:left">
+        <input id=snname value="${e(SNS.newF.name)}" oninput="A.snNF('name',this.value)" dir=ltr style="width:100%;padding:13px;border:1px solid var(--line);border-radius:12px;background:var(--bg2);color:var(--tx);font-family:inherit;font-size:15px;margin-top:6px;text-align:left">
         <label style="font-size:12px;font-weight:800;display:block;margin-top:10px">الاسم بالعربي</label>
-        <input id=sndesc value="${e(SNS.newF.desc)}" oninput="A.snNF('desc',this.value)" placeholder="مثال: فلتر هوا بيركنز" style="width:100%;padding:13px;border:1px solid var(--line);border-radius:12px;background:var(--bg2);color:var(--tx);font-family:inherit;font-size:15px;margin-top:6px">
+        <input id=sndesc value="${e(SNS.newF.desc)}" oninput="A.snNF('desc',this.value)" style="width:100%;padding:13px;border:1px solid var(--line);border-radius:12px;background:var(--bg2);color:var(--tx);font-family:inherit;font-size:15px;margin-top:6px">
         <label style="font-size:12px;font-weight:800;display:block;margin-top:10px">البارت / السريال</label>
         <input id=snpn value="${e(SNS.newF.pn)}" oninput="A.snNF('pn',this.value)" dir=ltr style="width:100%;padding:13px;border:1px solid var(--line);border-radius:12px;background:var(--bg2);color:var(--tx);font-family:inherit;font-size:15px;margin-top:6px;text-align:left">
         <div style="display:flex;gap:8px;margin-top:12px"><button class=btn style="margin:0;flex:1" onclick="A.snNewSave()">احفظ وضيف للسلة</button><button class="btn sec" style="margin:0;flex:1" onclick="A.snNewCancel()">إلغاء</button></div>
@@ -1222,7 +1321,12 @@ ${qtyRow(l, i)}
   A.snNo = () => { SNS.last = null; snPage(); };
   // تسجيل صنف جديد بالرقم اللي اتقرا (باركود الشركة أو رقم مكتوب)
   A.snNew = auto => {
-    SNS.newF = { name: '', pn: SNS.q || '', desc: '' };
+    // لو جاي من مسح ملصق، بناخد الاسم والبارت المفكوكين منه على طول
+    const LB = SNS.label || {};
+    const lbName = String(LB.name || '').trim();
+    const lbPn = String(LB.pn || '').trim();
+    const nm = lbName && !/^(?:PN|P\/N|PART|SN|S\/N|ZONE)\b/i.test(lbName) ? lbName : '';
+    SNS.newF = { name: nm, pn: (SNS.q || lbPn || ''), desc: (lbPn && lnameGet()[snN(lbPn)]) || '' };
     if (auto) { SNS.reading = true; snPage(); if (window.__snFrame) A.snReadFrame(); else SNS.reading = false; return; }
     snPage();
   };
@@ -1273,9 +1377,41 @@ ${qtyRow(l, i)}
   // الكاميرا: بنفتح الماسح الموجود، وأول ما يقرا بنرجع للسريال ونبحث بيه على طول
   A.snScan = () => {
     window.__snBack = t => {
-      SNS.q = String(t || '').trim(); SNS.scanOnce = true;
+      // الماسح بيرجّع الأجزاء المفكوكة (PN / الاسم / الرف) بدل النص كله
+      const q = (t && typeof t === 'object') ? t : { raw: String(t || ''), pn: '', name: '', shelf: '', sn: '' };
+      const key = String(q.pn || q.name || q.raw || '').trim();
+      SNS.q = key; SNS.scanOnce = true;
+      SNS.label = q;
+      // نعبّي بيانات الصنف الجديد من الملصق
+      try {
+        if (SNS.newF) {
+          if (q.pn && !SNS.newF.pn) SNS.newF.pn = q.pn;
+          if (q.name && !SNS.newF.name) SNS.newF.name = q.name;
+        }
+      } catch (e) { }
+      // لو الملصق فيه بارت أو اسم، ندوّر بيهم على طول ونقول له لقينا إيه
+      try {
+        const T = window.QRtools;
+        if (T && (q.pn || q.name)) {
+          const hits = T.find(q);
+          if (hits.length === 1) {
+            const r = hits[0].r, nm = (r.name_ar || r.name || r.name_en || '');
+            const extra = (q.pn ? ' · ' + q.pn : '') + (q.shelf ? ' · رف ' + q.shelf : '');
+            toast('لقيت: ' + nm + extra, 4000);
+          } else if (!hits.length) {
+            toast('مفيش صنف بالبارت ده — اكتبه أو سجّله جديد', 4000);
+          }
+        }
+      } catch (e) { }
       A.go('#/sn');
-      setTimeout(() => { try { const i = document.getElementById('snsn'); if (i) { i.value = SNS.q; A.snLive(SNS.q); } } catch (x) { } }, 250);
+      setTimeout(() => {
+        try {
+          const i = document.getElementById('snsn'); if (i) { i.value = SNS.q; A.snLive(SNS.q); }
+          // مطابقة واحدة بس → تتضاف للسلة على طول، والاسم والبارت ظاهرين قدامه
+          const m = SNS.multi || [];
+          if (m.length === 1) { SNS.last = m[0]; A.snOk(); }
+        } catch (x) { }
+      }, 250);
     };
     A.go('#/qr');
   };
@@ -1398,12 +1534,13 @@ ${qtyRow(l, i)}
   // مفيش خروج من غير رصيد: الرصيد = الدخول والمرتجع ناقص الصرف والعهدة والتسليم والفك
   const OUT_TYPES = ['delivery', 'custody', 'site', 'disassembly'];
   const isOutDoc = t => OUT_TYPES.indexOf(String(t)) >= 0;
-  const itemStock = (itemId, name) => {
+  const itemStock = (itemId, name, skipDocId) => {
     const nm = name ? U.norm(name) : '';
     const dm = new Map((S.docs || []).map(d => [d.id, d]));
     let bal = 0;
     for (const l of (S.lines || [])) {
       if (l.struck) continue;
+      if (skipDocId && l.document_id === skipDocId) continue;
       const doc = dm.get(l.document_id); if (!doc) continue;
       const t = doc.doc_type;
       if (t !== 'entry' && t !== 'return' && !isOutDoc(t)) continue;
@@ -1441,7 +1578,7 @@ ${qtyRow(l, i)}
         if (l.struck || !(l.description || '').trim()) continue;
         const want = U.num(l.qty) || 0;
         const id = l.item_id || nameMap.get(U.norm(l.description)) || null;
-        const have = itemStock(id, l.description);
+        const have = itemStock(id, l.description, d.id);
         if (want > have) bad.push('• ' + String(l.description).trim() + ' — المتاح: ' + have + ' · المطلوب: ' + want);
       }
       if (bad.length) { alert('مش هينفع تصرف أكتر من الرصيد:\n\n' + bad.join('\n') + '\n\nاعمل إذن دخول الأول، أو قلّل العدد.'); return; }
@@ -1738,7 +1875,7 @@ ${DB.mode === 'cloud' ? '<div class=card><button class="btn sm sec" onclick="A.c
     return `<div class=top><h1>حسابي</h1></div>
 <div class=acp><div class=acn>${e(ownerName())}</div><div class=acm>${cloud ? e((DB.user || {}).email || "") : 'مدير المخزن · نسخة تجريبية على الموبايل'}</div><div class=acpill>المخزن الرئيسي</div></div>
 <div class=acg>${rows}</div>${by.other || ''}
-<div class=aclo><button onclick="A.logout()">${AI.out}<span>تسجيل خروج</span></button></div><div style="text-align:center;margin:14px 0 4px;font-size:12px;color:#8a93a6">نسخة ${e(window.APP_VER || '')}</div>`;
+<div class=aclo><button onclick="A.logout()">${AI.out}<span>تسجيل خروج</span></button></div><div style="text-align:center;margin:14px 0 4px;font-size:12px;color:#8a93a6" onclick="A.navLogPage()">نسخة ${e(window.APP_VER || '')}</div>`;
   };
   A.pickImport2 = () => document.getElementById('impf').click();
   A.tplToggle = () => { if (!S.tplOpen && !confirm('ده الجزء الثابت من ورقة سيجما. متأكد إنك عايز تعدله؟')) return; S.tplOpen = !S.tplOpen; settings(); };
@@ -1875,6 +2012,8 @@ ${dev ? '' : '<div class=lgl><span onclick="A.forgot()">كلم مدير المخ
   A.chgPw = () => guard(async () => { const p = prompt('كلمة السر الجديدة (8 حروف على الأقل)'); if (!p) return; if (p.length < 8) return alert('قصيرة'); await DB.changePassword(p); toast('اتغيرت كلمة السر'); });
 
   async function boot() {
+    // أول 6 ثواني من الفتح: أي محاولة من الموبايل يرجّع كارت قديم بترجع للمخزن قبل الرسم
+    try { window.__LAUNCH = true; setTimeout(() => { window.__LAUNCH = false; }, 6000); } catch (x) { }
     // البرنامج بيفتح على قايمة المعدات: لو الموبايل فتح على كارت معدة (من آخر مرة)، نرجّعه للقايمة قبل أي رسم
     try { if (/^#\/equip\/[^/]+$/.test(location.hash || '')) history.replaceState(null, '', location.pathname + location.search + '#/items'); } catch (x) { }
     app.innerHTML = '<div class=card>بحمّل...<div id=bst class=sm style="margin-top:6px"></div></div>';
@@ -1968,7 +2107,8 @@ ${dev ? '' : '<div class=lgl><span onclick="A.forgot()">كلم مدير المخ
           if (dataSig() !== sig && STASHABLE.test(location.hash || '#/home') && !/^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || '')) { STASH_KEY = ''; await route(); }
         } else if (r && r.noAccess) { done(); return noAcc(); }
         else if (bad === 'pw') { done(); LG_FIELDS = true; return loginScreen('الدخول التلقائي مش شغال دلوقتي. اكتب الاسم وكلمة السر.'); }
-        else if (!(r && r.ok)) { SYNC_TRY++; netSet(false); if (SYNC_TRY <= 6) { toast('مش قادر أتصل بالسيرفر دلوقتي. هحاول تاني لوحدي.', 4000); setTimeout(sync, 15000); } }
+        // مفيش رسائل: الحرف بيتحول أحمر لوحده، وبنحاول تاني في صمت
+        else if (!(r && r.ok)) { SYNC_TRY++; netSet(false); if (SYNC_TRY <= 200) setTimeout(sync, 15000); }
       } catch (x) { console.warn('background sync', x); }
       done(); DB._gate = null;
     };
@@ -1980,8 +2120,14 @@ ${dev ? '' : '<div class=lgl><span onclick="A.forgot()">كلم مدير المخ
     window.addEventListener('resize', () => { if (PERF.resizeFrame) cancelAnimationFrame(PERF.resizeFrame); PERF.resizeFrame = requestAnimationFrame(() => { PERF.resizeFrame = 0; hydrate(); }); }, { passive: true });
     // automatic backup if the last one is older than a day (server cron does it too when enabled)
     DB.step && DB.step('فتح الشاشة');
+    // البرنامج بيفتح على قايمة المخزن دايمًا — مش على كارت معدة اتبقى من مرة فاتت
+    try {
+      const h0 = String(location.hash || '');
+      if (/^#\/equip\/[^/]+\/?(edit)?$/.test(h0)) history.replaceState(null, '', location.pathname + location.search + '#/items');
+    } catch (x) { }
     await route();
     setTimeout(() => { try { window.Equip && Equip.warm && Equip.warm(); } catch (x) { } }, 0);
+    try { window.__APP_UI = 1; } catch (x) { }
     try { window.__splashDone && window.__splashDone(); } catch (x) { }
     setTimeout(() => { DB.lastBackupAt().then(lb => { if (!lb || Date.now() - new Date(lb) > 864e5) return DB.makeBackup('auto'); }).catch(x => console.warn('auto backup', x)); }, 2500);
     // نحمّل المعدات في الخلفية عشان أول ضغطة على «المخزن» متستناش
@@ -2018,6 +2164,23 @@ ${dev ? '' : '<div class=lgl><span onclick="A.forgot()">كلم مدير المخ
     document.head.appendChild(sc);
   });
   setTimeout(() => { try { A.needLogo(); } catch (x) { } }, 2500);
-  window.APP = { S, toast, guard, reload, setPage, top, route, go: A.go, blankLine, needLogo: A.needLogo };
+  window.APP = { S, toast, guard, reload, setPage, top, route, go: A.go, blankLine, needLogo: A.needLogo, logo: LOGO, logoA: LOGO_A };
+  // ---- البرنامج يفتح على قايمة المعدات مهما حصل ----
+  // الموبايل ساعات بيرجّع آخر صفحة (كارت معدة) بعد ما الصفحة تكون فتحت، فالفحص بيتكرر أول 5 ثواني،
+  // وبيشتغل بس لو محمد ما لمسش الشاشة — عشان لو هو اللي فتح الكارت بإيده يفضل زي ما هو.
+  let USER_TOUCH = false;
+  try {
+    ['touchstart', 'pointerdown', 'keydown', 'wheel', 'mousedown'].forEach(ev =>
+      document.addEventListener(ev, () => { USER_TOUCH = true; window.__TOUCHED = true; }, { passive: true, capture: true }));
+  } catch (x) { }
+  const killLaunchCard = () => {
+    try {
+      if (USER_TOUCH) return;
+      if (!/^#\/(equip|item|doc)\/[^/]+/.test(location.hash || '')) return;
+      history.replaceState(null, '', location.pathname + location.search + '#/items');
+      try { if (typeof route === 'function') route(); } catch (x) { }
+    } catch (x) { }
+  };
+  [150, 400, 800, 1400, 2200, 3200, 4500].forEach(t => setTimeout(killLaunchCard, t));
   boot();
 })();
