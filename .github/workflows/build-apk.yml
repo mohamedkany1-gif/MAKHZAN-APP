@@ -59,6 +59,9 @@ jobs:
           J=$(ls android/app/src/main/java/*/*/*/MainActivity.java | head -n1)
           [ -f "$J" ] || { echo "::error::MainActivity not found"; exit 1; }
           PKG=$(sed -n 's/^package \(.*\);/\1/p' "$J" | head -n1)
+          [ -f native/BgUpload.java ] || { echo "::error::no native/BgUpload.java"; exit 1; }
+          cp native/BgUpload.java "$(dirname "$J")/BgUpload.java"
+          sed -i "s/^package PKGPLACEHOLDER;/package $PKG;/" "$(dirname "$J")/BgUpload.java"
           cat > "$J" <<'JAVA'
           package PKGPLACEHOLDER;
 
@@ -67,8 +70,6 @@ jobs:
           import android.view.View;
           import android.view.WindowInsets;
           import android.view.WindowManager;
-          import android.webkit.ValueCallback;
-          import androidx.activity.OnBackPressedCallback;
           import com.getcapacitor.Bridge;
           import com.getcapacitor.BridgeActivity;
 
@@ -81,24 +82,6 @@ jobs:
               public void onCreate(Bundle savedInstanceState) {
                   super.onCreate(savedInstanceState);
                   try {
-            getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
-                @Override
-                public void handleOnBackPressed() {
-                    try {
-                        Bridge b = getBridge();
-                        if (b == null || b.getWebView() == null) { moveTaskToBack(true); return; }
-                        b.getWebView().evaluateJavascript("(function(){try{return (window.A&&A.sysBack)?A.sysBack():'exit'}catch(e){return 'exit'}})()", new ValueCallback<String>() {
-                            @Override
-                            public void onReceiveValue(String v) {
-                                if (v != null && v.contains("back")) return;
-                                moveTaskToBack(true);
-                            }
-                        });
-                    } catch (Throwable t) { moveTaskToBack(true); }
-                }
-            });
-                  } catch (Throwable t) { }
-                  try {
             final android.webkit.WebView wv = getBridge() == null ? null : getBridge().getWebView();
             if (wv != null) {
                 wv.setOverScrollMode(View.OVER_SCROLL_NEVER);
@@ -108,6 +91,7 @@ jobs:
                         wv.post(new Runnable() { public void run() { wv.loadUrl(APP_URL); } });
                     }
                 }, "MakhzanNative");
+                wv.addJavascriptInterface(new BgUpload(getApplicationContext()), "MakhzanUp");
             }
             getWindow().addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
             getWindow().setStatusBarColor(Color.TRANSPARENT);
@@ -162,8 +146,9 @@ jobs:
           JAVA
           [ -n "$PKG" ] || { echo "::error::package name not found"; exit 1; }
           sed -i "s/^package PKGPLACEHOLDER;/package $PKG;/" "$J"
-          grep -q 'sysBack' "$J" || { echo "::error::back handler patch failed"; exit 1; }
           grep -q 'pushInsets' "$J" || { echo "::error::MainActivity patch failed"; exit 1; }
+          grep -q 'MakhzanUp' "$J" || { echo "::error::upload bridge missing"; exit 1; }
+          grep -q 'work-runtime' $G || { echo "::error::work-runtime missing"; exit 1; }
           M=android/app/src/main/AndroidManifest.xml
           grep -q 'android.permission.CAMERA' "$M" || sed -i 's#<uses-permission android:name="android.permission.INTERNET" />#&\n    <uses-permission android:name="android.permission.CAMERA" />\n    <uses-feature android:name="android.hardware.camera" android:required="false" />\n    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />#' "$M"
           grep -q 'android.permission.CAMERA' "$M" || { echo "::error::camera permission not added"; exit 1; }
@@ -188,6 +173,9 @@ jobs:
             buildTypes { release { signingConfig signingConfigs.release; minifyEnabled false } }
           }
           GRADLE
+          cat >> $G <<'GRADLE2'
+          dependencies { implementation "androidx.work:work-runtime:2.9.1" }
+          GRADLE2
       - run: cd android && chmod +x gradlew && ./gradlew assembleRelease --no-daemon
       - run: |
           A=$(ls android/app/build/outputs/apk/release/*.apk | head -n1)
