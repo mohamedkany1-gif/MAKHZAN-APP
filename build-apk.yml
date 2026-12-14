@@ -59,8 +59,9 @@ jobs:
           J=$(ls android/app/src/main/java/*/*/*/MainActivity.java | head -n1)
           [ -f "$J" ] || { echo "::error::MainActivity not found"; exit 1; }
           PKG=$(sed -n 's/^package \(.*\);/\1/p' "$J" | head -n1)
-          [ -f native/BgUpload.java ] || { echo "::error::no native/BgUpload.java"; exit 1; }
-          cp native/BgUpload.java "$(dirname "$J")/BgUpload.java"
+          SRC=BgUpload.java; [ -f "$SRC" ] || SRC=native/BgUpload.java
+          [ -f "$SRC" ] || { echo "::error::no BgUpload.java in repo root or native/"; exit 1; }
+          cp "$SRC" "$(dirname "$J")/BgUpload.java"
           sed -i "s/^package PKGPLACEHOLDER;/package $PKG;/" "$(dirname "$J")/BgUpload.java"
           cat > "$J" <<'JAVA'
           package PKGPLACEHOLDER;
