@@ -1854,49 +1854,6 @@
   })();
 
   Q.chip = () => `<span onclick="A.go('#/items')">المخزن</span>`;
-  // ---------- أول فتحة: تحميل حقيقي مرة واحدة على شاشة الفتح نفسها (الحلقة حوالين اللوجو = النسبة) ----------
-  const BOOTK = 'sg_boot_v1';
-  Q.bootLoad = async () => {
-    try { if (localStorage.getItem(BOOTK) === '1') return; } catch (e) { return; }
-    if (navigator.onLine === false) return;
-    const SPL = typeof window.__splProg === 'function';
-    const paint = (p, m) => { if (SPL) { try { window.__splProg(p, m); } catch (e) { } } };
-    // استنى لحد ما البرنامج يرسم شاشته الأولى عشان عدد الوحدات يطلع صح
-    for (let i = 0; i < 120 && !window.__APP_UI; i++) await new Promise(r => setTimeout(r, 250));
-    const names = ['equip_thumb', 'equip_media'].concat(IMG_SECS.map((_, k) => 'cat_img_' + k));
-    const rows = NEEDROWS();
-    const units = Math.max(1, names.length + rows.length);
-    let done = 0;
-    const lbl = () => 'فاضل ' + Math.max(0, units - done) + ' من ' + units;
-    paint(0, lbl());
-    const step = () => { done++; paint(Math.round(done / units * 100), lbl()); };
-    // التحميل بالتوازي (4 مع بعض) عشان أول فتحة تخلص بسرعة
-    const jobs = [];
-    for (const nm of names) {
-      // اللي موجود على الموبايل خلاص مش بننزّله تاني — التحميل حقيقي بس للناقص
-      jobs.push(async () => { if (!okfGet(nm)) { try { const ok = await Q.mediaText(nm, true, true); if (ok) okfSet(nm); } catch (e) { } } });
-    }
-    for (const r of rows) {
-      jobs.push(async () => {
-        const p0 = PH(r)[0];
-        const have = (DB.phIdGet && DB.phIdGet(r.id, p0)) || (DB.phOkGet && DB.phOkGet(r.id));
-        if (!have) { try { for (const pp of PH(r)) { await withT(DB.photoLocal(pp), 20000); } } catch (e) { } }
-      });
-    }
-    let nx = 0;
-    const worker = async () => { while (nx < jobs.length) { const j = jobs[nx++]; try { await j(); } catch (e) { } step(); } };
-    await Promise.all([worker(), worker(), worker(), worker()]);
-    try { IMGS_SET(1); } catch (e) { }
-    try { localStorage.setItem(BOOTK, '1'); } catch (e) { }
-    try { Q.patchImgs(); } catch (e) { }
-    paint(100, lbl());
-    if (SPL) { try { window.__splTick && window.__splTick(); } catch (e) { } }
-    await new Promise(r => setTimeout(r, 500));
-    try { (window.__splashFinish || window.__splashDone) && (window.__splashFinish || window.__splashDone)(); } catch (e) { }
-    try { Q.dlSync(); } catch (e) { }
-  };
-  setTimeout(() => { try { Q.bootLoad(); } catch (e) { } }, 900);
-
   // مرة واحدة عند الفتح: لو ملفات الكتالوج محفوظة على الموبايل من قبل، نسجّل إنها موجودة (قراءة محلية، مفيش نت)
   setTimeout(() => {
     try {
