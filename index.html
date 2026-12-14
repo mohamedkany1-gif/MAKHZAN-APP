@@ -59,7 +59,9 @@ position:fixed;
 inset:0;
 z-index:2147483000;
 background:#FAF6EB;
+background-image:radial-gradient(circle at 50% 47%,#FFFDF4 0%,#FAF6E9 55%,#F6F1DF 100%);
 display:flex;
+flex-direction:column;
 align-items:center;
 justify-content:center;
 overflow:hidden;
@@ -67,106 +69,78 @@ transition:opacity .22s ease
 }
 #spl .splw{
 position:relative;
-width:180px;
-height:180px;
+width:192px;
+height:192px;
 display:flex;
 align-items:center;
 justify-content:center
 }
 #spl .splb{
 position:absolute;
-left:-170px;
-top:-170px;
-width:520px;
-height:520px;
+left:50%;
+top:50%;
+width:320px;
+height:320px;
+margin:-160px 0 0 -160px;
 border-radius:50%;
-background:radial-gradient(circle,rgba(255,206,86,.95),rgba(255,206,86,0) 70%);
-opacity:0;
-animation:splbloom .9s ease-out both
-}
-#spl .spls{
-position:absolute;
-left:-75px;
-top:-75px;
-width:330px;
-height:330px;
-border-radius:50%;
-background:conic-gradient(from 0deg,rgba(255,244,205,0) 0deg,rgba(255,244,205,0) 170deg,rgba(255,255,255,.98) 300deg,rgba(255,240,190,.75) 335deg,rgba(255,244,205,0) 360deg);
--webkit-mask:radial-gradient(circle,transparent 133px,#000 140px,#000 152px,transparent 158px);
-mask:radial-gradient(circle,transparent 133px,#000 140px,#000 152px,transparent 158px);
-opacity:0;
-animation:splspin 1.2s linear infinite,splfade .9s ease-out both
+background:radial-gradient(circle,rgba(255,203,86,.34) 0%,rgba(255,203,86,.13) 46%,rgba(255,203,86,0) 70%);
+animation:splbloom 1.2s ease-out both
 }
 #spl .splr{
 position:absolute;
-left:-75px;
-top:-75px;
-width:330px;
-height:330px;
-transform:rotate(-90deg);
-opacity:0;
-animation:splring .9s ease-out both
+left:-22px;
+top:-22px;
+width:236px;
+height:236px;
+transform:rotate(-90deg)
 }
-#spl .splr circle{
-fill:none;
-stroke:#E9A81B;
-stroke-width:2.6;
-stroke-linecap:round;
-stroke-dasharray:327;
-stroke-dashoffset:327;
-transition:stroke-dashoffset .3s ease,stroke .3s ease
+#spl .splr .tk{fill:none;stroke:rgba(233,168,27,.16);stroke-width:4}
+#spl .splr .pg{fill:none;stroke:#E9A81B;stroke-width:4;stroke-linecap:round;stroke-dasharray:590.6;stroke-dashoffset:590.6;transition:stroke-dashoffset .35s ease,stroke .3s ease}
+#spl .spd{
+position:absolute;
+left:-22px;
+top:-22px;
+width:236px;
+height:236px;
+opacity:.95;
+transition:opacity .25s ease;
+animation:splspin 1.15s linear infinite
 }
+#spl .spd circle{fill:none;stroke:#E9A81B;stroke-width:4;stroke-linecap:round;stroke-dasharray:22 568.6}
 #spl img{
 position:relative;
-width:180px;
-height:180px;
-border-radius:40px;
-box-shadow:0 14px 40px rgba(15,27,45,.3);
-animation:splpop .9s ease-out both
+width:192px;
+height:192px;
+border-radius:44px;
+box-shadow:0 12px 30px rgba(15,27,45,.16);
+animation:splpop .55s cubic-bezier(.2,.9,.3,1.2) both
 }
 #spl .splt{
 position:absolute;
-left:0;
-right:0;
-bottom:-96px;
+left:50%;
+bottom:-92px;
+transform:translateX(-50%);
 text-align:center;
 opacity:0;
-transition:opacity .3s ease
+transition:opacity .3s ease;
+white-space:nowrap
 }
 #spl .splt.on{opacity:1}
-#spl .splt b{display:block;font:800 20px/1.2 system-ui,-apple-system,sans-serif;color:#0F1B2D}
-#spl .splt span{display:block;white-space:nowrap;font:500 13.5px/1.8 system-ui,-apple-system,sans-serif;color:#7A7461;margin-top:6px}
+#spl .splt b{display:block;font:800 21px/1.2 system-ui,-apple-system,sans-serif;color:#0F1B2D}
+#spl .splt span{display:block;font:500 13.5px/1.8 system-ui,-apple-system,sans-serif;color:#7A7461;margin-top:4px}
 #spl.spld{opacity:0;pointer-events:none}
 @keyframes splpop{
-0%{opacity:0;transform:translateY(20px) scale(.88)}
-33%{opacity:1;transform:translateY(0) scale(1)}
+0%{opacity:0;transform:translateY(14px) scale(.9)}
 100%{opacity:1;transform:none}
 }
 @keyframes splbloom{
 0%{opacity:0;transform:scale(.82)}
-35%{opacity:.72;transform:scale(1)}
-75%{opacity:.4;transform:scale(1.08)}
-100%{opacity:.24;transform:scale(1.14)}
+40%{opacity:1;transform:scale(1)}
+100%{opacity:.6;transform:scale(1.03)}
 }
 @keyframes splspin{
 0%{transform:rotate(0)}
 100%{transform:rotate(360deg)}
-}
-@keyframes splfade{
-0%,20%{opacity:0}
-42%{opacity:1}
-100%{opacity:.85}
-}
-@keyframes splring{
-0%,18%{opacity:0}
-25%{opacity:1}
-78%{opacity:1}
-100%{opacity:0}
-}
-@keyframes splarc{
-0%,18%{stroke-dashoffset:327}
-78%{stroke-dashoffset:0}
-100%{stroke-dashoffset:0}
 }
 @media(prefers-reduced-motion:reduce){
 #spl *{animation:none!important}
@@ -180,7 +154,16 @@ transition:opacity .3s ease
 <body>
 
 <div id="spl">
-<div class="splw"><span class="splb"></span><span class="spls"></span><svg class="splr" viewBox="0 0 120 120" aria-hidden="true"><circle id="sppg" cx="60" cy="60" r="52"/></svg><img src="icon-192.png" alt=""><div class="splt" id="splt"><b id="sppct">0%</b><span id="spmsg">بننزّل المعدات والصور — أول مرة بس</span></div></div>
+<div class="splw">
+<span class="splb"></span>
+<svg class="splr" viewBox="0 0 200 200" aria-hidden="true">
+<circle class="tk" cx="100" cy="100" r="94"/>
+<circle class="pg" id="sppg" cx="100" cy="100" r="94"/>
+</svg>
+<svg class="spd" viewBox="0 0 200 200" aria-hidden="true"><circle cx="100" cy="100" r="94"/></svg>
+<img src="icon-192.png" alt="">
+<div class="splt" id="splt"><b id="sppct">0%</b><span id="spmsg">بننزّل المعدات والصور</span></div>
+</div>
 </div>
 
 <script>
@@ -190,22 +173,45 @@ if(!s)return;
 
 var t0=Date.now();
 var gone=false;
+var C=590.6;
+var pg=document.getElementById("sppg");
+var box=document.getElementById("splt");
+var pctEl=document.getElementById("sppct");
+var msgEl=document.getElementById("spmsg");
+var dot=document.querySelector("#spl .spd");
+var started=false;
+
+function show(){
+if(started)return;
+started=true;
+if(box)box.className="splt on";
+if(dot)dot.style.opacity="0";
+}
+window.__splShow=show;
+window.__splProg=function(pct,msg){
+show();
+var p=Number(pct); if(!isFinite(p))p=0;
+p=Math.max(0,Math.min(100,Math.round(p)));
+if(pg)pg.style.strokeDashoffset=(C*(1-p/100))+"px";
+if(pctEl)pctEl.textContent=p+"%";
+if(msg&&msgEl)msgEl.textContent=msg;
+};
+window.__splTick=function(){
+if(pg)pg.style.stroke="#0E7A44";
+if(dot)dot.style.opacity="0";
+if(pctEl)pctEl.textContent="✓";
+if(msgEl)msgEl.textContent="خلص";
+};
 
 function out(){
 if(gone)return;
 gone=true;
 s.className="splgo spld";
-
-setTimeout(function(){
-if(s.parentNode)s.parentNode.removeChild(s);
-},300);
+setTimeout(function(){ if(s.parentNode)s.parentNode.removeChild(s); },300);
 }
-
 function done(){
 if(gone)return;
-
 var w=900-(Date.now()-t0);
-
 setTimeout(function(){
 if(gone)return;
 s.className="splgo";
@@ -213,58 +219,19 @@ setTimeout(out,240);
 },Math.max(0,w));
 }
 
-/* ---------- التحميل على نفس الشاشة: الحلقة هي النسبة والكلام تحتها ---------- */
-var C=327;
-var pg=document.getElementById("sppg");
-var box=document.getElementById("splt");
-var pctEl=document.getElementById("sppct");
-var msgEl=document.getElementById("spmsg");
-var started=false;
-
-function show(){
-if(started)return;
-started=true;
-if(box)box.className="splt on";
-/* الحلقة تفضل ظاهرة طول التحميل (أنيميشن الفتح بيخفيها بعد 0.9 ثانية) */
-var sv=document.querySelector("#spl .splr");
-if(sv){ sv.style.animation="none"; sv.style.opacity="1"; }
-}
-window.__splShow=show;
-window.__splProg=function(pct,msg){
-show();
-var p=Number(pct); if(!isFinite(p))p=0;
-p=Math.max(0,Math.min(100,Math.round(p)));
-if(pg){ pg.style.strokeDashoffset=(C*(1-p/100))+"px"; }
-if(pctEl)pctEl.textContent=p+"%";
-if(msg&&msgEl)msgEl.textContent=msg;
-};
-window.__splTick=function(){
-if(pg)pg.style.stroke="#0E7A44";
-if(pctEl)pctEl.textContent="✓";
-if(msgEl)msgEl.textContent="خلص — بنفتح المخزن";
-};
-
 /* أول مرة: الشاشة دي نفسها شاشة التحميل، فمبتقفلش قبل ما التحميل يخلص */
 var hold=false;
 try{ hold=(navigator.onLine!==false)&&(localStorage.getItem("sg_boot_v1")!=="1"); }catch(e){ hold=false; }
 var forceFinish=false;
-window.__splashDone=function(){
-if(hold&&!forceFinish)return;
-done();
-};
-window.__splashFinish=function(){
-forceFinish=true;
-done();
-};
+window.__splashDone=function(){ if(hold&&!forceFinish)return; done(); };
+window.__splashFinish=function(){ forceFinish=true; done(); };
 
-/* the splash stays until the first real screen is drawn (anything in #app except the boot loading card);
-   safety fallback after 8s so it can never stay forever */
 function arm(){
-var ap=document.getElementById('app');
+var ap=document.getElementById("app");
 if(!ap){ setTimeout(arm,25); return; }
 function ready(){
 var k=ap.children,i;
-for(i=0;i<k.length;i++){ if(!k[i].querySelector||!k[i].querySelector('#bst')) return true; }
+for(i=0;i<k.length;i++){ if(!k[i].querySelector||!k[i].querySelector("#bst")) return true; }
 return false;
 }
 if(window.MutationObserver){
@@ -273,8 +240,8 @@ mo.observe(ap,{childList:true,subtree:true});
 }
 if(ready()) done();
 }
+
 if(hold){
-/* لو التحميل ما بدأش خلال 12 ثانية (دخول/خطأ) الشاشة تقفل عادي، وسقف 6.5 ثانية عشان الفتح ما يبقاش بطيء */
 var w1=setInterval(function(){
 if(gone||started){ clearInterval(w1); return; }
 if(Date.now()-t0>12000&&!window.__APP_UI){ clearInterval(w1); done(); }
