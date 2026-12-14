@@ -26,7 +26,7 @@
   }
   X.timeline = function (i) {
     const s = S(), ev = [];
-    matchLines(i).forEach(l => { const d = (s.docs || []).find(x => x.id === l.document_id); if (d) ev.push({ d, q: +l.qty || 1, k: dirOf(d.doc_type) }); });
+    matchLines(i).forEach(l => { const d = s.docs.find(x => x.id === l.document_id); if (d) ev.push({ d, q: +l.qty || 1, k: dirOf(d.doc_type) }); });
     if (!ev.length) return '';
     ev.sort((a, b) => String(b.d.doc_date).localeCompare(String(a.d.doc_date)) || (parseInt(b.d.doc_no) || 0) - (parseInt(a.d.doc_no) || 0));
     const dm = ev.find(x => x.k !== 'n'), who = x => x.d.receiver || x.d.customer || '';
@@ -111,12 +111,12 @@
   };
 
   // ---------- item card header + export ----------
-  const itemRows = i => matchLines(i).map(l => { const d = (S().docs || []).find(x => x.id === l.document_id); return d ? { d, date: d.doc_date || '', no: d.doc_no || '', type: (U.DOC_TYPES[d.doc_type] || {}).ar || '', desc: l.description || '', sn: l.sn || '', qty: +l.qty || 0, who: d.receiver || d.customer || '', k: dirOf(d.doc_type) } : null; }).filter(Boolean).sort((a, b) => String(b.date).localeCompare(String(a.date)));
-  X.stock = i => { const rows = itemRows(i), q = k => rows.filter(r => r.k === k).reduce((a, r) => a + r.qty, 0), dm = rows.find(r => r.k !== 'n'), sh = (S().ids || []).find(x => x.item_id === i.id && x.kind === 'SHELF'); return { n: rows.length, inn: q('in'), out: q('out'), net: q('in') - q('out'), last: dm || null, shelf: sh ? sh.value : '' }; };
+  const itemRows = i => matchLines(i).map(l => { const d = S().docs.find(x => x.id === l.document_id); return d ? { d, date: d.doc_date || '', no: d.doc_no || '', type: (U.DOC_TYPES[d.doc_type] || {}).ar || '', desc: l.description || '', sn: l.sn || '', qty: +l.qty || 0, who: d.receiver || d.customer || '', k: dirOf(d.doc_type) } : null; }).filter(Boolean).sort((a, b) => String(b.date).localeCompare(String(a.date)));
+  X.stock = i => { const rows = itemRows(i), q = k => rows.filter(r => r.k === k).reduce((a, r) => a + r.qty, 0), dm = rows.find(r => r.k !== 'n'), sh = S().ids.find(x => x.item_id === i.id && x.kind === 'SHELF'); return { n: rows.length, inn: q('in'), out: q('out'), net: q('in') - q('out'), last: dm || null, shelf: sh ? sh.value : '' }; };
   X.eqStock = (items, names) => {
     const s = S(), seen = new Map(); items.forEach(i => matchLines(i).forEach(l => seen.set(l.id, l)));
     const nn = names.map(U.norm).filter(n => n.length > 2); s.lines.forEach(l => { if (nn.includes(U.norm(l.description))) seen.set(l.id, l); });
-    const rows = [...seen.values()].filter(l => !l.struck).map(l => { const d = (s.docs || []).find(z => z.id === l.document_id); return d ? { k: dirOf(d.doc_type), qty: +l.qty || 0, sn: l.sn || '' } : null; }).filter(Boolean);
+    const rows = [...seen.values()].filter(l => !l.struck).map(l => { const d = s.docs.find(z => z.id === l.document_id); return d ? { k: dirOf(d.doc_type), qty: +l.qty || 0, sn: l.sn || '' } : null; }).filter(Boolean);
     const q = k => rows.filter(r => r.k === k).reduce((a, r) => a + r.qty, 0), moved = rows.filter(r => r.k !== 'n');
     const ids = []; items.forEach(i => s.ids.filter(z => z.item_id === i.id && z.kind !== 'SECTION' && z.kind !== 'SHELF').forEach(z => ids.push(z.value)));
     const sns = [...new Set(rows.map(r => r.sn).filter(Boolean).concat(ids))];
@@ -124,12 +124,12 @@
   };
   X.stat = i => { const dm = itemRows(i).find(r => r.k !== 'n'); return dm ? `<div style="margin-top:6px"><span class="stb ${dm.k === 'out' ? 'out' : 'in'}">${dm.k === 'out' ? 'خرج' : 'في المخزن'}</span></div>` : ''; };
   X.itemHead = function (i) {
-    const rows = itemRows(i), dm = rows.find(r => r.k !== 'n'), sh = (S().ids || []).find(x => x.item_id === i.id && x.kind === 'SHELF');
+    const rows = itemRows(i), dm = rows.find(r => r.k !== 'n'), sh = S().ids.find(x => x.item_id === i.id && x.kind === 'SHELF');
     const st = !dm ? ['none', 'مفيش حركة'] : dm.k === 'out' ? ['out', 'خرج'] : ['in', 'في المخزن'];
     return `<div class=card><div class=ihd><b>${e(i.name || '')}</b><span class="stb ${st[0]}">${st[1]}</span></div><div class=sm style="margin-top:6px">${[i.model, i.size].filter(Boolean).map(e).join(' · ')}</div><div class=fgrid style="margin-top:10px"><div class=fb><small>الرف</small><b>${e(sh ? sh.value : '—')}</b></div><div class=fb><small>آخر حركة</small><b>${dm ? e(U.fmtDate(dm.date)) : '—'}</b></div></div>${rows.length ? `<div class=row style="margin-top:10px"><button class="btn sm sec" style="margin:0" onclick="A.itX('${i.id}')">Excel</button><button class="btn sm sec" style="margin:0" onclick="A.itP('${i.id}')">طباعة</button></div>` : ''}</div>`;
   };
   const HDR2 = ['التاريخ', 'النوع', 'رقم الإذن', 'SN', 'الكمية', 'الطرف'], iv = r => [U.fmtDate(r.date), r.type, r.no, r.sn, r.qty, r.who];
-  const itOf = id => (S().items || []).find(x => x.id === id);
+  const itOf = id => S().items.find(x => x.id === id);
   A.itX = id => G(async () => { const i = itOf(id); X.tblXlsx(HDR2, itemRows(i).map(iv), 'سجل الصنف', 'item_history_' + (i.name || '').slice(0, 20) + '.xlsx'); });
   A.itP = id => { const i = itOf(id); X.tblPrint('سجل حركة الصنف', i.name || '', HDR2, itemRows(i).map(iv)); };
 
@@ -163,7 +163,7 @@ ${reportTable()}`, 'home');
     const nm = i.name || i.name_ar || i.name_en || '', sub = i.name_en && i.name_ar ? i.name_en : ([i.model, i.size].filter(Boolean).join(' · '));
     return `<div class=lbl><div class=lq>${qrSvg('ERPITEM:' + i.id, 3)}</div><div class=lt><b>${e(nm)}</b><span dir=auto>${e(sub)}</span><span dir=ltr>${e(ids || i.part_no || '')}</span></div></div>`;
   }
-  const anyItem = id => (S().items || []).find(x => x.id === id) || (S().equip || []).find(x => x.id === id);
+  const anyItem = id => S().items.find(x => x.id === id) || (S().equip || []).find(x => x.id === id);
   let LN = 6;
   async function label(id) {
     try { await window.Lib.load('qrcode'); } catch (x) { }
@@ -178,65 +178,13 @@ ${reportTable()}`, 'home');
   const stopCam = () => { cancelAnimationFrame(raf); if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; } if (pre) { pre.then(s => { try { s.getTracks().forEach(t => t.stop()); } catch (e) { } }).catch(() => { }); pre = null; } };
   X.qrWarm = function () { try { if (pre || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return; pre = navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false }); pre.catch(() => { pre = null; }); } catch (e) { } };
   window.addEventListener('hashchange', stopCam);
-  // ملصقات المخزن فيها كذا سطر: ZONE (2) / S13-B2 / CAT FUEL FILTER / PN: 1R-0749
-  // فبنفكها لأجزاء ونطابق بالـPN الأول بدل ما ندوّر بالنص كله
-  const QRn = v => String(v || '').toUpperCase().replace(/[^0-9A-Z\u0600-\u06FF]/g, '');
-  const QRparse = raw => {
-    const t = String(raw || '').replace(/\r/g, '').trim();
-    const out = { raw: t, pn: '', sn: '', shelf: '', zone: '', name: '' };
-    const lines = t.split('\n').map(x => x.trim()).filter(Boolean);
-    const rest = [];
-    lines.forEach(L => {
-      let m;
-      if ((m = /^(?:P\/?N|PART\s*(?:NO|NUMBER)?|PART#|بارت)\s*[:：\-]\s*(.+)$/i.exec(L))) { out.pn = m[1].trim(); return; }
-      if ((m = /^(?:S\/?N|SERIAL(?:\s*(?:NO|NUMBER))?|سيريال)\s*[:：\-]\s*(.+)$/i.exec(L))) { out.sn = m[1].trim(); return; }
-      if ((m = /^ZONE\s*[\(\[]?\s*([0-9A-Za-z]+)\s*[\)\]]?$/i.exec(L))) { out.zone = m[1]; return; }
-      if ((m = /^([A-Z]{1,3}\s*\d{1,3}\s*-\s*[A-Z]{1,2}\s*\d{1,2})$/i.exec(L))) { out.shelf = m[1].replace(/\s+/g, '').toUpperCase(); return; }
-      rest.push(L);
-    });
-    out.name = rest.join(' ').replace(/\s+/g, ' ').trim();
-    if (!out.pn && lines.length === 1) {
-      const p = /(?:PN|P\/N|PART)\s*[:：\-]?\s*([A-Z0-9][A-Z0-9\-\/\.]{3,})/i.exec(lines[0]);
-      if (p) { out.pn = p[1]; out.name = lines[0].replace(p[0], '').trim(); }
-    }
-    return out;
-  };
-  const QRfind = q => {
-    const s = S(), res = [];
-    const P = QRn(q.pn), N = QRn(q.name);
-    const add = (kind, r) => { if (r && !res.some(x => x.id === r.id)) res.push({ kind, id: r.id, r }); };
-    if (P) {
-      (s.items || []).forEach(i => { if (QRn(i.part_no) === P) add('it', i); });
-      (s.equip || []).forEach(r => { if (QRn(r.part_no) === P) add('eq', r); });
-    }
-    if (!res.length && N) {
-      (s.items || []).forEach(i => { if (QRn(i.name) === N) add('it', i); });
-      (s.equip || []).forEach(r => { if (QRn(r.name_ar) === N || QRn(r.name_en) === N) add('eq', r); });
-    }
-    if (!res.length && N && N.length >= 4) {
-      (s.items || []).forEach(i => { const v = QRn(i.name); if (v && (v.indexOf(N) >= 0 || N.indexOf(v) >= 0)) add('it', i); });
-      (s.equip || []).forEach(r => { const a = QRn(r.name_ar), b = QRn(r.name_en); if ((a && (a.indexOf(N) >= 0 || N.indexOf(a) >= 0)) || (b && (b.indexOf(N) >= 0 || N.indexOf(b) >= 0))) add('eq', r); });
-    }
-    return res;
-  };
-  try { window.QRtools = { parse: QRparse, find: QRfind }; } catch (e) { }
   function handleQR(txt) {
     const s = S(); txt = String(txt || '').trim(); stopCam();
-    const q = QRparse(txt);
-    // جاي من شاشة «إذن بالسريال»؟ نرجّع له الأجزاء المفكوكة عشان يعبّي الخانات
-    try { if (typeof window.__snBack === 'function') { const f = window.__snBack; window.__snBack = null; f(q); return; } } catch (x) { }
-    if (txt.startsWith('ERPITEM:')) { const id = txt.slice(8); if ((s.items || []).find(x => x.id === id)) return A.go('#/item/' + id); if ((s.equip || []).find(x => x.id === id)) return A.go('#/equip/' + id); H().toast('الصنف ده مش موجود في المخزن'); return A.go('#/items'); }
+    // جاي من شاشة «إذن بالسريال»؟ نرجّع القيمة لها بدل ما نفتح البحث
+    try { if (typeof window.__snBack === 'function') { const f = window.__snBack; window.__snBack = null; f(txt); return; } } catch (x) { }
+    if (txt.startsWith('ERPITEM:')) { const id = txt.slice(8); if (s.items.find(x => x.id === id)) return A.go('#/item/' + id); if ((s.equip || []).find(x => x.id === id)) return A.go('#/equip/' + id); H().toast('الصنف ده مش موجود في المخزن'); return A.go('#/items'); }
     if (txt.startsWith('ERPSHELF:')) { const c = decodeURIComponent(txt.slice(9)); if ((S().settings.shelves || {})[c]) return A.go('#/shelf/' + encodeURIComponent(c)); H().toast('الرف ده مش موجود'); return A.go('#/shelves'); }
-    const hits = QRfind(q);
-    if (hits.length === 1) {
-      const h = hits[0], r = h.r;
-      const nm = (r.name_ar || r.name || r.name_en || '');
-      H().toast('لقيت: ' + nm + (q.pn ? ' · ' + q.pn : ''), 3500);
-      return A.go(h.kind === 'eq' ? '#/equip/' + h.id : '#/item/' + h.id);
-    }
-    s.sq = q.pn || q.name || txt;
-    if (!hits.length && (q.pn || q.name)) H().toast('مفيش صنف مطابق — بتدوّر بـ' + (q.pn ? 'PN ' + q.pn : q.name), 3500);
-    A.go('#/search');
+    s.sq = txt; A.go('#/search');
   }
   async function qr() {
     let pending, perr;
@@ -703,7 +651,7 @@ ${jardPaper(false)}
     inp.oninput = () => { const v = +String(inp.value).replace(/[^\d.]/g, ''); QS.q = isFinite(v) ? v : 0; };
     ok.onclick = () => { const i2 = QS.id, t2 = QS.type, q2 = QS.q; o.remove(); G(() => exSaveQty(i2, t2, q2)); };
     document.body.appendChild(o);
-    try { o.querySelectorAll('img[data-p]').forEach(i => { try { Promise.resolve(DB.photoLocal(i.dataset.p)).then(u => { if (u && i.isConnected) i.src = u; }).catch(() => { }); } catch (x) { } }); } catch (x) { }
+    try { o.querySelectorAll('img[data-p]').forEach(async i => { try { i.src = await DB.photoLocal(i.dataset.p); } catch (x) { } }); } catch (x) { }
     setTimeout(() => { try { inp.focus(); inp.select(); } catch (x) { } }, 80);
   }
   async function exSaveQty(id, type, q) {
@@ -875,12 +823,7 @@ ${jardPaper(false)}
     `, 'ext');
     // من غير سيرفر (أوفلاين أو نسخة على الموبايل): نعرض اللي محفوظ على طول بدل «بيحمّل» اللي مبيخلصش
     try { if (!EXC.items) EXC.items = lsGet(EXI) || []; if (!EXC.moves) EXC.moves = lsGet(EXK) || []; } catch (x) { }
-    if (first && CLOUD()) {
-      const onExt = () => (location.hash || '').indexOf('#/ext') === 0;
-      // رسم بدري عشان الشاشة متستناش، ورسم تاني لما التحميل يخلص فعلاً — قبل كده لو خلص بعد 6 ثواني مفيش رسم تاني
-      Promise.all([exLoadItems(), exLoadMoves()]).then(() => { if (onExt()) extPage(); }).catch(() => { });
-      setTimeout(() => { if (onExt()) extPage(); }, 2500);
-    }
+    if (first && CLOUD()) Promise.race([Promise.all([exLoadItems(), exLoadMoves()]), new Promise(r => setTimeout(r, 6000))]).then(() => { if ((location.hash || '').indexOf('#/ext') === 0) extPage(); });
   }
   // بحث أصناف الخارجي: شريط تحت العنوان، والنتايج تظهر تحته على طول
   const exNorm = s => String(s == null ? '' : s).toLowerCase().replace(/[أإآٱ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه').replace(/[\u064B-\u0652]/g, '');

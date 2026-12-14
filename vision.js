@@ -2,11 +2,6 @@
 // The key lives ONLY on this phone (localStorage), never in backups, exports, cloud tables or code.
 (function () {
   const H = () => window.APP, e = s => U.e(s);
-  // local.js ممكن ما يكونش متحمّل (index.html قديم في الكاش) — منرميش خطأ، بنشتغل من غير التعرّف المحلي
-  const LC = { T_CONF: 70, T_MAYBE: 40, ready: () => false, downloaded: () => false, mode: () => 'auto', setMode: () => { },
-    count: () => ({ ready: 0, items: 0 }), load: async () => { }, sync: async () => { }, E: () => ({}),
-    embedImage: async () => null, match: () => [], addPhoto: async () => { }, ns: () => { }, lastMs: 0 };
-  const LOC = () => window.Local || LC;
 
   // أي عملية طويلة بتعدي من هنا. لو نسخة البرنامج اتلخبطت (ملف قديم مع ملف جديد) ومفيش guard،
   // بنعمل تحديث للصفحة مرة واحدة بدل ما نرمي خطأ للمستخدم.
@@ -147,24 +142,24 @@
   // ---------- on-device result card ----------
   V.localHtml = function () {
     const L = ST.local; if (!L || !L.length) return '';
-    const b = L[0], eqr = r => (r.name_ar || '') , sure = b.conf >= LOC().T_CONF, maybe = b.conf >= LOC().T_MAYBE;
+    const b = L[0], eqr = r => (r.name_ar || '') , sure = b.conf >= Local.T_CONF, maybe = b.conf >= Local.T_MAYBE;
     const row = (m, big) => `<div class=ln><b>${e(m.row.name_ar)}</b> <span class=sm dir=ltr>${e(m.row.name_en || '')}</span> ${conf(m.conf)} <button class="btn sm${big ? '' : ' sec'}" onclick="Vision.isIt('${m.id}')">ده هو ✓</button><button class="btn sm sec" onclick="Vision.openLib('${m.id}')">افتح</button></div>`;
     const show = L.filter((m, i) => i === 0 || m.conf >= 15);
     return `<div id=vloc class="card exc${sure ? '' : ' unsure'}"><div class=hd><b>${sure ? 'على الأغلب ده' : maybe ? 'ممكن يكون، راجع بنفسك' : 'مش متأكد من الصورة'}</b><span class="bdg ask">من الموبايل (من غير إنترنت)</span></div>${show.map((m, i) => row(m, !i && maybe)).join('')}<div class=sm>${ST.localMs ? 'المطابقة خدت ' + ST.localMs + ' مللي ثانية. ' : ''}دوس "ده هو ✓" لو صح، وهيفتكر شكله الميداني وتتحسن المرة الجاية.</div>${maybe ? '' : '<button class="btn sm" style="background:#f59e0b;color:#0F1B2D" onclick="Vision.addLib()">مش في المكتبة؟ أضيفه</button>'}</div>`;
   };
-  V.isIt = id => G(async () => { if (ST.img && LOC().downloaded()) { try { await LOC().addPhoto(id, ST.img, ST.vec); H().toast('اتسجّلت صورتك للصنف ✓'); } catch (x) { H().toast('ما اتسجلتش: ' + (x.message || x)); } } H().go('#/equip/' + id); });
+  V.isIt = id => G(async () => { if (ST.img && Local.downloaded()) { try { await Local.addPhoto(id, ST.img, ST.vec); H().toast('اتسجّلت صورتك للصنف ✓'); } catch (x) { H().toast('ما اتسجلتش: ' + (x.message || x)); } } H().go('#/equip/' + id); });
   V.dl = async function () {
     const el = () => document.getElementById('lmst'), set = s => { const x = el(); if (x) x.textContent = s; };
     try {
-      set('بنزّل الموديل... ابدأ'); await LOC().load(p => set('بنزّل الموديل: ' + p.pct + '% (' + p.mb + '/' + p.total + ' MB)'));
-      set('بحضّر بصمات المكتبة...'); await LOC().sync(p => set('بحضّر بصمات المكتبة: ' + p.done + '/' + p.total));
+      set('بنزّل الموديل... ابدأ'); await Local.load(p => set('بنزّل الموديل: ' + p.pct + '% (' + p.mb + '/' + p.total + ' MB)'));
+      set('بحضّر بصمات المكتبة...'); await Local.sync(p => set('بحضّر بصمات المكتبة: ' + p.done + '/' + p.total));
       H().toast('الموديل جاهز ✓'); H().route();
     } catch (x) { set('فشل: ' + (x.message || x)); }
   };
-  V.syncLib = async function () { const x = document.getElementById('lmst'); try { if (x) x.textContent = 'بحضّر...'; await LOC().sync(p => { if (x) x.textContent = p.done + '/' + p.total; }); H().toast('اتحدّثت ✓'); H().route(); } catch (y) { if (x) x.textContent = 'فشل: ' + (y.message || y); } };
-  V.setMode = m => { LOC().setMode(m); H().route(); };
+  V.syncLib = async function () { const x = document.getElementById('lmst'); try { if (x) x.textContent = 'بحضّر...'; await Local.sync(p => { if (x) x.textContent = p.done + '/' + p.total; }); H().toast('اتحدّثت ✓'); H().route(); } catch (y) { if (x) x.textContent = 'فشل: ' + (y.message || y); } };
+  V.setMode = m => { Local.setMode(m); H().route(); };
   V.localCard = function () {
-    const c = LOC().count(), m = LOC().mode(), on = LOC().downloaded();
+    const c = Local.count(), m = Local.mode(), on = Local.downloaded();
     const mb = (k, l) => `<span class="ch${m === k ? ' on' : ''}" onclick="Vision.setMode('${k}')">${l}</span>`;
     return `<div class=card><div class=hd><b>التعرف على الصور</b><span class=sm>${on ? 'الموديل الداخلي ✓' : 'الموديل الداخلي لسه'}</span></div>
 <div class=chs style="margin:8px 0">${mb('auto', 'تلقائي')}${mb('local', 'من الموبايل بس')}${mb('online', 'Gemini بس')}</div>
@@ -202,7 +197,7 @@
     const id = DB.uid(), path = await DB.uploadPhoto(await U.resizeImage(dataBlob(ST.img), 900));
     await DB.save('equipment', { id, name_ar: ar, name_en: en, function_text: (ST.ex && ST.ex.used && ST.ex.used.v) || '', explanation: '', parts: '', category: '', image_path: path, is_photo: true, is_builtin: false, credit: 'صورة من المستخدم', license: '', sort: 999 });
     let fp = false;
-    if (LOC().downloaded()) { try { await Equip.load(); await LOC().addPhoto(id, ST.img, ST.vec); fp = true; } catch (x) { } }
+    if (Local.downloaded()) { try { await Equip.load(); await Local.addPhoto(id, ST.img, ST.vec); fp = true; } catch (x) { } }
     H().toast(fp ? 'اتحفظ وهيفتكر شكله ✓' : 'اتحفظ ✓ (البصمة هتتعمل بعد تنزيل الموديل الداخلي)'); ST.img = ''; ST.local = null; ST.lib = null; H().go('#/equip/' + id);
   });
   V.parse = function (txt) {
@@ -338,7 +333,7 @@ ${V.webHtml()}${V.actHtml()}${V.listHtml()}</div>`, 'home');
   V.clearList = () => { V.list = []; V.render(); };
   V.mkDoc = t => { const h = H(), y = new Date().getFullYear(); if (!V.list.length) return; window.Extras.flags = null; h.S.F = { doc: { id: DB.uid(), isNew: true, doc_type: t, doc_year: y, doc_no: '', sys_no: '', doc_date: U.today(), revision: 1, customer: '', eq_description: '', maintenance_name: '', warehouse_name: '', confirm_name: '', receiver: '', vehicle_no: '', driver: '', vehicle_note: '' }, lines: V.list.map(x => Object.assign(h.blankLine(), { description: x.description, qty: x.qty, sn: x.sn, pn: x.pn })), orig: [], keep: true }; V.list = []; ST = null; const hs = '#/doc/new/' + t; if (location.hash === hs) h.route(); else location.hash = hs; };
   V.set = (k, v) => { const rd = (ST.read || {})[k]; ST.fixes = ST.fixes || {}; if (rd && rd.v) ST.fixes[k] = { from: rd.v, to: v.trim() }; ST.f[k] = { v, c: v.trim() ? 100 : 0, manual: true }; };
-  V.pick = inp => G(async () => { const f = inp.files[0]; if (!f) return; const b = await U.resizeImage(f, 640, 0.68); ST.img = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(b); }); ST.res = null; ST.lib = null; ST.libErr = ''; ST.rate = false; ST.web = null; ST.ex = null; ST.read = null; ST.fixes = {}; FIELDS.forEach(([k]) => ST.f[k] = { v: '', c: 0 }); ST.err = ''; inp.value = ''; V.render(); if (V.key() || (window.Local && LOC().downloaded() && LOC().mode() !== 'online')) await V.read(); });
+  V.pick = inp => G(async () => { const f = inp.files[0]; if (!f) return; const b = await U.resizeImage(f, 640, 0.68); ST.img = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(b); }); ST.res = null; ST.lib = null; ST.libErr = ''; ST.rate = false; ST.web = null; ST.ex = null; ST.read = null; ST.fixes = {}; FIELDS.forEach(([k]) => ST.f[k] = { v: '', c: 0 }); ST.err = ''; inp.value = ''; V.render(); if (V.key() || (window.Local && Local.downloaded() && Local.mode() !== 'online')) await V.read(); });
   // ---------- ONE request per photo: text read + what-is-it + library match in a single call; cached; 429-safe ----------
   const CK = 'sg_vcache', hash = s => { let h = 2166136261, n = s.length; for (let i = 0; i < n; i += 7) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36) + n.toString(36); };
   V.cacheGet = k => { try { return (JSON.parse(localStorage.getItem(CK) || '{}')[k] || {}).d || null; } catch (x) { return null; } };
@@ -390,15 +385,15 @@ ${V.webHtml()}${V.actHtml()}${V.listHtml()}</div>`, 'home');
   V.read = async function () {
     if (ST.busy || !ST.img) return; const T0 = performance.now(); ST.readMs = 0; ST.busy = true;
     const tick = setInterval(() => { const el = document.getElementById('vbusy'); if (el) { const s2 = (performance.now() - T0) / 1000; el.textContent = '... ' + (ST.busyMsg || 'بقرا الصورة') + ' · ' + s2.toFixed(s2 < 10 ? 1 : 0) + ' ث'; } }, 200); ST.err = ''; ST.libErr = ''; ST.lib = null; ST.local = null; ST.vec = null; ST.rate = false; V.render();
-    const mode = LOC().mode(), useLocal = mode !== 'online' && LOC().downloaded();
+    const mode = Local.mode(), useLocal = mode !== 'online' && Local.downloaded();
     try {
       let confident = false;
       if (useLocal) {
         try {
           ST.busyMsg = 'بقارن بالمكتبة على الموبايل...'; V.render();
-          if (!(H().S.equip || []).length) await Equip.load(); await LOC().load(); if (!LOC().E()[(H().S.equip[0] || {}).id]) await LOC().sync();
-          ST.vec = await LOC().embedImage(ST.img); ST.local = LOC().match(ST.vec).slice(0, 3); ST.localMs = LOC().lastMs;
-          confident = ST.local.length && ST.local[0].conf >= LOC().T_CONF;
+          if (!(H().S.equip || []).length) await Equip.load(); await Local.load(); if (!Local.E()[(H().S.equip[0] || {}).id]) await Local.sync();
+          ST.vec = await Local.embedImage(ST.img); ST.local = Local.match(ST.vec).slice(0, 3); ST.localMs = Local.lastMs;
+          confident = ST.local.length && ST.local[0].conf >= Local.T_CONF;
         } catch (x) { ST.err = 'الموديل الداخلي فشل: ' + (x.message || x); }
       } else if (mode === 'local') ST.err = 'الموديل الداخلي لسه متنزّلش. نزّله من الإعدادات (واي فاي، حوالي 150MB).';
       const online = mode !== 'local' && !confident && V.key();

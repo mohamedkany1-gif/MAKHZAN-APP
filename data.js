@@ -25,43 +25,6 @@
       get(k) { return open().then(db => new Promise(res => { try { const q = db.transaction('kv').objectStore('kv').get(k); q.onsuccess = () => res(q.result); q.onerror = () => res(null); } catch (e) { res(null); } })).catch(() => null); }
     };
   })();
-  // ترحيل مرة واحدة: النسخ القديمة من الصور كانت بتتكتب في localStorage وتملّي المساحة،
-  // فلما تتملي كل العلامات (متحمّل/فشل/خلص) بتبوظ، فالزرار يرجع يعيد التحميل كل فتحة.
-  // مهم: بننقل النسخة الأول لـ IndexedDB ونتأكد إنها اتسجلت، وبعدها بس نمسحها من localStorage.
-  // مفيش مسح لأي صورة مش موجود لها نسخة تانية — صور محمد اللي رفعها ما بتضيعش.
-  DB.phMigrate = async function () {
-    try {
-      if (localStorage.getItem('sg_ph_purge') === '3') return;
-      const keys = [];
-      for (let i = 0; i < localStorage.length; i++) {
-        const k = localStorage.key(i) || '';
-        if (k.indexOf('phid:') === 0) keys.push(k);
-        else if (k.indexOf('ph:') === 0 && k.slice(-2) !== ':t') keys.push(k);
-      }
-      for (const k of keys) {
-        try {
-          const val = localStorage.getItem(k);
-          if (!val || val.indexOf('data:') !== 0) { try { localStorage.removeItem(k); } catch (e) { } continue; }
-          const path = k.indexOf('phid:') === 0
-            ? (localStorage.getItem(k.replace('phid:', 'phidp:')) || '')
-            : k.slice(3);
-          if (!path) continue; // مفيش مسار نربطه بيه: نسيبها زي ما هي
-          let have = null;
-          try { have = await KV.get('pb2:' + path); } catch (e) { have = null; }
-          if (!have) {
-            let bl = null;
-            try { bl = await (await fetch(val)).blob(); } catch (e) { bl = null; }
-            if (bl && bl.size) { try { await KV.put('pb2:' + path, bl); } catch (e) { } }
-            try { have = await KV.get('pb2:' + path); } catch (e) { have = null; }
-          }
-          // اتأكدنا إن فيه نسخة في IndexedDB؟ ساعتها نمسح نسخة localStorage
-          if (have) { try { localStorage.removeItem(k); } catch (e) { } }
-        } catch (e) { }
-      }
-      try { localStorage.setItem('sg_ph_purge', '3'); } catch (e) { }
-    } catch (e) { }
-  };
-  setTimeout(() => { try { DB.phMigrate(); } catch (e) { } }, 1500);
   DB.kvPut = (k, v) => KV.put(k, v);
   DB.kvGet = k => KV.get(k);
 
@@ -202,15 +165,7 @@
   // writes go to the phone and wait in a queue that is pushed when the connection is back.
   const OFFK = 'sg_off', QK = 'sg_q', CK = 'sg_cache';
   const lsJ = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k) || 'null'); return v == null ? d : v; } catch (e) { return d; } };
-  let LSFULL = 0;
-  const lsW = (k, v) => {
-    try { localStorage.setItem(k, JSON.stringify(v)); return true; }
-    catch (e) {
-      // المساحة اتملت: بنقولها مرة واحدة بدل ما الكاش يوقف في صمت
-      try { if (Date.now() - LSFULL > 600000) { LSFULL = Date.now(); window.dispatchEvent(new Event('lsfull')); } } catch (x) { }
-      return false;
-    }
-  };
+  const lsW = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } };
   DB.offline = () => lsJ(OFFK, false) === true;
   DB.pending = () => lsJ(QK, []).length;
   const qGet = () => lsJ(QK, []);
@@ -263,7 +218,6 @@
       try {
         if (op.op === 'up') { const h = await upHeal(op.t, op.rows ? op.rows.map(cleanRow) : cleanRow(op.row)); r = h.r; if (h.dropped.length && !(r && r.error)) { try { console.warn('اتشال عمود مش موجود: ' + h.dropped.join(',')); } catch (x) { } } }
         else if (op.op === 'del') r = await sb.from(op.t).update({ deleted_at: op.val }).eq('id', op.id).eq('workspace_id', DB.ws);
-        else if (op.op === 'harddel') r = await sb.from(op.t).delete().eq('id', op.id).eq('workspace_id', DB.ws);
         else if (op.op === 'delwhere') r = await sb.from(op.t).update({ deleted_at: now() }).eq(op.col, op.val).eq('workspace_id', DB.ws).is('deleted_at', null);
         else if (op.op === 'settings') r = await sb.from('settings').upsert({ workspace_id: DB.ws, data: op.data, updated_at: now() });
         else if (op.op === 'photo') { const src = op.data || (await phGetOne(op.name)); const bl = await (await fetch(src)).blob(); try { await upRaw(op.name, bl); try { KV.put('ph:' + op.name, ''); } catch (e) { } } catch (e) { } }
@@ -357,9 +311,6 @@
       return cached;
     }
     cRows(t, rows);
-    // صفوف مستنية حذف: ما نعرضهاش تاني قبل ما الحذف يوصل للسيرفر
-    const dq = qGet().filter(x => x.t === t && (x.op === 'del' || x.op === 'harddel'));
-    if (dq.length) rows = rows.filter(r => !dq.some(x => x.id === r.id));
     const p = qGet().filter(x => x.t === t && x.op === 'up' && x.row);
     if (!p.length) return rows;
     const m = rows.slice();
@@ -381,9 +332,7 @@
   // السيرفر بيرفض الحفظ لو فيه عمود مش موجود في نسخته (بعد أي تحديث جداول).
   // بنقرا اسم العمود من رسالة الخطأ ونشيله ونحاول تاني، بدل ما الحفظ كله يترفض.
   const DROPPED = (() => { try { return JSON.parse(localStorage.getItem('sg_nocol') || '{}') || {}; } catch (x) { return {}; } })();
-  // وقت آخر مرة العمود اترفض فيها: بعد يوم بنجرّبه تاني، عشان لو العمود اتضاف على السيرفر يرجع يتحفظ
-  const NCT = (() => { try { return JSON.parse(localStorage.getItem('sg_nocol_t') || '{}') || {}; } catch (x) { return {}; } })();
-  const droppedSave = () => { try { localStorage.setItem('sg_nocol', JSON.stringify(DROPPED)); localStorage.setItem('sg_nocol_t', JSON.stringify(NCT)); } catch (x) { } };
+  const droppedSave = () => { try { localStorage.setItem('sg_nocol', JSON.stringify(DROPPED)); } catch (x) { } };
   const missCol = e => {
     try {
       const m = String((e && (e.message || e.details || e.hint)) || '');
@@ -401,13 +350,7 @@
     droppedSave();
     return true;
   };
-  const preStrip = (t, row) => {
-    const d = DROPPED[t]; if (!d || !d.length) return;
-    const at = +NCT[t] || 0;
-    // عدّى يوم؟ نجرّب الأعمدة تاني بدل ما تفضل متشالة للأبد
-    if (!at || Date.now() - at > 86400000) { delete DROPPED[t]; delete NCT[t]; droppedSave(); return; }
-    d.forEach(c => { try { delete row[c]; } catch (x) { } });
-  };
+  const preStrip = (t, row) => { const d = DROPPED[t]; if (d && d.length) d.forEach(c => { try { delete row[c]; } catch (x) { } }); };
   DB.save = async function (t, row) {
     row = Object.assign({}, row);
     row.id = row.id || uid();
@@ -452,7 +395,7 @@
           const r = await sb.from(t).upsert(batch);
           if (!r.error) break;
           const col = missCol(r.error);
-          if (col && batch.some(x => col in x)) { batch.forEach(x => { try { delete x[col]; } catch (y) { } }); if ((DROPPED[t] || []).indexOf(col) < 0) (DROPPED[t] = DROPPED[t] || []).push(col); NCT[t] = Date.now(); droppedSave(); continue; }
+          if (col && batch.some(x => col in x)) { batch.forEach(x => { try { delete x[col]; } catch (y) { } }); (DROPPED[t] = DROPPED[t] || []).push(col); droppedSave(); continue; }
           chk(r);
           break;
         }
@@ -499,7 +442,7 @@
   DB.hardDel = async function (t, id) {
     if (!id) return false;
     if (!cloud) { D.t[t] = (D.t[t] || []).filter(r => r.id !== id); persist(); return true; }
-    if (DB.offline()) { const c = cGet(); (c[t] || []).forEach(r => { if (r.id === id) r.deleted_at = now(); }); cSet(c); enq({ t, id: id, op: 'harddel' }); offFire(); return true; }
+    if (DB.offline()) { const c = cGet(); (c[t] || []).forEach(r => { if (r.id === id) r.deleted_at = now(); }); cSet(c); enq({ t, id: 'hard:' + id, op: 'del', ids: [id] }); offFire(); return true; }
     chk(await sb.from(t).delete().eq('id', id).eq('workspace_id', DB.ws));
     return true;
   };
@@ -589,11 +532,6 @@
       body: blob
     });
     if (!r.ok) throw new Error('upload ' + r.status);
-    // نتأكد إن الملف وصل فعلاً: لو مش موجود على السيرفر، بنعتبر الرفع فشل ويفضل في الطابور
-    try {
-      const v = await fetch(C.SUPABASE_URL + '/storage/v1/object/public/equip-img/' + String(path).replace(/^\/+/, '') + '?v=' + Date.now(), { cache: 'no-store' });
-      if (!v.ok) throw new Error('upload verify ' + v.status);
-    } catch (e) { throw new Error('upload verify ' + ((e && e.message) || e)); }
     return path;
   };
 
@@ -619,6 +557,7 @@
     }
     await upRaw(name, blob);
     try { KV.put('pb2:' + name, blob); } catch (x) { }
+    try { if (blob && blob.size < 900000) DB.phSave(name, await toData(blob)); } catch (x) { }
     return name;
   };
   // Delete a stored photo/file with the signed-in session (not the public key).
@@ -627,18 +566,9 @@
       if (!path || !cloud) return false;
       const C = window.ERP_CONFIG || {};
       const name = String(path).replace(/^\/+/, '');
-      // الحذف لازم يتم باسم المستخدم المسجّل (الجلسة)، مش بمفتاح البرنامج العام
-      let tok = C.SUPABASE_ANON_KEY;
-      try { const ss = (sb && sb.auth) ? (await sb.auth.getSession()).data.session : null; if (ss && ss.access_token) tok = ss.access_token; } catch (e) { }
-      const r = await fetch(C.SUPABASE_URL + '/storage/v1/object/' + bucket, { method: 'DELETE', headers: { apikey: C.SUPABASE_ANON_KEY, Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json' }, body: JSON.stringify({ prefixes: [name] }) }).catch(() => null);
-      // نتأكد إن الملف اختفى فعلاً — قبل كده كان السيرفر يرد تمام والملف يفضل مكانه
-      let gone = false;
-      try {
-        const v = await fetch(C.SUPABASE_URL + '/storage/v1/object/public/equip-img/' + name + '?v=' + Date.now(), { cache: 'no-store' });
-        gone = !v.ok;
-      } catch (e) { gone = false; }
-      if (gone) { try { KV.put('pb2:' + name, null); } catch (x) { } }
-      return gone;
+      const r = await fetch(C.SUPABASE_URL + '/storage/v1/object/' + bucket, { method: 'DELETE', headers: { apikey: C.SUPABASE_ANON_KEY, Authorization: 'Bearer ' + C.SUPABASE_ANON_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ prefixes: [name] }) }).catch(() => null);
+      try { KV.put('pb2:' + name, null); } catch (x) { }
+      return !(r && r.error);
     } catch (x) { return false; }
   };
 
@@ -682,14 +612,12 @@
   };
 
   // تنزيل كل صور المخزن في الخلفية أول ما يفتح، مرة واحدة، عشان مفيش انتظار بعد كده
-  // تنزيل صور المعدات في الخلفية: بيحاول تاني في كل فتحة لو فيه صور لسه مش على الموبايل
-  let WARM_AT = 0;
+  let WARM_ALL_N = -1;
   DB.warmAll = async function (rows, key) {
     const k = key || 'image_path';
     const list = (rows || []).map(r => r && r[k]).filter(Boolean);
-    if (!list.length) return;
-    if (Date.now() - WARM_AT < 60000) return;
-    WARM_AT = Date.now();
+    if (!list.length || WARM_ALL_N === list.length) return;
+    WARM_ALL_N = list.length;
     let i = 0;
     const one = async p => {
       try { const b = await KV.get('pb2:' + p); if (b) return; } catch (x) { }
@@ -703,77 +631,46 @@
     try { await Promise.all([worker(), worker(), worker(), worker(), worker(), worker()]); } catch (x) { }
   };
   // الصورة اللي المستخدم رفعها بتتحفظ على الموبايل أول ما تفتح مرة، فبتشتغل أوفلاين زي صور الكتالوج
-  // رابط محلي للصورة الواحدة (بلوب) — بنستخدم نفس الرابط بدل ما نعمل واحد جديد كل مرة
-  const OBJURL = Object.create(null);
-  const blobUrl = (path, b) => {
-    try { if (OBJURL[path]) return OBJURL[path]; } catch (x) { }
-    try { const u = URL.createObjectURL(b); OBJURL[path] = u; return u; } catch (x) { return ''; }
-  };
   DB.photoLocal = async function (path) {
     if (!path) return '';
-    try { const b = await KV.get('pb2:' + path); if (b) return blobUrl(path, b); } catch (x) { }
+    try { const b = await KV.get('pb2:' + path); if (b) return URL.createObjectURL(b); } catch (x) { }
     try {
       const u = await DB.photoUrl(path);
       if (!u) return '';
-      let r = null;
-      try { r = await fetch(u); }
-      catch (e) { try { window.__phNetFail = true; } catch (x) { } return ''; } // الشبكة وقعت: ده فشل تحميل مش ملف ناقص
-      if (!(r && r.ok)) return ''; // الملف مش موجود على السيرفر: ما نعتبرهاش محفوظة
-      try {
-        const bl = await r.blob();
-        // بنستنى الكتابة تخلص: قبل كده كانت الكتابة ماشية في الهوا وبتضيع لو الصفحة اتقفلت
-        try { await KV.put('pb2:' + path, bl); } catch (x) { }
-        // مفيش نسخة تانية في localStorage: كانت بتتملي المساحة وتخلي الكاش يتمسح، فالصور ترجع تختفي
-        // المهم: نرجّع الملف المحفوظ نفسه، مش رابط النت — عشان الصورة تظهر من غير نت
-        const loc = blobUrl(path, bl);
-        if (loc) return loc;
-      } catch (x) { }
+      const r = await fetch(u);
+      if (r && r.ok) {
+        try {
+          const bl = await r.blob();
+          try { KV.put('pb2:' + path, bl); } catch (x) { }
+          if (bl && bl.size < 900000 && !DB.phGet(path)) { try { DB.phSave(path, await toData(bl)); } catch (x) { } }
+        } catch (x) { }
+      }
       return u;
     } catch (x) { return ''; }
   };
 
-  // الصورة المحفوظة على الموبايل بس — من غير أي طلب للسيرفر.
-  // ده اللي بيرسم الكروت عند الفتح، عشان فتح البرنامج ما يشغّلش أي تحميل
-  DB.phLocalOnly = async function (path) {
-    if (!path) return '';
-    try { const b = await KV.get('pb2:' + path); if (b) return blobUrl(path, b); } catch (x) { }
-    return '';
-  };
   // حفظ نسخة محلية من أي صورة اترفعت، عشان تفتح من غير نت من أول لحظة
   DB.pbSave = function (key, blob) { try { return KV.put('pb2:' + key, blob); } catch (x) { } };
   DB.pbDel = function (key) { try { return KV.put('pb2:' + key, null); } catch (x) { } };
   // نسخة من الصورة تتكتب جوه الصفحة نفسها، فتظهر من غير أي طلب للسيرفر
   DB.phGet = function (path) { try { return localStorage.getItem('ph:' + path) || ''; } catch (x) { return ''; } };
-  // لما المساحة تتملي: بنمسح الأقدم استخدامًا، مش نص المفاتيح عشوائي
   DB.phTrim = function () {
     try {
       const ks = [];
-      for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.indexOf('ph:') === 0) ks.push({ k: k, n: parseInt(localStorage.getItem(k + ':t') || '0', 10) || 0 }); }
-      ks.sort((a, b) => a.n - b.n);
-      ks.slice(0, Math.max(1, Math.ceil(ks.length / 2))).forEach(x => { try { localStorage.removeItem(x.k); } catch (e) { } });
+      for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.indexOf('ph:') === 0) ks.push(k); }
+      ks.slice(0, Math.max(1, Math.floor(ks.length / 2))).forEach(k => { try { localStorage.removeItem(k); } catch (e) { } });
     } catch (x) { }
   };
   DB.phSave = function (path, dataUrl) {
     if (!path || !dataUrl || String(dataUrl).length < 40) return;
-    try { localStorage.setItem('ph:' + path, dataUrl); try { localStorage.setItem('ph:' + path + ':t', String(Date.now())); } catch (e) { } }
+    try { localStorage.setItem('ph:' + path, dataUrl); }
     catch (x) { try { DB.phTrim(); localStorage.setItem('ph:' + path, dataUrl); } catch (e) { } }
   };
   const toData = blob => new Promise(res => { try { const f = new FileReader(); f.onload = () => res(f.result); f.onerror = () => res(''); f.readAsDataURL(blob); } catch (x) { res(''); } });
   // نسخة الصورة محفوظة على الموبايل مربوطة بالصنف نفسه، فالقايمة بتعرضها فورًا من غير أي طلب
-  // نسخة الصورة المحفوظة باسم المعدة مربوطة بمسار الصورة: لو المسار اتغير تبقى قديمة وتتشال
-  DB.phIdGet = function (id, path) {
-    try {
-      if (!id) return '';
-      const data = localStorage.getItem('phid:' + id) || '';
-      if (!data) return '';
-      const savedPath = localStorage.getItem('phidp:' + id) || '';
-      if (path && savedPath !== path) { try { DB.phIdDel(id); } catch (x) { } try { if (DB.phFailDel) DB.phFailDel(id); } catch (x) { } return ''; }
-      return data;
-    } catch (x) { return ''; }
-  };
+  DB.phIdGet = function (id) { try { return id ? (localStorage.getItem('phid:' + id) || '') : ''; } catch (x) { return ''; } };
   // النسخة المحلية مربوطة بمسار الصورة كمان: لو الصورة اتغيرت على السيرفر، النسخة القديمة بتترمي
   DB.phIdSave = function (id, dataUrl, path) {
-    try { if (DB.phFailDel) DB.phFailDel(id); } catch (x) { }
     if (!id || !dataUrl) return;
     const put = () => { localStorage.setItem('phid:' + id, dataUrl); if (path) localStorage.setItem('phidp:' + id, path); };
     try { put(); }
@@ -783,10 +680,6 @@
   DB.phOkGet = function (id) { try { return id ? (localStorage.getItem('phok:' + id) || '') : ''; } catch (x) { return ''; } };
   DB.phOkSet = function (id) { try { if (id) localStorage.setItem('phok:' + id, '1'); } catch (x) { } };
   DB.phOkDel = function (id) { try { if (id) localStorage.removeItem('phok:' + id); } catch (x) { } };
-  // علامة فشل: صورة معدة مش راضية تنزل — ما نرجعش نعرض زرار التحميل عليها كل شوية
-  DB.phFailGet = function (id) { try { return id ? (parseInt(localStorage.getItem('phf:' + id) || '0', 10) || 0) : 0; } catch (x) { return 0; } };
-  DB.phFailSet = function (id) { try { if (id) localStorage.setItem('phf:' + id, String(Date.now())); } catch (x) { } };
-  DB.phFailDel = function (id) { try { if (id) localStorage.removeItem('phf:' + id); } catch (x) { } };
   DB.phIdDel = function (id) { try { if (id) { localStorage.removeItem('phid:' + id); localStorage.removeItem('phidp:' + id); } } catch (x) { } };
   DB.phIdPath = function (id) { try { return id ? (localStorage.getItem('phidp:' + id) || '') : ''; } catch (x) { return ''; } };
   // نسخة الصورة الكاملة المحفوظة بالمسار — بتتمسح لما الصورة تتشال
@@ -795,21 +688,21 @@
     try {
       if (!row || !row.image_path) return '';
       const k = row.id || row.image_path;
-      const had = DB.phIdGet(k, row.image_path); if (had) return had;
+      const had = DB.phIdGet(k); if (had) return had;
       const u = await DB.photoUrl(row.image_path); if (!u) return '';
       const r = await fetch(u); if (!r || !r.ok) return '';
-      const bl = await r.blob(); if (!bl || !bl.size) return '';
-      // الصورة بتتحفظ في IndexedDB بس: النسخة التانية في localStorage كانت بتملي مساحة الموبايل
-      try { await KV.put('pb2:' + row.image_path, bl); } catch (x) { }
-      try { DB.phOkSet(k); } catch (x) { }
-      return u;
+      const bl = await r.blob(); if (!bl || !bl.size || bl.size > 160000) return '';
+      const d = await toData(bl); if (!d || d.length < 100) return '';
+      DB.phIdSave(k, d, row.image_path);
+      try { DB.phSave(row.image_path, d); } catch (x) { }
+      return d;
     } catch (x) { return ''; }
   };
   DB.resetDemo = function () { localStorage.removeItem(KEY); location.reload(); };
   DB._demoData = () => D;
   // fast boot: the app opens from the saved copy while sign-in and sync run in the background; any data call waits for that (DB._gate)
   DB.raw = { list: DB.list, getSettings: DB.getSettings };
-  const NOGATE = new Set(['init', 'login', 'logout', 'nameToEmail', 'kvPut', 'kvGet', 'step', 'raw', 'resetDemo', 'uid', 'now', 'pbSave', 'pbDel', 'phGet', 'phSave', 'phTrim', 'phDel', 'phIdGet', 'phIdSave', 'phIdPath', 'photoLocal', 'photoUrl']);
+  const NOGATE = new Set(['init', 'login', 'logout', 'nameToEmail', 'kvPut', 'kvGet', 'step', 'raw', 'resetDemo', 'uid', 'now', 'pbSave', 'pbDel', 'phGet', 'phSave', 'phTrim', 'phDel', 'phIdGet', 'phIdSave', 'phIdPath']);
   Object.keys(DB).forEach(k => {
     const f = DB[k]; if (typeof f !== 'function' || NOGATE.has(k)) return;
     DB[k] = function () { const a = arguments, g = DB._gate; return g ? g.then(() => f.apply(DB, a), () => f.apply(DB, a)) : f.apply(DB, a); };

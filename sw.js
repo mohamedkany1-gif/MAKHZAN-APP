@@ -2,7 +2,7 @@
 // Cache v258: بيفتح من الكاش فورًا وبيحدّث نفسه في الخلفية، وصور الكتالوج ليها كاش مستقل
 // عشان تحديث التطبيق ما يمسحش الصور، وتحديث الصورة ما يستناش تحديث التطبيق.
 
-const V = 'sigma-store-v360';
+const V = 'sigma-store-v304';
 
 const FILES = [
   'index.html','app.css','config.js','logo.png','iso.png',
@@ -78,21 +78,12 @@ self.addEventListener('activate', event => {
       } catch (_) {}
     }
     await self.clients.claim();
-    // إصلاح: أي ملف ناقص في الكاش بيتنزّل تاني (كان الملف لو فشل مرة يفضل ناقص والبرنامج يفصل أوفلاين)
-    try {
-      const c2 = await caches.open(V);
-      for (const file of FILES) {
-        try { if (!await c2.match(file)) await c2.add(new Request(file, { cache: 'reload' })); } catch (_) {}
-      }
-    } catch (_) {}
   })());
 });
 
-// ملفات التطبيق: الشبكة الأول بمهلة قصيرة (عشان أي تحديث يوصل من أول فتحة)، وبعدين الكاش
-// صور الكتالوج: من الكاش فورًا، وبنعيد التحقق منها كل 24 ساعة بدل مرة واحدة في عمر الصفحة
-const RECHECK = new Map();
-const CHECK_TTL = 24 * 3600 * 1000;
-const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rj) => setTimeout(() => rj(new Error('timeout')), ms))]);
+// ملفات التطبيق: من الكاش فورًا + تحديث في الخلفية (stale-while-revalidate)
+// صور الكتالوج: من الكاش فورًا، وبنتأكد منها مرة واحدة في كل فتحة برنامج
+const RECHECK = new Set();
 
 self.addEventListener('fetch', event => {
   const request = event.request;
@@ -116,17 +107,6 @@ self.addEventListener('fetch', event => {
       return response;
     };
 
-    // ملفات التطبيق نفسها: الشبكة الأول بمهلة 1.2 ثانية، والكاش لو النت بطيء أو مقطوع.
-    // كده أول فتحة بعد أي رفع بتشغّل الكود الجديد بدل القديم.
-    const shell = sameOrigin && /\.(js|css|html)$/.test(url.pathname);
-    if (shell && cached) {
-      try {
-        const fresh = await withTimeout(net(), 1200);
-        if (fresh && fresh.ok) return fresh;
-        return cached;
-      } catch (_) { return cached; }
-    }
-
     // طلب تحديث إجباري (لو الكود عمل fetch بـ cache:'reload')
     const force = request.cache === 'reload' || request.cache === 'no-store';
     if (force) {
@@ -141,15 +121,10 @@ self.addEventListener('fetch', event => {
       }
     }
 
-    // فتحة البرنامج أوفلاين: لو الصفحة نفسها مش في الكاش، نفتح index.html المحفوظة
-    if (!cached && request.mode === 'navigate') {
-      try { const idx = await caches.open(V).then(c => c.match('index.html')); if (idx) cached = idx; } catch (_) { }
-    }
     if (cached) {
       // الصورة بنسأل عليها مرة واحدة بس في الفتحة دي؛ الملفات بنحدّثها كل مرة (صغيرة)
-      const last = RECHECK.get(key) || 0;
-      if (!media || Date.now() - last > CHECK_TTL) {
-        RECHECK.set(key, Date.now());
+      if (!media || !RECHECK.has(key)) {
+        RECHECK.add(key);
         event.waitUntil(net().catch(() => {}));
       }
       if (!media) warm();
