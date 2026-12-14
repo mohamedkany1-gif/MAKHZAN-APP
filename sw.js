@@ -2,7 +2,7 @@
 // Cache v258: بيفتح من الكاش فورًا وبيحدّث نفسه في الخلفية، وصور الكتالوج ليها كاش مستقل
 // عشان تحديث التطبيق ما يمسحش الصور، وتحديث الصورة ما يستناش تحديث التطبيق.
 
-const V = 'sigma-store-v346';
+const V = 'sigma-store-v358';
 
 const FILES = [
   'index.html','app.css','config.js','logo.png','iso.png',
@@ -11,6 +11,11 @@ const FILES = [
   'util.js','data.js','sheet.js','forms.js','app.js','ptr.js',
   'vision.js','local.js','equip.js','extras.js','cairo.woff2',
   'cat_meta.js','sig.png'
+];
+
+const HEAVY = [
+  'supabase.js','exceljs.js','jszip.js','qrcode.js',
+  'jsqr.js','html2canvas.js','equip_data.js'
 ];
 
 const MEDIA_RE = /\/equip-img\/(cat_img_\d+|equip_thumb|equip_media)\.js$/;
@@ -22,6 +27,20 @@ const MODEL_HOSTS = [
   'cdn-lfs.huggingface.co',
   'cas-bridge.xethub.hf.co'
 ];
+
+let warmed = false;
+function warm() {
+  if (warmed) return;
+  warmed = true;
+  (async () => {
+    try {
+      const cache = await caches.open(V);
+      for (const file of HEAVY) {
+        try { if (!await cache.match(file)) await cache.add(file); } catch (_) {}
+      }
+    } catch (_) {}
+  })();
+}
 
 // مفتاح ثابت للصورة من غير ?v= عشان الصورة الواحدة ما تتخزنش مرتين
 const canonKey = url => { const u = new URL(url); u.search = ''; return u.href; };
@@ -107,13 +126,6 @@ self.addEventListener('fetch', event => {
         return cached;
       } catch (_) { return cached; }
     }
-    if (media && cached) {
-      try {
-        const fresh = await withTimeout(net(), 800);
-        if (fresh && fresh.ok) return fresh;
-        return cached;
-      } catch (_) { return cached; }
-    }
 
     // طلب تحديث إجباري (لو الكود عمل fetch بـ cache:'reload')
     const force = request.cache === 'reload' || request.cache === 'no-store';
@@ -140,11 +152,13 @@ self.addEventListener('fetch', event => {
         RECHECK.set(key, Date.now());
         event.waitUntil(net().catch(() => {}));
       }
+      if (!media) warm();
       return cached;
     }
 
     try {
       const response = await net();
+      if (!media) warm();
       return response;
     } catch (_) {
       return new Response('offline', { status: 504 });
