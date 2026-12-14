@@ -139,4 +139,4 @@ class UpWorker extends Worker {
         BgUpload.done(c);
         return Result.failure();
     }
-              }
+}
