@@ -1,5 +1,5 @@
 (function () {
-  window.APP_VER = 'v375';
+  window.APP_VER = 'v378';
   const e = U.e, app = document.getElementById('app');
   const S = { items: [], ids: [], docs: [], lines: [], settings: {}, F: null, filter: 'all', q: '', iq: '', itype: '', sq: '', tplOpen: false };
   const A = window.A = window.A || {};
@@ -595,10 +595,15 @@
   window.addEventListener('lsfull', () => { try { toast('مساحة التخزين على الموبايل قربت تتملي — الكاش مش بيتحدث', 6000); } catch (x) { } });
   window.addEventListener('online', () => { srvCheck(); }); window.addEventListener('offline', netTint);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) srvCheck(); });
-  setInterval(srvCheck, 1000);
+  setInterval(srvCheck, 15000);
   // phone system back (called from the APK): go back one screen inside the app; at the home screen tell the APK to leave
   A.sysBack = () => {
     try {
+      // ١) نازل لتحت؟ → أول الصفحة
+      if ((window.scrollY || window.pageYOffset || 0) > 24) {
+        try { window.scrollTo({ top: 0, behavior: 'smooth' }); } catch (x) { window.scrollTo(0, 0); }
+        return 'back';
+      }
       const h = location.hash || '#/home';
       if (h === '#/home' || h === '#/' || h === '' || /login/.test(location.search)) return 'exit';
       const before = h;
@@ -886,9 +891,16 @@
       const F = (x && x.F) || {}, L = F.lines || [], d = F.doc || {};
       return L.some(l => ((l && l.description) || '').trim()) || !!d.doc_no || !!d.customer || !!d.eq_description;
     });
-    const draftCard = dr.length ? `<div class=card style="border:1.5px solid #F59E0B;background:#FFF8E7"><div class=hd><b>إذن مفتوح (مسودة محفوظة)</b><span class=sm>${new Date(dr[0].ts).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' })}</span></div>
-${dr.map(x => { const tt = (U.DOC_TYPES[x.F.doc.doc_type] || {}).title || x.type; const n = x.F.lines.filter(l => ((l.description || '') + '').trim()).length; const isEd = String(x.type).indexOf('edit.') === 0; return `<div class=drw><div class=drwt>${isEd ? 'تعديل ' : ''}${e(tt)}${x.F.doc.doc_no ? ' ' + e(x.F.doc.doc_no) : ''}${x.F.doc.wo_type ? ' · ' + e((Forms.WO_TYPES[x.F.doc.wo_type] || {}).ar || x.F.doc.wo_type) : ''} · ${n} بند</div><div class=drwb><button class="btn sm" onclick="A.restoreDraft('${x.type}')">استكمال</button><button class="btn sm sec" onclick="A.dropDraft('${x.type}')">مسح</button></div></div>`; }).join('')}
-<div class=sm style="margin-top:5px">بيتحفظ لوحده على الموبايل وانت بتكتب، ويفضل موجود لو النت قطع أو البرنامج اتقفل.</div></div>` : '';
+    const draftCard = dr.length ? dr.map(x => {
+      const tt = (U.DOC_TYPES[x.F.doc.doc_type] || {}).title || x.type;
+      const n = x.F.lines.filter(l => ((l.description || '') + '').trim()).length;
+      const isEd = String(x.type).indexOf('edit.') === 0;
+      let when = ''; try { when = new Date(x.ts).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' }); } catch (e) { }
+      const wo = x.F.doc.wo_type ? ((Forms.WO_TYPES[x.F.doc.wo_type] || {}).ar || '') : '';
+      const title = (isEd ? 'تعديل ' : '') + tt + (x.F.doc.doc_no ? ' ' + x.F.doc.doc_no : '');
+      const sub = (wo ? wo + ' · ' : '') + n + ' بنود';
+      return `<div class=drB><div class=drB-top><span class=drB-tag>مسودة محفوظة</span><span class=drB-time dir=ltr>${e(when)}</span></div><div class=drB-mid><b>${e(title)}</b><span>${e(sub)}</span></div><div class=drB-act><button class=drB-p onclick="A.restoreDraft('${x.type}')">استكمال</button><button class=drB-s onclick="A.dropDraft('${x.type}')">مسح</button></div></div>`;
+    }).join('') : '';
     const ym = U.today().slice(0, 7), month = S.docs.filter(d => (d.doc_date || '').slice(0, 7) === ym).length;
     const open = S.docs.filter(d => d.doc_type === 'custody').length;
     // never wait for the server to draw the home screen: show the last known backup time now, refresh it behind
@@ -1971,14 +1983,17 @@ ${DB.mode === 'cloud' ? '<div class=card><button class="btn sm sec" onclick="A.c
   // الدخول بزرار واحد: لو فيه بيانات جهاز في config.js الشاشة بتطلع من غير خانات
   const DEVICE = () => { const c = window.ERP_CONFIG || {}; return (c.DEVICE_USER && c.DEVICE_PASS) ? { u: String(c.DEVICE_USER).trim().toLowerCase(), p: String(c.DEVICE_PASS) } : null; };
   let LG_FIELDS = false;
+  const lockName = () => { try { const n = ((S.settings && S.settings.nick) || '').trim(); if (n) return n; } catch (x) { } return 'كني'; };
   function loginScreen(msg) {
     document.body.classList.add('lg');
     const dev = DEVICE() && !LG_FIELDS;
-    app.innerHTML = `<div class=lgp>${RING}<div class="lglogo lga"><div class=msig>${LOGO_A}</div></div>
-<div class=lgt><b>MAKHZAN ERP</b><span>MAKHZAN ERP · دخول مشفر</span></div>
+    app.innerHTML = `<div class="lgp lkc2"><div class=lkc>
+<div class=lkh><div class=msig><img src="icon-192.png" alt=""></div><b>MAKHZAN ERP</b></div>
+<div class=lkg>أهلاً ${e(lockName())}</div>
+<div class=lks>ادخل بالاسم وكلمة السر</div>
 <div class=lgf>${dev ? '' : '<input id=nm placeholder="الاسم" autocomplete="username" autocapitalize=off><input id=pw type=password placeholder="كلمة السر" autocomplete="current-password" onkeydown="if(event.key===\'Enter\')A.doLogin()">'}<div class=lgb onclick="A.doLogin()">دخول</div>
 ${dev ? '' : '<div class=lgl><span onclick="A.forgot()">كلم مدير المخزن</span></div>'}</div>
-<div class=lgn>${msg || 'البيانات محفوظة ومشفرة في قاعدة بيانات MAKHZAN ERP'}</div></div>`;
+</div><div class=lgn>${msg || 'البيانات محفوظة ومشفرة في قاعدة بيانات MAKHZAN ERP'}</div></div>`;
   }
   A.doLogin = () => guard(async () => {
     // lock after 5 wrong tries (30s, doubling, max 15 min). The server also rate-limits sign-ins.
@@ -1996,9 +2011,9 @@ ${dev ? '' : '<div class=lgl><span onclick="A.forgot()">كلم مدير المخ
   function lockScreen(onOk, demo) {
     document.body.classList.add('lg'); let pin = '', tries = 0;
     const dots = () => '<i class=' + (pin.length > 0 ? 'on' : '') + '></i><i class=' + (pin.length > 1 ? 'on' : '') + '></i><i class=' + (pin.length > 2 ? 'on' : '') + '></i><i class=' + (pin.length > 3 ? 'on' : '') + '></i>';
-    app.innerHTML = `<div class="lgp lk"><div class=lkh><div class=msig>${LOGO}</div><b>MAKHZAN ERP</b></div><div class=lkg>أهلاً ${e(ownerName())}</div><div class=lks>ادخل الـ PIN أو استخدم البصمة</div><div class=dots id=dots>${dots()}</div>
-<div class=pad>${[1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => `<button onclick="A.pk('${n}')">${n}</button>`).join('')}<button class=ghost onclick="A.pk('c')">مسح</button><button onclick="A.pk('0')">0</button><button class=fpb onclick="A.bio()">${FP}</button></div>
-<div class=lkx onclick="A.logout()">دخول بالاسم وكلمة السر</div></div>`;
+    app.innerHTML = `<div class="lgp lk"><div class=lkc><div class=lkh><div class=msig><img src="icon-192.png" alt=""></div><b>MAKHZAN ERP</b></div><div class=lkg>أهلاً ${e(lockName())}</div><div class=lks>ادخل الـ PIN أو استخدم البصمة</div><div class=dots id=dots>${dots()}</div>
+<div class=pad>${[1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => `<button onclick="A.pk('${n}')">${n}</button>`).join('')}<button class=fpb onclick="A.bio()">${FP}</button><button onclick="A.pk('0')">0</button><button class=ghost onclick="A.pk('c')">مسح</button></div>
+<div class=lkx onclick="A.logout()">دخول بالاسم وكلمة السر</div></div></div>`;
     const ok = () => { sessionStorage.setItem('sg_ok', '1'); document.body.classList.remove('lg'); onOk(); };
     A.pk = async (k) => {
       if (k === 'c') pin = ''; else if (pin.length < 4) pin += k;
@@ -2188,7 +2203,7 @@ ${dev ? '' : '<div class=lgl><span onclick="A.forgot()">كلم مدير المخ
     document.head.appendChild(sc);
   });
   setTimeout(() => { try { A.needLogo(); } catch (x) { } }, 2500);
-  window.APP = { S, toast, guard, reload, setPage, top, route, go: A.go, blankLine, needLogo: A.needLogo, logo: LOGO, logoA: LOGO_A };
+  window.APP = { S, toast, guard, reload, setPage, top, route, go: A.go, sysBack: A.sysBack, blankLine, needLogo: A.needLogo, logo: LOGO, logoA: LOGO_A };
   // ---- البرنامج يفتح على قايمة المعدات مهما حصل ----
   // الموبايل ساعات بيرجّع آخر صفحة (كارت معدة) بعد ما الصفحة تكون فتحت، فالفحص بيتكرر أول 5 ثواني،
   // وبيشتغل بس لو محمد ما لمسش الشاشة — عشان لو هو اللي فتح الكارت بإيده يفضل زي ما هو.
@@ -2206,5 +2221,32 @@ ${dev ? '' : '<div class=lgl><span onclick="A.forgot()">كلم مدير المخ
     } catch (x) { }
   };
   [150, 400, 800, 1400, 2200, 3200, 4500].forEach(t => setTimeout(killLaunchCard, t));
+
+  // ---- الكيبورد ما يغطيش الخانات: الشاشة تتظبط على ارتفاع الجزء الظاهر ----
+  (function () {
+    const vv = window.visualViewport;
+    const fit = () => {
+      try {
+        const p = document.querySelector('.lgp');
+        if (!p) return;
+        const h = vv ? Math.round(vv.height) : window.innerHeight;
+        if (h > 120) { p.style.height = h + 'px'; p.style.bottom = 'auto'; }
+      } catch (x) { }
+    };
+    if (vv) { vv.addEventListener('resize', fit); vv.addEventListener('scroll', fit); }
+    document.addEventListener('focusin', ev => {
+      const t = ev.target;
+      if (!t || !/^(INPUT|TEXTAREA)$/.test(t.tagName)) return;
+      setTimeout(() => { fit(); try { t.scrollIntoView({ block: 'center' }); } catch (x) { } }, 260);
+    });
+    document.addEventListener('pointerdown', ev => {
+      const t = ev.target;
+      if (!t || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) return;
+      const a = document.activeElement;
+      if (a && /^(INPUT|TEXTAREA)$/.test(a.tagName)) { try { a.blur(); } catch (x) { } }
+    }, { passive: true });
+    setInterval(fit, 1500);
+  })();
+
   boot();
 })();
