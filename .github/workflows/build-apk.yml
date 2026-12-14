@@ -36,7 +36,7 @@ jobs:
           jq -e '(.server.url|startswith("https://")) and (.server.cleartext==false)' capacitor.config.json
       - run: |
           npm init -y >/dev/null
-          npm i @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6 @capacitor/filesystem@6 @capacitor/share@6
+          npm i @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6 @capacitor/filesystem@6 @capacitor/share@6 @capacitor/app@6
           npx cap add android
           npx cap sync android
       - run: |
@@ -93,6 +93,7 @@ jobs:
                     }
                 }, "MakhzanNative");
                 wv.addJavascriptInterface(new BgUpload(getApplicationContext()), "MakhzanUp");
+                wv.addJavascriptInterface(new BgUpload.Sec(getApplicationContext()), "MakhzanSec");
             }
             getWindow().addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
             getWindow().setStatusBarColor(Color.TRANSPARENT);
@@ -143,12 +144,31 @@ jobs:
             b.getWebView().evaluateJavascript("(function(){var r=document.documentElement;if(!r)return;r.style.setProperty('--sbh','" + sbh + "px');r.style.setProperty('--nbh','" + nbh + "px');})();", null);
                   } catch (Throwable t) { }
               }
+
+              @Override
+              public void onBackPressed() {
+                  try {
+                      Bridge b = getBridge();
+                      final android.webkit.WebView wv = b == null ? null : b.getWebView();
+                      if (wv == null) { super.onBackPressed(); return; }
+                      wv.evaluateJavascript("(function(){try{return (window.APP&&window.APP.sysBack)?window.APP.sysBack():'exit';}catch(e){return 'exit';}})();", new android.webkit.ValueCallback<String>() {
+                          @Override
+                          public void onReceiveValue(String v) {
+                              if (v == null || v.indexOf("exit") >= 0) {
+                                  try { MainActivity.super.onBackPressed(); } catch (Throwable t) { finish(); }
+                              }
+                          }
+                      });
+                  } catch (Throwable t) { try { super.onBackPressed(); } catch (Throwable t2) { } }
+              }
           }
           JAVA
           [ -n "$PKG" ] || { echo "::error::package name not found"; exit 1; }
           sed -i "s/^package PKGPLACEHOLDER;/package $PKG;/" "$J"
           grep -q 'pushInsets' "$J" || { echo "::error::MainActivity patch failed"; exit 1; }
           grep -q 'MakhzanUp' "$J" || { echo "::error::upload bridge missing"; exit 1; }
+          grep -q 'MakhzanSec' "$J" || { echo "::error::secure storage bridge missing"; exit 1; }
+          grep -q 'onBackPressed' "$J" || { echo "::error::back button override missing"; exit 1; }
           M=android/app/src/main/AndroidManifest.xml
           grep -q 'android.permission.CAMERA' "$M" || sed -i 's#<uses-permission android:name="android.permission.INTERNET" />#&\n    <uses-permission android:name="android.permission.CAMERA" />\n    <uses-feature android:name="android.hardware.camera" android:required="false" />\n    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />#' "$M"
           grep -q 'android.permission.CAMERA' "$M" || { echo "::error::camera permission not added"; exit 1; }
