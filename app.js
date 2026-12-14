@@ -1,5 +1,5 @@
 (function () {
-  window.APP_VER = 'v369';
+  window.APP_VER = 'v375';
   const e = U.e, app = document.getElementById('app');
   const S = { items: [], ids: [], docs: [], lines: [], settings: {}, F: null, filter: 'all', q: '', iq: '', itype: '', sq: '', tplOpen: false };
   const A = window.A = window.A || {};
@@ -114,7 +114,15 @@
   // الحفظ بيظهر على طول: بنحدّث نسخة الموبايل بنفس اللي اتكتب، والتحديث الكامل من السيرفر يكمل وراه
   const mergeRows = (arr, rows) => { const m = new Map(rows.map(r => [r.id, r])); const seen = new Set(); const out = arr.map(r => { if (m.has(r.id)) { seen.add(r.id); return Object.assign({}, r, m.get(r.id)); } return r; }); rows.forEach(r => { if (!seen.has(r.id)) out.push(r); }); return out; };
   const quickApply = (p) => { try { applyData([p.items || S.items, p.ids || S.ids, p.docs || S.docs, p.lines || S.lines, S.settings]); saveBootCache(); } catch (x) { } setTimeout(() => { reload().catch(() => { }); }, 400); };
+  let _reloadP = null, _reloadAt = 0;
   async function reload(bg) {
+    // فيديو «50 طلب والسيرفر»: لو نفس السحب شغال منرجعش نبعته تاني، ولو لسه سحبنا من ثانية منسحبش تاني
+    if (_reloadP) return _reloadP;
+    if (bg && Date.now() - _reloadAt < 1200) return false;
+    _reloadP = _reloadNow(bg);
+    try { return await _reloadP; } finally { _reloadP = null; _reloadAt = Date.now(); }
+  }
+  async function _reloadNow(bg) {
     const L = bg && DB.raw ? DB.raw : DB;
     const before = dataSig();
     const r = await Promise.all([L.list('items'), L.list('item_ids'), L.list('documents'), L.list('document_lines'), L.getSettings()]);
@@ -139,6 +147,7 @@
   const SIG = '<div class=msig>' + LOGO + '</div>';
   const top = (h, p) => `<div class=top><h1>${e(h)}</h1>${p ? '<p>' + p + '</p>' : ''}</div>` ;
   const TESTMODE = () => !!(window.ERP_CONFIG && window.ERP_CONFIG.TEST_MODE);
+  let LAST_FULL = '';
   function setPage(html, on) {
     PAINT_UNTIL = Date.now() + 1500;
     // مكان الوقوف بيتحدد من ذاكرة الشاشة نفسها — مش من مكان الصفحة الحالية ولا من المتصفح
@@ -148,7 +157,11 @@
     stashNow(); document.body.classList.remove('lg');
     // بنحجز ارتفاع الصفحة القديم لحظة الرسم، عشان المتصفح ما يقصّرش السكرول ويقفز لفوق
     if (y0 > 0) { try { app.style.minHeight = (y0 + (window.innerHeight || 700)) + 'px'; } catch (x) { } }
-    app.innerHTML = (TESTMODE() ? '<div class=tmode>وضع الاختبار · البيانات على الموبايل بس (مفيش سيرفر)</div>' : '') + html + (on ? nav(on) : '');
+    const FULL = (TESTMODE() ? '<div class=tmode>وضع الاختبار · البيانات على الموبايل بس (مفيش سيرفر)</div>' : '') + html + (on ? nav(on) : '');
+    // فيديو «الشاشة بتتبني كلها مع أي تغيير»: نفس الشاشة بنفس المحتوى = مش بنهدم الـDOM ونبنيه من الأول
+    if (FULL === LAST_FULL && app.firstElementChild) { STASH_KEY = h; return; }
+    LAST_FULL = FULL;
+    app.innerHTML = FULL;
     if (y0 > 0) setTimeout(() => { try { app.style.minHeight = ''; } catch (x) { } }, 1800);
     STASH_KEY = h;
     // الشاشة ترسم الأول، وبعد أول إطار نحمّل الصور — عشان الضغطة تحس إنها فتحت على طول
@@ -440,7 +453,18 @@
       NT.push(setTimeout(() => avs.forEach(x => x.classList.remove('avok')), 820));
     } catch (x) { }
   };
-  const netSet = ok => { try { SRV = ok !== false; netTint(); } catch (x) { } };
+  // النت الحقيقي مش علامة الواي فاي: لو السيرفر مش بيرد (الباقة خلصت مثلاً) بنقولها بوضوح
+  let NET_LAST = null;
+  const netSet = ok => {
+    try {
+      const v = ok !== false;
+      if (NET_LAST !== null && NET_LAST !== v) {
+        try { toast(v ? 'الاتصال رجع ✓' : 'مشكلة في الاتصال — بنشتغل من الموبايل', v ? 2000 : 4000); } catch (e) { }
+      }
+      NET_LAST = v;
+      SRV = v; netTint();
+    } catch (x) { }
+  };
   // لو الصورة فشلت: جرّب النسخة الاحتياطية، وبعدين امسح الكاش وجيبها تاني مرة واحدة
   // لو الصورة فشلت: جرّب المسارات البديلة، وبعدين علامة صورة واضحة — من غير مربع مكسور
   A.phFail = function (el) {
@@ -878,7 +902,7 @@ ${dr.map(x => { const tt = (U.DOC_TYPES[x.F.doc.doc_type] || {}).title || x.type
     const recent = sortDocs(S.docs).slice(0, 5);
     const dirk = t => ['entry', 'return'].includes(t) ? 'in' : 'out';
     const ops = recent.map(d => { const ls = linesOf(d.id).filter(l => !l.struck), l0 = ls[0] || {}, k = dirk(d.doc_type); return `<div class=op onclick="A.go('#/doc/${d.id}')"><span class="tpb ${k === 'in' ? 'i' : 'o'}">${e((U.DOC_TYPES[d.doc_type] || {}).ar || '')}</span><div><b>${e(l0.description || d.eq_description || d.customer || ('إذن ' + (d.doc_no || '')))}</b><span class=g>${e(d.doc_no || '')} · ${ls.length} بند${l0.sn ? ' · SN ' + e(l0.sn) : ''} · ${e(U.fmtDate(d.doc_date))}</span></div></div>`; }).join('');
-    const nm = ownerName(), initial = e(String(nm || '').trim().charAt(0) || 'م');
+    const nm = ownerName(), initial = 'K';
     const tl = recent.map(d => { const ls = linesOf(d.id).filter(l => !l.struck), l0 = ls[0] || {}, k = dirk(d.doc_type); return `<div class=hv-it onclick="A.go('#/doc/${d.id}')"><div class="hv-dot ${k === 'in' ? 'i' : 'o'}">${k === 'in' ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 11l5 5 5-5"/></svg>' : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21V9M7 13l5-5 5 5"/></svg>'}</div><div class=hv-c><span class=hv-k>${e(U.fmtDate(d.doc_date))}</span><b>${e(l0.description || d.eq_description || d.customer || ('إذن ' + (d.doc_no || '')))}</b><div class=hv-g>${e((U.DOC_TYPES[d.doc_type] || {}).ar || '')}${d.doc_no ? ' · ' + e(d.doc_no) : ''} · ${ls.length} بند${l0.sn ? ' · SN ' + e(l0.sn) : ''}</div></div></div>`; }).join('');
     setPage(`<div class=hv><div class=hv-top><div><small>المخزن الرئيسي</small><h1>أهلاً يا ${e(nm)}</h1></div><div class="hv-av${netDown() ? ' off' : ''}" onclick="A.netTgl()"><span class=av-k>${initial}</span><i class=av-d></i></div></div>${draftCard}
 <div class=hv-sr onclick="A.go('#/search')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><span>دوّر على صنف أو إذن أو SN</span></div>
@@ -2108,7 +2132,7 @@ ${dev ? '' : '<div class=lgl><span onclick="A.forgot()">كلم مدير المخ
         } else if (r && r.noAccess) { done(); return noAcc(); }
         else if (bad === 'pw') { done(); LG_FIELDS = true; return loginScreen('الدخول التلقائي مش شغال دلوقتي. اكتب الاسم وكلمة السر.'); }
         // مفيش رسائل: الحرف بيتحول أحمر لوحده، وبنحاول تاني في صمت
-        else if (!(r && r.ok)) { SYNC_TRY++; netSet(false); if (SYNC_TRY <= 200) setTimeout(sync, 15000); }
+        else if (!(r && r.ok)) { SYNC_TRY++; netSet(false); if (SYNC_TRY <= 12) setTimeout(sync, Math.min(60000, 5000 * Math.pow(2, Math.min(SYNC_TRY - 1, 4)))); }
       } catch (x) { console.warn('background sync', x); }
       done(); DB._gate = null;
     };

@@ -93,6 +93,7 @@ jobs:
                     }
                 }, "MakhzanNative");
                 wv.addJavascriptInterface(new BgUpload(getApplicationContext()), "MakhzanUp");
+                wv.addJavascriptInterface(new BgUpload.Sec(getApplicationContext()), "MakhzanSec");
             }
             getWindow().addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
             getWindow().setStatusBarColor(Color.TRANSPARENT);
@@ -149,6 +150,7 @@ jobs:
           sed -i "s/^package PKGPLACEHOLDER;/package $PKG;/" "$J"
           grep -q 'pushInsets' "$J" || { echo "::error::MainActivity patch failed"; exit 1; }
           grep -q 'MakhzanUp' "$J" || { echo "::error::upload bridge missing"; exit 1; }
+          grep -q 'MakhzanSec' "$J" || { echo "::error::secure storage bridge missing"; exit 1; }
           M=android/app/src/main/AndroidManifest.xml
           grep -q 'android.permission.CAMERA' "$M" || sed -i 's#<uses-permission android:name="android.permission.INTERNET" />#&\n    <uses-permission android:name="android.permission.CAMERA" />\n    <uses-feature android:name="android.hardware.camera" android:required="false" />\n    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />#' "$M"
           grep -q 'android.permission.CAMERA' "$M" || { echo "::error::camera permission not added"; exit 1; }

@@ -136,7 +136,28 @@
       if (o && o.signal) o.signal.addEventListener('abort', () => ac.abort());
       return fetch(u, Object.assign({}, o, { signal: ac.signal })).then(r => { if (r) alive(); return r; }).finally(() => clearTimeout(tm));
     };
-    sb = window.supabase.createClient(C.SUPABASE_URL, C.SUPABASE_ANON_KEY, { auth: { lock }, global: { fetch: tfetch } });
+    // جوه الـAPK: التوكن بيتخزن مشفّر في خزنة أندرويد بدل نص عادي — ولو أي حاجة فشلت بنرجع للتخزين العادي
+    const SECST = (function () {
+      try {
+        const S = window.MakhzanSec;
+        if (!S || !S.ready || !S.ready()) return undefined;
+        return {
+          getItem(k) {
+            try { const v = S.get(k); if (v != null) return v; } catch (e) { }
+            try { return localStorage.getItem(k); } catch (e) { return null; }
+          },
+          setItem(k, v) {
+            try { if (S.set(k, v)) { try { localStorage.removeItem(k); } catch (e) { } return; } } catch (e) { }
+            try { localStorage.setItem(k, v); } catch (e) { }
+          },
+          removeItem(k) {
+            try { S.del(k); } catch (e) { }
+            try { localStorage.removeItem(k); } catch (e) { }
+          }
+        };
+      } catch (e) { return undefined; }
+    })();
+    sb = window.supabase.createClient(C.SUPABASE_URL, C.SUPABASE_ANON_KEY, { auth: { lock, storage: SECST, persistSession: true, autoRefreshToken: true }, global: { fetch: tfetch } });
     st('قراءة الجلسة');
     const s = (await sb.auth.getSession()).data.session;
     if (!s) return { ok: false, needLogin: true };
@@ -612,7 +633,7 @@
     const u = C.SUPABASE_URL + '/storage/v1/object/equip-img/' + clean;
     const r = await fetch(u, {
       method: 'POST',
-      headers: { apikey: C.SUPABASE_ANON_KEY, Authorization: 'Bearer ' + C.SUPABASE_ANON_KEY, 'Content-Type': 'image/jpeg', 'x-upsert': 'true' },
+      headers: { apikey: C.SUPABASE_ANON_KEY, Authorization: 'Bearer ' + C.SUPABASE_ANON_KEY, 'Content-Type': /\.webp$/i.test(clean) ? 'image/webp' : 'image/jpeg', 'x-upsert': 'true' },
       body: blob
     });
     if (!r.ok) throw new Error('upload ' + r.status);
@@ -625,7 +646,7 @@
   };
 
   // ---------- photos ----------
-  DB.newPhotoName = function () { return 'ph/' + DB.ws + '/' + uid() + '.jpg'; };
+  DB.newPhotoName = function () { return 'ph/' + DB.ws + '/' + uid() + '.webp'; };
   // رفع في الخلفية: الحفظ ما بيستناش الرفع. لو النت قطع، الصورة بتتحط في الطابور وتترفع لوحدها
   DB.uploadPhotoBg = function (blob, name, dataUrl) {
     name = name || DB.newPhotoName();

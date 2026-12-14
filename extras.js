@@ -863,7 +863,7 @@ ${jardPaper(false)}
     ${exCart().length ? exCartCard() : ''}
     <div class=card>
       <div class=hd><b>الأصناف</b><span class=sm id=exq2n onclick="A.go('#/ext/list')" style="cursor:pointer">${its.length} · الكل ‹</span></div>
-      <div class=eqg style="padding:0">${its.length ? its.slice(0, 6).map(exCard).join('') : `<div class=sm style="padding:18px 2px;text-align:center;grid-column:1/-1">${EXC.loading && !its.length ? 'بيحمّل الأصناف…' : 'لا يوجد أصناف'}</div>`}</div>
+      <div class=eqg style="padding:0">${its.length ? its.slice(0, 6).map(exCard).join('') : `<div class=sm style="padding:18px 2px;text-align:center;grid-column:1/-1">${EXC.loading && !its.length ? '<div class=skl style="padding:0"><div class=skl-b></div><div class=skl-b></div></div>' : 'لا يوجد أصناف'}</div>`}</div>
     </div>
     ${mv.length ? `<div class=card>
       <div class=hd><b>آخر الحركات</b><span class=sm onclick="A.go('#/ext/moves/all')" style="cursor:pointer">${mv.length} · الكل ‹</span></div>

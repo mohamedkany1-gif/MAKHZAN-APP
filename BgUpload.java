@@ -167,7 +167,7 @@ public class BgUpload {
                 con.setReadTimeout(60000);
                 con.setRequestProperty("apikey", key);
                 con.setRequestProperty("Authorization", "Bearer " + key);
-                con.setRequestProperty("Content-Type", "image/jpeg");
+                con.setRequestProperty("Content-Type", name != null && name.toLowerCase().endsWith(".webp") ? "image/webp" : "image/jpeg");
                 con.setRequestProperty("x-upsert", "true");
                 OutputStream os = con.getOutputStream();
                 int chunk = 32768;
@@ -187,6 +187,69 @@ public class BgUpload {
             } finally {
                 try { if (con != null) con.disconnect(); } catch (Throwable t) { }
             }
+        }
+    }
+
+    /** تخزين آمن للتوكن: مفتاح AES جوه Android Keystore، والقيمة مشفّرة في SharedPreferences */
+    public static class Sec {
+        private final Context ctx;
+        public Sec(Context c) { this.ctx = c.getApplicationContext(); }
+
+        private android.security.keystore.KeyGenParameterSpec spec() throws Throwable {
+            return new android.security.keystore.KeyGenParameterSpec.Builder("mz_sec",
+                    android.security.keystore.KeyProperties.PURPOSE_ENCRYPT | android.security.keystore.KeyProperties.PURPOSE_DECRYPT)
+                    .setBlockModes(android.security.keystore.KeyProperties.BLOCK_MODE_GCM)
+                    .setEncryptionPaddings(android.security.keystore.KeyProperties.ENCRYPTION_PADDING_NONE)
+                    .build();
+        }
+
+        private javax.crypto.SecretKey key() throws Throwable {
+            java.security.KeyStore ks = java.security.KeyStore.getInstance("AndroidKeyStore");
+            ks.load(null);
+            if (!ks.containsAlias("mz_sec")) {
+                javax.crypto.KeyGenerator kg = javax.crypto.KeyGenerator.getInstance(
+                        android.security.keystore.KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore");
+                kg.init(spec());
+                kg.generateKey();
+            }
+            return ((java.security.KeyStore.SecretKeyEntry) ks.getEntry("mz_sec", null)).getSecretKey();
+        }
+
+        @JavascriptInterface
+        public boolean ready() { try { return Build.VERSION.SDK_INT >= 23; } catch (Throwable t) { return false; } }
+
+        @JavascriptInterface
+        public String get(String k) {
+            try {
+                SharedPreferences sp = ctx.getSharedPreferences("mzsec", Context.MODE_PRIVATE);
+                String v = sp.getString(k, null);
+                if (v == null) return null;
+                int i = v.indexOf(':');
+                if (i < 0) return null;
+                byte[] iv = Base64.decode(v.substring(0, i), Base64.DEFAULT);
+                byte[] ct = Base64.decode(v.substring(i + 1), Base64.DEFAULT);
+                javax.crypto.Cipher c = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding");
+                c.init(javax.crypto.Cipher.DECRYPT_MODE, key(), new javax.crypto.spec.GCMParameterSpec(128, iv));
+                return new String(c.doFinal(ct), "UTF-8");
+            } catch (Throwable t) { return null; }
+        }
+
+        @JavascriptInterface
+        public boolean set(String k, String v) {
+            try {
+                if (v == null) { del(k); return true; }
+                javax.crypto.Cipher c = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding");
+                c.init(javax.crypto.Cipher.ENCRYPT_MODE, key());
+                byte[] ct = c.doFinal(v.getBytes("UTF-8"));
+                String out = Base64.encodeToString(c.getIV(), Base64.NO_WRAP) + ":" + Base64.encodeToString(ct, Base64.NO_WRAP);
+                ctx.getSharedPreferences("mzsec", Context.MODE_PRIVATE).edit().putString(k, out).apply();
+                return true;
+            } catch (Throwable t) { return false; }
+        }
+
+        @JavascriptInterface
+        public void del(String k) {
+            try { ctx.getSharedPreferences("mzsec", Context.MODE_PRIVATE).edit().remove(k).apply(); } catch (Throwable t) { }
         }
     }
 }

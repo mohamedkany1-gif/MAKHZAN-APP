@@ -715,3 +715,40 @@ input,textarea,select,[contenteditable="true"]{-webkit-user-select:text;user-sel
 @keyframes tbar{from{transform:scaleX(1)}to{transform:scaleX(0)}}
 @keyframes tin{from{opacity:0;transform:translate(-50%,-10px) scale(.96)}to{opacity:1;transform:translate(-50%,0) scale(1)}}
 @keyframes tout{from{opacity:1;transform:translate(-50%,0) scale(1)}to{opacity:0;transform:translate(-50%,-12px) scale(.96)}}
+
+/* دايرة الاسم: شكل 3 — سكويركل بتدرّج كحلي وإطار داخلي أمبر، وحرف K */
+.hv-av{width:44px;height:44px;border-radius:15px;background:linear-gradient(140deg,#243352,#0F1B2D);color:#fff;font-size:20px;font-weight:800;box-shadow:0 6px 16px rgba(15,27,45,.18)}
+.hv-av:before{content:'';position:absolute;inset:4px;border-radius:11px;border:1.5px solid rgba(245,158,11,.6);pointer-events:none}
+.hv-av .av-k{font-family:Cairo,system-ui,sans-serif;line-height:1;transform:translateY(1px)}
+.hv-av.off{background:#0F1B2D}
+
+/* نقطة الحالة على الدايرة: خضرا متصلة / حمرا لما النت يقطع — والحرف K يفضل ظاهر */
+.hv-av .av-d{left:auto;right:-3px;bottom:-3px;top:auto;margin:0;width:12px;height:12px;border-radius:50%;border:2px solid #fff;background:#22C55E;opacity:1;transform:none;transition:background-color .3s ease,transform .3s ease}
+.hv-av.off .av-k{transform:none;opacity:1}
+.hv-av.off .av-d{background:#EF4444;transform:none;opacity:1}
+.hv-av.avok .av-d{background:#22C55E}
+.hv-av.avok .av-d{background:#22C55E}
+.hv-av.off .av-d{background:#EF4444}
+
+/* Shimmer: الصور والكروت اللي لسه بتحمّل تبان شغالة مش واقفة */
+img[data-p]:not([data-loaded]){background:linear-gradient(90deg,#e9edf4 0%,#f6f8fc 45%,#e9edf4 90%);background-size:220% 100%;animation:sklsh 1.05s linear infinite}
+img[data-miss]{animation:none}
+.skl-b,.skl-h{will-change:background-position}
+@media (prefers-reduced-motion: reduce){img[data-p]:not([data-loaded]){animation:none}.skl-h,.skl-b{animation:none}}
+
+/* الكروت بتظهر واحدة ورا التانية — أول 8 بس عشان القوايم الطويلة ما تستناش */
+@keyframes cardIn{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+.grid>*:nth-child(-n+8),.eqg>*:nth-child(-n+8){animation:cardIn .26s cubic-bezier(.2,.8,.2,1) both}
+.grid>*:nth-child(1),.eqg>*:nth-child(1){animation-delay:0ms}
+.grid>*:nth-child(2),.eqg>*:nth-child(2){animation-delay:35ms}
+.grid>*:nth-child(3),.eqg>*:nth-child(3){animation-delay:70ms}
+.grid>*:nth-child(4),.eqg>*:nth-child(4){animation-delay:105ms}
+.grid>*:nth-child(5),.eqg>*:nth-child(5){animation-delay:140ms}
+.grid>*:nth-child(6),.eqg>*:nth-child(6){animation-delay:175ms}
+.grid>*:nth-child(7),.eqg>*:nth-child(7){animation-delay:210ms}
+.grid>*:nth-child(8),.eqg>*:nth-child(8){animation-delay:245ms}
+@media (prefers-reduced-motion: reduce){.grid>*,.eqg>*{animation:none}}
+
+/* أيقونة الهيدر: تاخد وضعها مع الاسم الكبير مش طالعة لفوق، ومسافة فوقها تبيّن حوافها */
+.hv-top{align-items:flex-end;padding-top:40px}
+.hv-top .hv-av{margin-bottom:1px}
