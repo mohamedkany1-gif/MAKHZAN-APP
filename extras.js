@@ -178,65 +178,17 @@ ${reportTable()}`, 'home');
   const stopCam = () => { cancelAnimationFrame(raf); if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; } if (pre) { pre.then(s => { try { s.getTracks().forEach(t => t.stop()); } catch (e) { } }).catch(() => { }); pre = null; } };
   X.qrWarm = function () { try { if (pre || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return; pre = navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false }); pre.catch(() => { pre = null; }); } catch (e) { } };
   window.addEventListener('hashchange', stopCam);
-  // ملصقات المخزن فيها كذا سطر: ZONE (2) / S13-B2 / CAT FUEL FILTER / PN: 1R-0749
-  // فبنفكها لأجزاء ونطابق بالـPN الأول بدل ما ندوّر بالنص كله
-  const QRn = v => String(v || '').toUpperCase().replace(/[^0-9A-Z\u0600-\u06FF]/g, '');
-  const QRparse = raw => {
-    const t = String(raw || '').replace(/\r/g, '').trim();
-    const out = { raw: t, pn: '', sn: '', shelf: '', zone: '', name: '' };
-    const lines = t.split('\n').map(x => x.trim()).filter(Boolean);
-    const rest = [];
-    lines.forEach(L => {
-      let m;
-      if ((m = /^(?:P\/?N|PART\s*(?:NO|NUMBER)?|PART#|بارت)\s*[:：\-]\s*(.+)$/i.exec(L))) { out.pn = m[1].trim(); return; }
-      if ((m = /^(?:S\/?N|SERIAL(?:\s*(?:NO|NUMBER))?|سيريال)\s*[:：\-]\s*(.+)$/i.exec(L))) { out.sn = m[1].trim(); return; }
-      if ((m = /^ZONE\s*[\(\[]?\s*([0-9A-Za-z]+)\s*[\)\]]?$/i.exec(L))) { out.zone = m[1]; return; }
-      if ((m = /^([A-Z]{1,3}\s*\d{1,3}\s*-\s*[A-Z]{1,2}\s*\d{1,2})$/i.exec(L))) { out.shelf = m[1].replace(/\s+/g, '').toUpperCase(); return; }
-      rest.push(L);
-    });
-    out.name = rest.join(' ').replace(/\s+/g, ' ').trim();
-    if (!out.pn && lines.length === 1) {
-      const p = /(?:PN|P\/N|PART)\s*[:：\-]?\s*([A-Z0-9][A-Z0-9\-\/\.]{3,})/i.exec(lines[0]);
-      if (p) { out.pn = p[1]; out.name = lines[0].replace(p[0], '').trim(); }
-    }
-    return out;
-  };
-  const QRfind = q => {
-    const s = S(), res = [];
-    const P = QRn(q.pn), N = QRn(q.name);
-    const add = (kind, r) => { if (r && !res.some(x => x.id === r.id)) res.push({ kind, id: r.id, r }); };
-    if (P) {
-      (s.items || []).forEach(i => { if (QRn(i.part_no) === P) add('it', i); });
-      (s.equip || []).forEach(r => { if (QRn(r.part_no) === P) add('eq', r); });
-    }
-    if (!res.length && N) {
-      (s.items || []).forEach(i => { if (QRn(i.name) === N) add('it', i); });
-      (s.equip || []).forEach(r => { if (QRn(r.name_ar) === N || QRn(r.name_en) === N) add('eq', r); });
-    }
-    if (!res.length && N && N.length >= 4) {
-      (s.items || []).forEach(i => { const v = QRn(i.name); if (v && (v.indexOf(N) >= 0 || N.indexOf(v) >= 0)) add('it', i); });
-      (s.equip || []).forEach(r => { const a = QRn(r.name_ar), b = QRn(r.name_en); if ((a && (a.indexOf(N) >= 0 || N.indexOf(a) >= 0)) || (b && (b.indexOf(N) >= 0 || N.indexOf(b) >= 0))) add('eq', r); });
-    }
-    return res;
-  };
-  try { window.QRtools = { parse: QRparse, find: QRfind }; } catch (e) { }
   function handleQR(txt) {
     const s = S(); txt = String(txt || '').trim(); stopCam();
-    const q = QRparse(txt);
-    // جاي من شاشة «إذن بالسريال»؟ نرجّع له الأجزاء المفكوكة عشان يعبّي الخانات
-    try { if (typeof window.__snBack === 'function') { const f = window.__snBack; window.__snBack = null; f(q); return; } } catch (x) { }
+    // جاي من شاشة «إذن بالسريال»؟ نرجّع القيمة لها بدل ما نفتح البحث
+    try { if (typeof window.__snBack === 'function') { const f = window.__snBack; window.__snBack = null; f(txt); return; } } catch (x) { }
     if (txt.startsWith('ERPITEM:')) { const id = txt.slice(8); if ((s.items || []).find(x => x.id === id)) return A.go('#/item/' + id); if ((s.equip || []).find(x => x.id === id)) return A.go('#/equip/' + id); H().toast('الصنف ده مش موجود في المخزن'); return A.go('#/items'); }
-    if (txt.startsWith('ERPSHELF:')) { const c = decodeURIComponent(txt.slice(9)); if ((S().settings.shelves || {})[c]) return A.go('#/shelf/' + encodeURIComponent(c)); H().toast('الرف ده مش موجود'); return A.go('#/shelves'); }
-    const hits = QRfind(q);
-    if (hits.length === 1) {
-      const h = hits[0], r = h.r;
-      const nm = (r.name_ar || r.name || r.name_en || '');
-      H().toast('لقيت: ' + nm + (q.pn ? ' · ' + q.pn : ''), 3500);
-      return A.go(h.kind === 'eq' ? '#/equip/' + h.id : '#/item/' + h.id);
+    if (txt.startsWith('ERPSHELF:')) {
+      let c = ''; try { c = decodeURIComponent(txt.slice(9)); } catch (x) { H().toast('كود الرف غير صالح'); return; }
+      if ((S().settings.shelves || {})[c]) return A.go('#/shelf/' + encodeURIComponent(c));
+      H().toast('الرف ده مش موجود'); return A.go('#/shelves');
     }
-    s.sq = q.pn || q.name || txt;
-    if (!hits.length && (q.pn || q.name)) H().toast('مفيش صنف مطابق — بتدوّر بـ' + (q.pn ? 'PN ' + q.pn : q.name), 3500);
-    A.go('#/search');
+    H().toast('رمز QR غير معروف. امسح ملصق صادر من MAKHZAN.');
   }
   async function qr() {
     let pending, perr;
