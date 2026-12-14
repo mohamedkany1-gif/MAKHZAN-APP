@@ -674,9 +674,19 @@ ${jardPaper(false)}
     try { if (seedOn()) EXT_SITES.forEach(add); } catch (x) { }
     (((S().settings || {}).extSites) || []).forEach(add);
     (exItems() || []).forEach(it => add(extSiteOf(it)));
+    // ترتيب طبيعي: نسر 1، نسر 2، نسر 3... مش حسب ترتيب الحفظ
+    try { out.sort((a, b) => a.localeCompare(b, 'ar', { numeric: true, sensitivity: 'base' })); } catch (x) { }
     return out;
   };
   const exSiteItems = nm => (exItems() || []).filter(it => extSiteOf(it) === nm);
+  // أقسام موقع: من معدات نسر + من المعدات المضافة
+  const exSiteCats = nm => {
+    const out = [], seen = {};
+    const add = c => { c = String(c || '').trim(); if (!c || seen[c]) return; seen[c] = 1; out.push(c); };
+    try { EXT_SEED.forEach(x => { if (x.site === nm) add(x.cat); }); } catch (x) { }
+    exSiteItems(nm).forEach(it => add(it.category));
+    return out;
+  };
   // تعديل معدات نسر المدمجة — بيتحفظ في الإعدادات (من غير أي SQL)
   const seedOvAll = () => ((S().settings || {}).extSeed) || {};
   const seedOv = key => seedOvAll()[key] || {};
@@ -933,34 +943,28 @@ ${jardPaper(false)}
   function exSitePage(nm) {
     const list = seedOn() ? EXT_SEED.filter(x => x.site === nm) : [];
     const mine = exSiteItems(nm);
-    const cats = [...new Set(list.map(x => x.cat).filter(Boolean))];
-    const card = (x, key) => {
+    // نجمع الكل تحت أقسامه: معدات نسر + المعدات المضافة
+    const groups = [], idx = {};
+    const put = (cat, html) => {
+      const k = cat || '';
+      if (!(k in idx)) { idx[k] = groups.length; groups.push({ cat: k, cards: [] }); }
+      groups[idx[k]].cards.push(html);
+    };
+    const seedCard = (x, key) => {
       const v = seedVal(x, key);
       const ph = v.photo ? `<img class="eqi ph" data-p="${e(v.photo)}">` : '<div class="eqi eqn">مفيش صورة</div>';
-      return `<div class=eqc onclick="A.go('#/ext/sitem/${encodeURIComponent(key)}')" style="cursor:pointer">
-${ph}
-<b>${e(v.name)}</b>
-${v.serial ? `<small dir=ltr style="text-align:right;margin-top:4px">${e(v.serial)}</small>` : `<small style="color:#9AA6B2">من غير سيريال</small>`}
-<p>العدد ${e(String(v.qty))}</p>
-</div>`;
+      return `<div class=eqc onclick="A.go('#/ext/sitem/${encodeURIComponent(key)}')" style="cursor:pointer">${ph}<b>${e(v.name)}</b>${v.serial ? `<small dir=ltr style="text-align:right;margin-top:4px">${e(v.serial)}</small>` : `<small style="color:#9AA6B2">من غير سيريال</small>`}<p>العدد ${e(String(v.qty))}</p></div>`;
     };
-    const keys = [];
+    list.forEach((x, i) => put(x.cat, seedCard(x, seedKeyOf(nm, i))));
+    mine.forEach(it => put(it.category, exCard(it)));
     let body = '';
-    if (cats.length) {
-      for (const c of cats) {
-        const g = list.map((x, i) => ({ x: x, key: seedKeyOf(nm, i) })).filter(o => (o.x.cat || '') === c);
-        g.forEach(o => keys.push(o.key));
-        body += `<div class=exgrp><div class=hd style="margin:16px 0 8px"><b>${e(c)}</b><span class=sm>${g.length}</span></div><div class=eqg style="padding:0">${g.map(o => card(o.x, o.key)).join('')}</div></div>`;
-      }
-    } else if (list.length) {
-      const g = list.map((x, i) => ({ x: x, key: seedKeyOf(nm, i) }));
-      g.forEach(o => keys.push(o.key));
-      body = `<div class=exgrp><div class=eqg style="padding:0">${g.map(o => card(o.x, o.key)).join('')}</div></div>`;
-    }
-    const mineBlock = mine.length ? `<div class=hd style="margin:16px 0 8px"><b>معدات مضافة</b><span class=sm>${mine.length}</span></div><div class=eqg style="padding:0">${mine.map(exCard).join('')}</div>` : '';
+    groups.forEach(g => {
+      const head = g.cat ? `<div class=hd style="margin:16px 0 8px"><b>${e(g.cat)}</b><span class=sm>${g.cards.length}</span></div>` : '';
+      body += `<div class=exgrp>${head}<div class=eqg style="padding:0">${g.cards.join('')}</div></div>`;
+    });
     const addBtn = `<div onclick="A.go('#/ext/new/${encodeURIComponent(nm)}')" style="margin:14px 0 0;display:flex;align-items:center;justify-content:center;gap:8px;background:#0F1B2D;color:#fff;border-radius:14px;padding:14px;cursor:pointer;-webkit-tap-highlight-color:transparent;font-size:14px;font-weight:800"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>ضيف معدة هنا</div>`;
-    page(e(nm), (list.length + mine.length) + ' معدة', `<div style="padding:2px 16px 6px"><span class=chip onclick="A.go('#/ext')">‹ رجوع</span></div><div style="padding:0 14px"><div style="display:flex;align-items:center;gap:9px;background:#fff;border:1px solid var(--line);border-radius:16px;padding:11px 14px;margin:0 0 10px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#0F1B2D" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input id=exsq placeholder="ابحث بالاسم أو السيريال..." oninput="A.exSiteQ(this.value)" style="flex:1;min-width:0;border:0;background:transparent;font-family:inherit;font-size:14px;font-weight:600;color:var(--tx);outline:none;text-align:right;padding:0"></div><div id=exslist>${addBtn}${body}${mineBlock}${(!list.length && !mine.length) ? '<div class=sm style="padding:20px 4px">مفيش معدات في الموقع ده لسه.</div>' : ''}<div id=exsno class=sm style="display:none;padding:18px 4px;text-align:center">مفيش نتايج بالاسم ده.</div></div><div style="height:110px"></div>`, 'ext');
-    seedWarm(keys);
+    page(e(nm), (list.length + mine.length) + ' معدة', `<div style="padding:2px 16px 6px"><span class=chip onclick="A.go('#/ext')">‹ رجوع</span></div><div style="padding:0 14px"><div style="display:flex;align-items:center;gap:9px;background:#fff;border:1px solid var(--line);border-radius:16px;padding:11px 14px;margin:0 0 10px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#0F1B2D" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input id=exsq placeholder="ابحث بالاسم أو السيريال..." oninput="A.exSiteQ(this.value)" style="flex:1;min-width:0;border:0;background:transparent;font-family:inherit;font-size:14px;font-weight:600;color:var(--tx);outline:none;text-align:right;padding:0"></div><div id=exslist>${addBtn}${body}${(!list.length && !mine.length) ? '<div class=sm style="padding:20px 4px">مفيش معدات في الموقع ده لسه.</div>' : ''}<div id=exsno class=sm style="display:none;padding:18px 4px;text-align:center">مفيش نتايج بالاسم ده.</div></div></div><div style="height:110px"></div>`, 'ext');
+    seedWarm(list.map((x, i) => seedKeyOf(nm, i)));
   }
 
   // تفاصيل معدة من قايمة نسر: تتفتح، تتعدل، وتاخد صورة
@@ -1181,8 +1185,17 @@ ${v.serial ? `<small dir=ltr style="text-align:right;margin-top:4px">${e(v.seria
     if (site !== undefined) EXF.site = String(site || '');
     const chipSt = on => 'cursor:pointer;padding:9px 14px;border-radius:12px;border:1px solid ' + (on ? '#0F1B2D' : 'var(--line)') + ';background:' + (on ? '#0F1B2D' : '#fff') + ';color:' + (on ? '#fff' : '#0F1B2D') + ';font-size:13px;font-weight:800';
     const siteBlock = `<div class=card style="padding:14px"><label style="font-size:13px;font-weight:800">المعدة دي تبع أي موقع؟</label><div id=exsitechips style="display:flex;flex-wrap:wrap;gap:8px;margin-top:10px"><span onclick="A.exSiteSheet()" style="cursor:pointer;padding:9px 14px;border-radius:12px;border:1px dashed #C7D0DD;background:#fff;color:#0F1B2D;font-size:13px;font-weight:800">+ موقع جديد</span>${exSiteNames().map(n => `<span data-s="${e(n)}" onclick="A.exPickSite(this.dataset.s)" style="${chipSt(EXF.site === n)}">${e(n)}</span>`).join('')}</div><div class=sm style="margin-top:9px;line-height:1.6">اختياري — تقدر تسيبه فاضي وتسجّله بعدين.</div></div>`;
-    page('ضيف معدة للخارجي', 'الصورة والاسم بس، والباقي اختياري', `<div style="padding:2px 16px 6px"><span class=chip onclick="A.go('#/ext')">‹ رجوع</span></div><input type=file id=exfile accept="image/*" capture=environment hidden onchange="A.exItemPhoto(this)"><div class=card style="padding:14px"><div id=exwrap>${exPhotoBox()}</div><label class="btn" style="display:block;width:100%;box-sizing:border-box;text-align:center;margin:10px 0 0">من الجهاز<input type=file accept="image/*" hidden onchange="A.exItemPhoto(this)"></label></div>${siteBlock}<div class=card style="padding:14px"><label style="font-size:13px;font-weight:800">اسم الصنف</label><input id=exname placeholder="فلانشة 6 بوصة 300#" style="width:100%;padding:14px;border:1px solid var(--line);border-radius:14px;background:var(--bg2);color:var(--tx);font-family:inherit;margin:6px 0 14px;font-size:15px"><label style="font-size:13px;font-weight:800">العدد اللي عندك دلوقتي</label><div class=qstep><button class=qb type=button onclick="A.exQty(1)">+</button><input id=exqty class=qv inputmode=numeric value="0" oninput="A.exQty(0)"><button class=qb type=button onclick="A.exQty(-1)">−</button></div><div class=sm style="margin-top:6px;line-height:1.6">الرقم ده يبدأ بيه رصيد الصنف في الخارجي.</div><label style="font-size:13px;font-weight:800;display:block;margin-top:14px">النوع أو المقاس</label><input id=excat placeholder="اختياري" style="width:100%;padding:14px;border:1px solid var(--line);border-radius:14px;background:var(--bg2);color:var(--tx);font-family:inherit;margin-top:6px;font-size:15px"><label style="font-size:13px;font-weight:800;display:block;margin-top:14px">الوصف بالإنجليزي (Description)</label><textarea id=exdesc dir=ltr placeholder="Write the full description in English" style="width:100%;min-height:90px;padding:14px;border:1px solid var(--line);border-radius:14px;background:var(--bg2);color:var(--tx);font-family:inherit;margin-top:6px;font-size:15px;text-align:left"></textarea><div class=sm style="margin-top:12px;line-height:1.7">الصورة دي اللي البرنامج بيعرف بيها القطعة بعد كده، خدها واضحة ومن قريب.</div></div><button class=btn style="margin-top:4px" onclick="A.exItemSave()">احفظ الصنف</button><div style="height:110px"></div>`, 'ext');
+    page('ضيف معدة للخارجي', 'الصورة والاسم بس، والباقي اختياري', `<div style="padding:2px 16px 6px"><span class=chip onclick="A.go('#/ext')">‹ رجوع</span></div><input type=file id=exfile accept="image/*" capture=environment hidden onchange="A.exItemPhoto(this)"><div class=card style="padding:14px"><div id=exwrap>${exPhotoBox()}</div><label class="btn" style="display:block;width:100%;box-sizing:border-box;text-align:center;margin:10px 0 0">من الجهاز<input type=file accept="image/*" hidden onchange="A.exItemPhoto(this)"></label></div>${siteBlock}<div class=card style="padding:14px"><label style="font-size:13px;font-weight:800">اسم الصنف</label><input id=exname placeholder="فلانشة 6 بوصة 300#" style="width:100%;padding:14px;border:1px solid var(--line);border-radius:14px;background:var(--bg2);color:var(--tx);font-family:inherit;margin:6px 0 14px;font-size:15px"><label style="font-size:13px;font-weight:800">العدد اللي عندك دلوقتي</label><div class=qstep><button class=qb type=button onclick="A.exQty(1)">+</button><input id=exqty class=qv inputmode=numeric value="0" oninput="A.exQty(0)"><button class=qb type=button onclick="A.exQty(-1)">−</button></div><div class=sm style="margin-top:6px;line-height:1.6">الرقم ده يبدأ بيه رصيد الصنف في الخارجي.</div><label style="font-size:13px;font-weight:800;display:block;margin-top:14px">القسم (زي CARAVAN أو كهربا)</label><div id=excatchips style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px">${exSiteCats(EXF.site).map(c => `<span data-c="${e(c)}" onclick="A.exPickCat(this.dataset.c)" style="cursor:pointer;padding:8px 12px;border-radius:11px;border:1px solid var(--line);background:#fff;color:#0F1B2D;font-size:12.5px;font-weight:800">${e(c)}</span>`).join('')}</div><input id=excat placeholder="اكتب اسم القسم أو اختار من فوق" style="width:100%;padding:14px;border:1px solid var(--line);border-radius:14px;background:var(--bg2);color:var(--tx);font-family:inherit;margin-top:8px;font-size:15px"><label style="font-size:13px;font-weight:800;display:block;margin-top:14px">الوصف بالإنجليزي (Description)</label><textarea id=exdesc dir=ltr placeholder="Write the full description in English" style="width:100%;min-height:90px;padding:14px;border:1px solid var(--line);border-radius:14px;background:var(--bg2);color:var(--tx);font-family:inherit;margin-top:6px;font-size:15px;text-align:left"></textarea><div class=sm style="margin-top:12px;line-height:1.7">الصورة دي اللي البرنامج بيعرف بيها القطعة بعد كده، خدها واضحة ومن قريب.</div></div><button class=btn style="margin-top:4px" onclick="A.exItemSave()">احفظ الصنف</button><div style="height:110px"></div>`, 'ext');
   }
+  A.exPickCat = c => {
+    const el = document.getElementById('excat'); if (el) el.value = String(c || '');
+    document.querySelectorAll('#excatchips [data-c]').forEach(x => {
+      const on = x.dataset.c === String(c || '');
+      x.style.background = on ? '#0F1B2D' : '#fff';
+      x.style.color = on ? '#fff' : '#0F1B2D';
+      x.style.borderColor = on ? '#0F1B2D' : 'var(--line)';
+    });
+  };
   A.exPickSite = nm => {
     EXF.site = String(nm || '');
     document.querySelectorAll('#exsitechips [data-s]').forEach(c => {
@@ -1191,6 +1204,12 @@ ${v.serial ? `<small dir=ltr style="text-align:right;margin-top:4px">${e(v.seria
       c.style.color = on ? '#fff' : '#0F1B2D';
       c.style.borderColor = on ? '#0F1B2D' : 'var(--line)';
     });
+    // أقسام الموقع الجديد
+    const wrap = document.getElementById('excatchips');
+    if (wrap) {
+      wrap.innerHTML = exSiteCats(EXF.site).map(c => `<span data-c="${e(c)}" onclick="A.exPickCat(this.dataset.c)" style="cursor:pointer;padding:8px 12px;border-radius:11px;border:1px solid var(--line);background:#fff;color:#0F1B2D;font-size:12.5px;font-weight:800">${e(c)}</span>`).join('');
+      const el = document.getElementById('excat'); if (el) el.value = '';
+    }
   };
   A.exSiteSheet = () => {
     const o = document.createElement('div'); o.className = 'qsh';
