@@ -149,7 +149,6 @@ jobs:
           sed -i "s/^package PKGPLACEHOLDER;/package $PKG;/" "$J"
           grep -q 'pushInsets' "$J" || { echo "::error::MainActivity patch failed"; exit 1; }
           grep -q 'MakhzanUp' "$J" || { echo "::error::upload bridge missing"; exit 1; }
-          grep -q 'work-runtime' $G || { echo "::error::work-runtime missing"; exit 1; }
           M=android/app/src/main/AndroidManifest.xml
           grep -q 'android.permission.CAMERA' "$M" || sed -i 's#<uses-permission android:name="android.permission.INTERNET" />#&\n    <uses-permission android:name="android.permission.CAMERA" />\n    <uses-feature android:name="android.hardware.camera" android:required="false" />\n    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />#' "$M"
           grep -q 'android.permission.CAMERA' "$M" || { echo "::error::camera permission not added"; exit 1; }
@@ -177,6 +176,7 @@ jobs:
           cat >> $G <<'GRADLE2'
           dependencies { implementation "androidx.work:work-runtime:2.9.1" }
           GRADLE2
+          grep -q 'work-runtime' $G || { echo "::error::work-runtime missing"; exit 1; }
       - run: cd android && chmod +x gradlew && ./gradlew assembleRelease --no-daemon
       - run: |
           A=$(ls android/app/build/outputs/apk/release/*.apk | head -n1)
