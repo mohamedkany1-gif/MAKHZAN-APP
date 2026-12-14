@@ -739,7 +739,7 @@ ${jardPaper(false)}
       // الأعداد الأولية كحركة دخول
       for (const o of todo) {
         const q = +o.x.qty || 0;
-        if (q > 1) {
+        if (q >= 1) {
           const mv = { id: DB.uid(), item_id: o.newId, name: o.x.name, type: 'entry', qty: q, moved_on: U.today(), ts: Date.now(), note: 'رصيد ابتدائي' };
           try { await DB.save('ext_moves', mv); } catch (x) { }
         }
@@ -755,6 +755,31 @@ ${jardPaper(false)}
     } finally { SEED_MIGRATING = false; }
   }
   X.seedMigrate = () => seedMigrate(false);
+  // تصليح: أي معدة اتنقلت من غير حركة رصيد ابتدائي تاخد عددها
+  const seedQtyFixed = () => !!((S().settings || {}).seedQtyFixed);
+  async function seedQtyRepair() {
+    if (!seedMigrated() || seedQtyFixed() || !CLOUD()) return;
+    try {
+      const items = (await DB.list('ext_items')) || [];
+      const moves = (await DB.list('ext_moves')) || [];
+      const has = {}; moves.forEach(m => { if (m && m.item_id) has[m.item_id] = 1; });
+      let n = 0;
+      for (const it of items) {
+        if (!it || !it.seed_key || has[it.id]) continue;
+        let q = 1;
+        try {
+          const idx = EXT_SEED.findIndex((x, i) => x.site + '#' + i === it.seed_key);
+          if (idx >= 0) q = +EXT_SEED[idx].qty || 1;
+        } catch (x) { }
+        const mv = { id: DB.uid(), item_id: it.id, name: it.name_ar, type: 'entry', qty: q, moved_on: U.today(), ts: Date.now(), note: 'رصيد ابتدائي' };
+        try { await DB.save('ext_moves', mv); n++; } catch (x) { }
+      }
+      const st = S().settings || {}; st.seedQtyFixed = 1;
+      try { DB.saveSettings(st).catch(() => { }); } catch (x) { }
+      if (n) { H().toast('اتصلح رصيد ' + n + ' معدة ✓', 5000); try { await exLoadMoves(); } catch (x) { } try { extPage(); } catch (x) { } }
+    } catch (e) { }
+  }
+  X.seedQtyRepair = () => seedQtyRepair();
   const seedWarm = keys => {
     const rows = keys.map(k => { const p = seedOv(k).photo; return p ? { photo_path: p } : null; }).filter(Boolean);
     if (!rows.length) return;
@@ -1093,6 +1118,7 @@ ${jardPaper(false)}
   function extPage() {
     X.exMvKind = '';
     try { if (CLOUD() && !seedMigrated() && !SEED_MIGRATING) setTimeout(() => seedMigrate(false), 500); } catch (x) { }
+
     const first = !EXC.hydrated; EXC.hydrated = true;
     const L = window.Local; if (L) L.ns('ext');
     const c = L ? L.count() : { items: 0, ready: 0, field: 0 }, ok = L && L.downloaded();
@@ -1251,9 +1277,24 @@ ${jardPaper(false)}
     el.value = Math.max(0, Math.min(99999, v));
   };
   // رصيد الصنف في الخارجي = الداخل ناقص الخارج
+  const seedQtyOf = key => {
+    try {
+      const idx = EXT_SEED.findIndex((x, i) => x.site + '#' + i === key);
+      return idx >= 0 ? (+EXT_SEED[idx].qty || 0) : 0;
+    } catch (x) { return 0; }
+  };
   const exStock = id => {
-    let net = 0;
-    (exMoves() || []).forEach(m => { if (m.item_id !== id) return; net += (m.type === 'entry' ? 1 : -1) * (+m.qty || 0); });
+    let net = 0, hasInit = false;
+    (exMoves() || []).forEach(m => {
+      if (m.item_id !== id) return;
+      net += (m.type === 'entry' ? 1 : -1) * (+m.qty || 0);
+      if (String(m.note || '').indexOf('رصيد ابتدائي') >= 0) hasInit = true;
+    });
+    // الرصيد الافتتاحي من شيت الإكسل — من غير أي حركة مكتوبة، إلا لو الحركة الابتدائية متسجلة خلاص
+    if (!hasInit) {
+      const it = (exItems() || []).find(x => x.id === id);
+      if (it && it.seed_key) net += seedQtyOf(it.seed_key);
+    }
     return net;
   };
   // كارت الصنف في الخارجي بنفس شكل وتفاعل كروت المخزن (لمسة واحدة تفتح)
