@@ -665,6 +665,44 @@ ${jardPaper(false)}
   }
   const exItems = () => EXC.items || lsGet(EXI);
   const exMoves = () => EXC.moves || lsGet(EXK);
+  // مواقع المخزن الخارجي: نسر 1/2/3 + أي موقع يضيفه بنفسه + أي موقع متسجل على صنف
+  const extSiteMap = () => ((S().settings || {}).extSiteMap) || {};
+  const extSiteOf = it => String((it && (it.site || extSiteMap()[it.id])) || '').replace(/\s+/g, ' ').trim();
+  const exSiteNames = () => {
+    const seen = {}, out = [];
+    const add = n => { n = String(n || '').replace(/\s+/g, ' ').trim(); if (!n || seen[n]) return; seen[n] = 1; out.push(n); };
+    try { EXT_SITES.forEach(add); } catch (x) { }
+    (((S().settings || {}).extSites) || []).forEach(add);
+    (exItems() || []).forEach(it => add(extSiteOf(it)));
+    return out;
+  };
+  const exSiteItems = nm => (exItems() || []).filter(it => extSiteOf(it) === nm);
+  // تعديل معدات نسر المدمجة — بيتحفظ في الإعدادات (من غير أي SQL)
+  const seedOvAll = () => ((S().settings || {}).extSeed) || {};
+  const seedOv = key => seedOvAll()[key] || {};
+  const seedKeyOf = (site, i) => site + '#' + i;
+  const seedVal = (x, key) => {
+    const o = seedOv(key);
+    return {
+      name: o.name ? o.name : x.name,
+      serial: (o.serial !== undefined && o.serial !== null) ? o.serial : x.sn,
+      qty: (o.qty !== undefined && o.qty !== null && o.qty !== '') ? o.qty : x.qty,
+      descr: o.descr || '',
+      photo: o.photo || '',
+      cat: x.cat || ''
+    };
+  };
+  const seedSave = (key, patch) => {
+    const st = S().settings || {};
+    st.extSeed = st.extSeed || {};
+    st.extSeed[key] = Object.assign({}, st.extSeed[key] || {}, patch);
+    try { DB.saveSettings(st).catch(() => { }); } catch (x) { }
+  };
+  const seedWarm = keys => {
+    const rows = keys.map(k => { const p = seedOv(k).photo; return p ? { photo_path: p } : null; }).filter(Boolean);
+    if (!rows.length) return;
+    setTimeout(() => { try { if (DB.warmPhotos) DB.warmPhotos(rows, 'photo_path'); } catch (x) { } }, 80);
+  };
   X.extItems = exItems;
   X.exMode = false;
   let EXF = { img: '' };
@@ -833,35 +871,132 @@ ${jardPaper(false)}
   const EXT_SEED = [{"site":"نسر 1","cat":"","name":"AMINE FLASH TANK INLET GAS","sn":"V403-607","qty":1},{"site":"نسر 1","cat":"","name":"LBG","sn":"MT-234-1","qty":1},{"site":"نسر 1","cat":"","name":"TOWER","sn":"01-1037-1","qty":1},{"site":"نسر 1","cat":"","name":"TOWER","sn":"591910","qty":1},{"site":"نسر 1","cat":"","name":"TOWER","sn":"2847","qty":1},{"site":"نسر 1","cat":"","name":"TOWER","sn":"","qty":1},{"site":"نسر 1","cat":"","name":"TOWER","sn":"","qty":1},{"site":"نسر 1","cat":"","name":"AirCOOLER HEATE EX-changers model NO: F38-129-2","sn":"00B435","qty":1},{"site":"نسر 1","cat":"","name":"Air-x-changers model NO:1562","sn":"","qty":1},{"site":"نسر 1","cat":"","name":"Air-x-changers model NO:1562","sn":"","qty":1},{"site":"نسر 1","cat":"","name":"Air cooled heat-x-changers model NO:H-12-22","sn":"","qty":1},{"site":"نسر 1","cat":"","name":"Air cooled heat-x-changers model NO:H-12-22","sn":"","qty":1},{"site":"نسر 1","cat":"","name":"Cooler","sn":"R-8672-1-A","qty":1},{"site":"نسر 1","cat":"","name":"Cooler","sn":"R-8672-5-A","qty":1},{"site":"نسر 1","cat":"","name":"Cooler","sn":"160641","qty":1},{"site":"نسر 1","cat":"","name":"Cooler","sn":"160642","qty":1},{"site":"نسر 1","cat":"","name":"Cooler (CHART) model NO:1-HF144-3-60","sn":"11218A","qty":1},{"site":"نسر 1","cat":"","name":"Cooler (CHART) model NO:1-HF144-3-60","sn":"11218B","qty":1},{"site":"نسر 1","cat":"","name":"HEATER TREATER 120\"X 35'","sn":"HT1203511230010","qty":1},{"site":"نسر 1","cat":"","name":"INDIRCT HEATER 60\" X17'","sn":"1794","qty":1},{"site":"نسر 1","cat":"","name":"SEPREATOR 48\" x 10' 1350 psi","sn":"A14212056459201","qty":1},{"site":"نسر 3","cat":"","name":"Indiect Heater 60x17.60","sn":"IH1056AP0005","qty":1},{"site":"نسر 3","cat":"","name":"Indiect Heater 60x17.60","sn":"IH1056AP0006","qty":1},{"site":"نسر 3","cat":"","name":"Indiect Heater 72x30","sn":"H2160K00004","qty":1},{"site":"نسر 3","cat":"","name":"Air cooler","sn":"ARC1X20001","qty":1},{"site":"نسر 3","cat":"","name":"Air cooler  8 FAN","sn":"","qty":1},{"site":"نسر 3","cat":"","name":"Air cooler  8 FAN","sn":"","qty":1},{"site":"نسر 3","cat":"","name":"Air cooler  8 FAN","sn":"","qty":1},{"site":"نسر 3","cat":"","name":"Air cooler  3 FAN  Gyam","sn":"82-141-0101","qty":1},{"site":"نسر 3","cat":"","name":"Air cooler Rand             JOB NO:J332","sn":"","qty":1},{"site":"نسر 3","cat":"","name":"Air cooler Heat Exchangers Smithco","sn":"10B298","qty":1},{"site":"نسر 3","cat":"","name":"Air cooler Heat Exchangers Smithco","sn":"00B436","qty":1},{"site":"نسر 3","cat":"","name":"Air cooler  Tiger","sn":"150772","qty":1},{"site":"نسر 3","cat":"","name":"Air cooler  Tiger","sn":"150774","qty":1},{"site":"نسر 3","cat":"","name":"Air cooler  Tiger","sn":"131140","qty":1},{"site":"نسر 3","cat":"","name":"Air cooler  Tiger","sn":"110445","qty":1},{"site":"نسر 3","cat":"","name":"Air cooler  BALTIMORE   2PART","sn":"990421H","qty":1},{"site":"نسر 3","cat":"","name":"Air coil Frick( york)   1765RPM  2 Part top+Bottom","sn":"54969-100","qty":1},{"site":"نسر 3","cat":"","name":"Air Reciver tank 12\"x X6 FT","sn":"ARTH120X60725027","qty":1},{"site":"نسر 3","cat":"","name":"Sep Vertical 48\"x10       125 psi","sn":"240001","qty":1},{"site":"نسر 3","cat":"","name":"Cooler Gea 145DM³ 8 FAN","sn":"552/15560702.B","qty":1},{"site":"نسر 3","cat":"","name":"Cooler Gea 145DM³ 8 FAN","sn":"552/15560702.A","qty":1},{"site":"نسر 3","cat":"","name":"Compressor Screw MAYCOM","sn":"CT-OS-BUY","qty":1},{"site":"نسر 3","cat":"","name":"Compressor Screw GYAM","sn":"92005131","qty":1},{"site":"نسر 3","cat":"","name":"Compressor Screw Frick","sn":"TDSH283L0005HR","qty":1},{"site":"نسر 3","cat":"","name":"Compressor Screw Frick","sn":"TDSH283L113H","qty":1},{"site":"نسر 3","cat":"","name":"Compressor Screw Frick  3600RPM","sn":"SGC28210051","qty":1},{"site":"نسر 3","cat":"","name":"Compressor Screw Frick","sn":"TDSH283L1115H","qty":1},{"site":"نسر 3","cat":"","name":"Compressor Screw Howden","sn":"MK1WRV255/16526/163","qty":1},{"site":"نسر 3","cat":"","name":"Compressor Screw Mycom With out HEAD+Motor","sn":"ST/OS/AEB1590L.T","qty":1},{"site":"نسر 3","cat":"","name":"Compressor Screw Mycom","sn":"FY/0S/AVY","qty":1},{"site":"نسر 3","cat":"","name":"Compressor Screw Mycom","sn":"FY/0S/AVV","qty":1},{"site":"نسر 3","cat":"","name":"Compressor Screw Mycom","sn":"2021313","qty":1},{"site":"نسر 3","cat":"","name":"Compressor Screw Mycom","sn":"2021860","qty":1},{"site":"نسر 3","cat":"","name":"Compressor Screw Mycom With out Motor","sn":"2521230","qty":1},{"site":"نسر 3","cat":"","name":"Compressor Screw Mycom With out Motor","sn":"2521229","qty":1},{"site":"نسر 3","cat":"","name":"Filteration and Sepretion FF-8-S32-L1526","sn":"409513","qty":1},{"site":"نسر 3","cat":"","name":"Filteration and Sepretion FF-8-S32-L1526","sn":"409514","qty":1},{"site":"نسر 3","cat":"","name":"Filteration and Sepretion FF-8-S32-L1526","sn":"409515","qty":1},{"site":"نسر 3","cat":"","name":"Regeneration Gas Heater","sn":"59030","qty":1},{"site":"نسر 3","cat":"","name":"Regeneration Gas Heater","sn":"1984","qty":1},{"site":"نسر 3","cat":"","name":"Boltimore Air Coil","sn":"H050383","qty":1},{"site":"نسر 3","cat":"","name":"Boltimore Air Coil","sn":"H050382","qty":1},{"site":"نسر 3","cat":"","name":"Boltimore Air Coil","sn":"880546H","qty":1},{"site":"نسر 3","cat":"","name":"Boltimore Air Coil","sn":"H050381","qty":1},{"site":"نسر 3","cat":"","name":"Boltimore Air Coil","sn":"920966H","qty":1},{"site":"نسر 3","cat":"","name":"Cooling tower475 M³","sn":"CT0001","qty":1},{"site":"نسر 3","cat":"","name":"Cooling tower","sn":"CT0D02","qty":1},{"site":"نسر 3","cat":"","name":"Cooling tower","sn":"CT0D03","qty":1},{"site":"نسر 3","cat":"","name":"STRAINER MY RiAD 6\" #150","sn":"C411071 JC2","qty":1},{"site":"نسر 3","cat":"","name":"STRAINER MY RiAD 6\" #150","sn":"C411071 JC5","qty":1},{"site":"نسر 3","cat":"","name":"STRAINER MY RiAD 6\" #150","sn":"C411071 JC10","qty":1},{"site":"نسر 3","cat":"","name":"STRAINER MY RiAD 6\" #150","sn":"C411071 JC11","qty":1},{"site":"نسر 3","cat":"","name":"STRAINER MY RiAD 6\" #150","sn":"C411071 JC15","qty":1},{"site":"نسر 3","cat":"","name":"STRAINER MY RiAD 6\" #150","sn":"C411071 JC16","qty":1},{"site":"نسر 3","cat":"","name":"STRAINER MY RiAD 6\" #150","sn":"C411071 JC18","qty":1},{"site":"نسر 3","cat":"","name":"STRAINER MY RiAD 6\" #150","sn":"C411071 JC20","qty":1},{"site":"نسر 3","cat":"","name":"TOWER FOR LPG","sn":"84849","qty":1},{"site":"نسر 3","cat":"","name":"TOWER FOR LPG","sn":"84849-2","qty":1},{"site":"نسر 3","cat":"","name":"AC.2A RAGEN GAS COOLER 480 VAC STARTER","sn":"","qty":2},{"site":"نسر 3","cat":"","name":"SPELL BACK UNIT","sn":"SBU55DO0005","qty":1},{"site":"نسر 3","cat":"","name":"SPELL BACK UNIT","sn":"SBU55JD0001","qty":1},{"site":"نسر 3","cat":"","name":"SPELL BACK UNIT","sn":"SBU55JD0003","qty":1},{"site":"نسر 3","cat":"","name":"CRAVAN LAB 3 X2.5","sn":"CRV75OD06","qty":1},{"site":"نسر 3","cat":"","name":"Power cylander Head with piston Rood","sn":"(K-7201-E)*(21250)*(18435)","qty":1},{"site":"نسر 3","cat":"","name":"Power cylander Head with out piston Rood","sn":"P487","qty":1},{"site":"نسر 3","cat":"","name":"cout and sealer rotry tube filter (sick)","sn":"","qty":1},{"site":"نسر 3","cat":"","name":"engine work station leda Egypt","sn":"PP6003","qty":1},{"site":"نسر 3","cat":"","name":"(Heat Jacket ) in duction drum heater 25\"x2.4 F.T","sn":"","qty":1},{"site":"نسر 3","cat":"","name":"(Heat Jacket ) in voltage regulator","sn":"","qty":1},{"site":"نسر 2","cat":"CARAVAN","name":"CARAVAN 2RM 3X9","sn":"CRV27000005","qty":1},{"site":"نسر 2","cat":"CARAVAN","name":"CARAVAN 2RM 3X9","sn":"CRV27000013","qty":1},{"site":"نسر 2","cat":"CARAVAN","name":"CARAVAN 2RM 3X9","sn":"CRV27000014","qty":1},{"site":"نسر 2","cat":"CARAVAN","name":"CARAVAN 2RM 3X9","sn":"CRV27000027","qty":1},{"site":"نسر 2","cat":"CARAVAN","name":"CARAVAN 2RM 3X9","sn":"CRV27000029","qty":1},{"site":"نسر 2","cat":"CARAVAN","name":"CARAVAN 2RM 3X9","sn":"CRV27000030","qty":1},{"site":"نسر 2","cat":"CARAVAN","name":"CARAVAN 2RM 3X9","sn":"CRV27000031","qty":1},{"site":"نسر 2","cat":"CARAVAN","name":"CARAVAN 2RM 3X9","sn":"CRV27000032","qty":1},{"site":"نسر 2","cat":"CARAVAN","name":"CARAVAN 2RM 3X2.5","sn":"CRV750014","qty":1},{"site":"نسر 2","cat":"MANIFOLD","name":"Manifold 4”#300-8sold","sn":"1","qty":1},{"site":"نسر 2","cat":"MANIFOLD","name":"Manifold 4”#150-9sold","sn":"1","qty":1},{"site":"نسر 2","cat":"MANIFOLD","name":"Manifold 4”#150-5sold","sn":"1","qty":1},{"site":"نسر 2","cat":"TANK DIESEL","name":"TANK DIESEL","sn":"150 QBL0002","qty":1},{"site":"نسر 2","cat":"TANK DIESEL","name":"TANK DIESEL","sn":"","qty":1},{"site":"نسر 2","cat":"TANK DIESEL","name":"TANK DIESEL","sn":"45LM0006","qty":1},{"site":"نسر 2","cat":"TANK DIESEL","name":"TANK DIESEL","sn":"35 QBL0002","qty":1},{"site":"نسر 2","cat":"TANK DIESEL","name":"TANK DIESEL","sn":"35 LM0003","qty":1},{"site":"نسر 2","cat":"TANK DIESEL","name":"TANK DIESEL","sn":"27 LM0002","qty":1},{"site":"نسر 2","cat":"TANK DIESEL","name":"TANK DIESEL","sn":"27 LM0003","qty":1},{"site":"نسر 2","cat":"TANK DIESEL","name":"TANK DIESEL","sn":"27 M0003","qty":1},{"site":"نسر 2","cat":"TANK DIESEL","name":"TANK DIESEL","sn":"27LM0001","qty":1},{"site":"نسر 2","cat":"TANK DIESEL","name":"TANK DIESEL","sn":"1000PPLS","qty":1},{"site":"نسر 2","cat":"TANK DIESEL","name":"TANK DIESEL","sn":"","qty":1},{"site":"نسر 2","cat":"TANK DIESEL","name":"WATER TANK  20TON","sn":"","qty":1},{"site":"نسر 2","cat":"TANK DIESEL","name":"WATER TANK  5TON","sn":"","qty":1},{"site":"نسر 2","cat":"TANK DIESEL","name":"WATER TANK  1TON","sn":"","qty":1},{"site":"نسر 2","cat":"TANK DIESEL","name":"قاعدة تانك 500","sn":"6","qty":6},{"site":"نسر 2","cat":"TANK DIESEL","name":"قاعدة تانك 1000","sn":"2","qty":2},{"site":"نسر 2","cat":"ابراج كهرباء","name":"ابراج كهرباء طول 4 متر","sn":"3","qty":3},{"site":"نسر 2","cat":"ابراج كهرباء","name":"ابراج كهرباء طول 6 متر","sn":"8","qty":8},{"site":"نسر 2","cat":"ابراج كهرباء","name":"عمدان كهرباء 3\" فردي طول 3 متر","sn":"14","qty":14},{"site":"نسر 2","cat":"ابراج كهرباء","name":"عمدان كهرباء 3\" زوجي طول 3 متر","sn":"6","qty":6},{"site":"نسر 2","cat":"ابراج كهرباء","name":"عمدان كهرباء 3\" طول 6 متر","sn":"1","qty":1},{"site":"نسر 2","cat":"ابراج كهرباء","name":"عمدان كهرباء 4\" طول 6 متر","sn":"9","qty":9},{"site":"نسر 2","cat":"كمر H","name":"2X2 MT   H18 اسكدة كمر","sn":"1","qty":1},{"site":"نسر 2","cat":"كمر H","name":"1.5X1.30 MT  cm 5*5 اسكدة علبة","sn":"2","qty":2},{"site":"نسر 2","cat":"كمر H","name":"1.5X3MT  cm 5*5 اسكدة علبة","sn":"2","qty":2},{"site":"نسر 2","cat":"كمر H","name":"1.75X1.40 MT  cm 5*5 اسكدةعلبة","sn":"1","qty":1},{"site":"نسر 2","cat":"كمر H","name":"1.1X2.20 MT  cm 5*5 اسكدة علبة","sn":"1","qty":1},{"site":"نسر 2","cat":"كمر H","name":"1.1X3.20 MT  cm 6*6 اسكدة علبة","sn":"1","qty":1},{"site":"نسر 2","cat":"كمر H","name":"2X4MT  cm 6*6 اسكدة علبة","sn":"1","qty":1},{"site":"نسر 2","cat":"كمر H","name":"cm 6*6 زوايا مدرفل مزدوج","sn":"25","qty":25},{"site":"نسر 2","cat":"كمر H","name":"cm 6*6 زوايا مدرفل مزدوج","sn":"13","qty":13},{"site":"نسر 2","cat":"كمر H","name":"12متر   U10 كمر","sn":"1","qty":1},{"site":"نسر 2","cat":"مداخن","name":"مدخنة 24\" بطول (4.5) متر","sn":"3","qty":3},{"site":"نسر 2","cat":"مداخن","name":"مدخنة 20\" بطول (3.5) متر","sn":"2","qty":2},{"site":"نسر 2","cat":"مداخن","name":"مدخنة 18\" بطول (4.5) متر","sn":"2","qty":2},{"site":"نسر 2","cat":"مداخن","name":"مدخنة 12\" بطول (4.7) متر","sn":"3","qty":3},{"site":"نسر 2","cat":"مداخن","name":"مدخنة 12\" بطول (6.0) متر","sn":"1","qty":1},{"site":"نسر 2","cat":"مداخن","name":"مدخنة 10\" بطول (4.5) متر+2كوع +فلانشة","sn":"1","qty":1},{"site":"نسر 2","cat":"مداخن","name":"مدخنة 10\" بطول (4.0) متر","sn":"2","qty":2},{"site":"نسر 2","cat":"مداخن","name":"مدخنة 10\" بطول (3.0) متر","sn":"1","qty":1},{"site":"نسر 2","cat":"مداخن","name":"مدخنة 30\" بطول (6.0) متر","sn":"1","qty":1},{"site":"نسر 2","cat":"مداخن","name":"مدخنة EXHUST SYSTEM","sn":"2","qty":2},{"site":"نسر 2","cat":"مكعبات ومشيات","name":"مكعب خرسانة 5.30*0.60*0.50","sn":"4","qty":4},{"site":"نسر 2","cat":"مكعبات ومشيات","name":"مكعب خرسانة 1.20*1.20*1.40","sn":"1","qty":1},{"site":"نسر 2","cat":"مكعبات ومشيات","name":"مكعب خرسانة 1.50*1.50*1.50","sn":"4","qty":4},{"site":"نسر 2","cat":"مكعبات ومشيات","name":"مكعب خرسانة 1.50*1.50*0.20","sn":"1","qty":1},{"site":"نسر 2","cat":"مكعبات ومشيات","name":"مكعب خرسانة 1.20*1.20*1.10","sn":"1","qty":1},{"site":"نسر 2","cat":"مكعبات ومشيات","name":"مكعب خرسانة 1.00*1.00*1.00","sn":"4","qty":4},{"site":"نسر 2","cat":"مكعبات ومشيات","name":"مكعب خرسانة 0.70*0.70*0.70","sn":"1","qty":1},{"site":"نسر 2","cat":"مكعبات ومشيات","name":"مكعب خرسانة 0.70*0.40*0.40","sn":"7","qty":7},{"site":"نسر 2","cat":"مكعبات ومشيات","name":"مكعب خرسانة 0.40*0.40*0.40","sn":"11","qty":11},{"site":"نسر 2","cat":"مكعبات ومشيات","name":"مكعب خرسانة 0.40*0.30*0.40","sn":"2","qty":2},{"site":"نسر 2","cat":"مكعبات ومشيات","name":"مكعب خرسانة 0.30*0.30*0.30","sn":"5","qty":5},{"site":"نسر 2","cat":"مكعبات ومشيات","name":"مكعب خرسانة 0.50*0.50*0.20","sn":"2","qty":2},{"site":"نسر 2","cat":"مكعبات ومشيات","name":"مشيات سلالم 5 *1  4 درج","sn":"2","qty":2},{"site":"نسر 2","cat":"مكعبات ومشيات","name":"catwalk -step stais 100cm x 490cm","sn":"2","qty":2},{"site":"نسر 2","cat":"تكيفات","name":"Air  Condition","sn":"3365859","qty":1},{"site":"نسر 2","cat":"تكيفات","name":"Air  Condition","sn":"3436589","qty":1},{"site":"نسر 2","cat":"تكيفات","name":"Air  Condition","sn":"3778332","qty":1},{"site":"نسر 2","cat":"تكيفات","name":"Air  Condition","sn":"5534848","qty":1},{"site":"نسر 2","cat":"تكيفات","name":"Air  Condition","sn":"3365610","qty":1},{"site":"نسر 2","cat":"تكيفات","name":"Air  Condition","sn":"6156483","qty":1},{"site":"نسر 2","cat":"تكيفات","name":"Air  Condition","sn":"3436570","qty":1},{"site":"نسر 2","cat":"تكيفات","name":"Air  Condition","sn":"3436552","qty":1},{"site":"نسر 2","cat":"تكيفات","name":"Air  Condition","sn":"3365023","qty":1},{"site":"نسر 2","cat":"تكيفات","name":"Air  Condition","sn":"3365046","qty":1},{"site":"نسر 2","cat":"تكيفات","name":"Air  Condition","sn":"3436504","qty":1},{"site":"نسر 2","cat":"تكيفات","name":"Air  Condition","sn":"3775813","qty":1},{"site":"نسر 2","cat":"تكيفات","name":"Air  Condition","sn":"5009514","qty":1},{"site":"نسر 2","cat":"تكيفات","name":"Air  Condition","sn":"5786880","qty":1},{"site":"نسر 2","cat":"تكيفات","name":"Air  Condition","sn":"T1","qty":1},{"site":"نسر 2","cat":"تكيفات","name":"Air  Condition","sn":"3521388","qty":1},{"site":"نسر 2","cat":"تكيفات","name":"Air  Condition","sn":"3646153","qty":1},{"site":"نسر 2","cat":"تكيفات","name":"Air  Condition","sn":"3257174","qty":1},{"site":"نسر 2","cat":"تكيفات","name":"Air  Condition","sn":"3436549","qty":1},{"site":"نسر 2","cat":"تكيفات","name":"Air  Condition","sn":"5043973","qty":1},{"site":"نسر 2","cat":"تكيفات","name":"Air  Condition","sn":"3384800","qty":1},{"site":"نسر 2","cat":"تكيفات","name":"Air  Condition","sn":"3405323","qty":1},{"site":"نسر 2","cat":"تكيفات","name":"Air  Condition","sn":"3762124","qty":1},{"site":"نسر 2","cat":"تكيفات","name":"Air  Condition","sn":"2579263","qty":1},{"site":"نسر 2","cat":"تكيفات","name":"Air  Condition","sn":"5875971","qty":1},{"site":"نسر 2","cat":"تكيفات","name":"Air  Condition","sn":"3437571","qty":1},{"site":"نسر 2","cat":"تكيفات","name":"Air  Condition","sn":"3365864","qty":1},{"site":"نسر 2","cat":"تكيفات","name":"Air  Condition","sn":"2024756","qty":1},{"site":"نسر 2","cat":"تكيفات","name":"Air  Condition","sn":"5834692","qty":1},{"site":"نسر 2","cat":"تكيفات","name":"Air  Condition","sn":"3818885","qty":1},{"site":"نسر 2","cat":"تكيفات","name":"Air  Condition","sn":"3365840","qty":1},{"site":"نسر 2","cat":"تكيفات","name":"Air  Condition","sn":"5876058","qty":1},{"site":"نسر 2","cat":"تكيفات","name":"Air  Condition","sn":"6038720","qty":1},{"site":"نسر 2","cat":"تكيفات","name":"Air  Condition","sn":"3778791","qty":1},{"site":"نسر 2","cat":"تكيفات","name":"Air  Condition","sn":"3217472","qty":1},{"site":"نسر 2","cat":"تكيفات","name":"Air  Condition","sn":"3436571","qty":1},{"site":"نسر 2","cat":"تكيفات","name":"Air  Condition","sn":"T2","qty":1},{"site":"نسر 2","cat":"تكيفات","name":"Air  Condition","sn":"T3","qty":1},{"site":"نسر 2","cat":"تكيفات","name":"Air  Condition","sn":"T4","qty":1},{"site":"نسر 2","cat":"تكيفات","name":"Air  Condition","sn":"T5","qty":1},{"site":"نسر 2","cat":"تكيفات","name":"Air  Condition","sn":"3364998","qty":1},{"site":"نسر 2","cat":"تكيفات","name":"Air  Condition","sn":"3185145","qty":1},{"site":"نسر 2","cat":"تكيفات","name":"Air  Condition","sn":"3816107","qty":1},{"site":"نسر 2","cat":"تكيفات","name":"Air  Condition","sn":"3219129","qty":1},{"site":"نسر 2","cat":"تكيفات","name":"Air  Condition","sn":"3817333","qty":1},{"site":"نسر 2","cat":"تكيفات","name":"Air  Condition","sn":"3219165","qty":1},{"site":"نسر 2","cat":"تكيفات","name":"Air  Condition","sn":"3818850","qty":1},{"site":"نسر 2","cat":"تكيفات","name":"Air  Condition","sn":"5043982","qty":1},{"site":"نسر 2","cat":"تكيفات","name":"Air  Condition","sn":"5009543","qty":2},{"site":"نسر 2","cat":"تكيفات","name":"Air  Condition","sn":"3365029","qty":3},{"site":"نسر 2","cat":"تكيفات","name":"Air  Condition","sn":"5953857","qty":4},{"site":"نسر 2","cat":"تكيفات","name":"Air  Condition","sn":"","qty":5},{"site":"نسر 2","cat":"طفايات","name":"طفاية حريق","sn":"بودرة","qty":3},{"site":"نسر 2","cat":"طفايات","name":"طفاية حريق","sn":"بودرة","qty":6},{"site":"نسر 2","cat":"طفايات","name":"طفاية حريق","sn":"بودرة","qty":9},{"site":"نسر 2","cat":"طفايات","name":"طفاية حريق","sn":"بودرة","qty":12},{"site":"نسر 2","cat":"طفايات","name":"طفاية حريق","sn":"بودرة","qty":25},{"site":"نسر 2","cat":"طفايات","name":"طفاية حريق","sn":"بودرة","qty":50},{"site":"نسر 2","cat":"طفايات","name":"طفاية حريق","sn":"CO2","qty":6},{"site":"نسر 2","cat":"طفايات","name":"طفاية حريق","sn":"CO2","qty":10},{"site":"نسر 2","cat":"طفايات","name":"طفاية حريق","sn":"CO2","qty":25},{"site":"نسر 2","cat":"طفايات","name":"طفاية حريق","sn":"CO2","qty":45},{"site":"نسر 2","cat":"طفايات","name":"طفاية حريق","sn":"CO2","qty":50},{"site":"نسر 2","cat":"طفايات","name":"طفاية حريق","sn":"فوم","qty":45},{"site":"نسر 2","cat":"طفايات","name":"طفاية حريق غاز مضغوط","sn":"بودرة","qty":9},{"site":"نسر 2","cat":"طفايات","name":"طفاية حريق تلقائي","sn":"","qty":12},{"site":"نسر 2","cat":"طفايات","name":"اسطوانة غاز","sn":"","qty":5},{"site":"نسر 2","cat":"طفايات","name":"اسطوانة هواء","sn":"","qty":3},{"site":"نسر 2","cat":"خراطيم","name":"خرطوم ربر بنهايات فلانشات \"2","sn":"2\"","qty":600},{"site":"نسر 2","cat":"خراطيم","name":"خرطوم ربر بنهايات فلانشات \"2","sn":"2\"","qty":600},{"site":"نسر 2","cat":"خراطيم","name":"خرطوم ربر بنهايات فلانشات \"2","sn":"2\"","qty":150},{"site":"نسر 2","cat":"خراطيم","name":"خرطوم ربر بنهايات فلانشات \"3","sn":"3\"","qty":600},{"site":"نسر 2","cat":"خراطيم","name":"خرطوم ربر بنهايات فلانشات \"3","sn":"3\"","qty":600},{"site":"نسر 2","cat":"خراطيم","name":"خرطوم ربر بنهايات فلانشات \"3","sn":"3\"","qty":150},{"site":"نسر 2","cat":"خراطيم","name":"خرطوم ربر بنهايات فلانشات \"3","sn":"3\"","qty":150},{"site":"نسر 2","cat":"خراطيم","name":"خرطوم ربر بنهايات فلانشات \" 3 * \"2","sn":"3\"","qty":600},{"site":"نسر 2","cat":"خراطيم","name":"خرطوم ربر بنهايات فلانشات \"4 * كام لوك","sn":"4\"","qty":150},{"site":"نسر 2","cat":"خراطيم","name":"خرطوم ربر بنهايات لاكـــــــور \"3","sn":"3\"","qty":1},{"site":"نسر 2","cat":"خراطيم","name":"خرطوم ربر بنهاية  لاكـــــــور  + NPT","sn":"2\"","qty":9},{"site":"نسر 2","cat":"خراطيم","name":"خرطوم ربر بنهاية  لاكـــــــور  + NPT","sn":"2\"","qty":2},{"site":"نسر 2","cat":"خراطيم","name":"خرطوم ربر بنهاية  لاكـــــــور  + NPT","sn":"2\"","qty":2},{"site":"نسر 2","cat":"خراطيم","name":"خرطوم ربر بنهاية    NPT","sn":"1\"","qty":1},{"site":"نسر 2","cat":"خراطيم","name":"خرطوم ربر بنهاية    NPT","sn":"1\"","qty":2},{"site":"نسر 2","cat":"خراطيم","name":"خرطوم ربر بنهاية    NPT","sn":"1\"","qty":1},{"site":"نسر 2","cat":"خراطيم","name":"خرطوم ربر بنهاية    NPT","sn":"1\"","qty":1},{"site":"نسر 2","cat":"خراطيم","name":"خرطوم ربر بنهاية    NPT","sn":"1\"","qty":2},{"site":"نسر 2","cat":"خراطيم","name":"خرطوم ربر بنهاية    NPT","sn":"1/2\"","qty":1},{"site":"نسر 2","cat":"خراطيم","name":"خرطوم ربر بنهاية    NPT","sn":"1/4\"","qty":1},{"site":"نسر 2","cat":"خراطيم","name":"خرطوم ربر  NPT","sn":"1/2\"","qty":1},{"site":"نسر 2","cat":"خراطيم","name":"خرطوم ربر  NPT","sn":"3/4\"","qty":2},{"site":"نسر 2","cat":"خراطيم","name":"خرطوم ربر NPT","sn":"1 1/2\"","qty":2},{"site":"نسر 2","cat":"خراطيم","name":"خرطوم شفاف","sn":"3/4\"","qty":1},{"site":"نسر 2","cat":"خراطيم","name":"خرطوم شفاف","sn":"1\"","qty":1}];
   const EXT_SITES = ['نسر 1', 'نسر 2', 'نسر 3'];
 
-  // كارت الموقع — بنفس شكل كارت المعدة في المخزن (وبنفس مكان الصورة، عشان تتحط صور بعدين)
+  // كارت الموقع — نفس كارت المخزن بالظبط، واللوجو في مكان الصورة
   const extSiteCard = nm => {
     const list = EXT_SEED.filter(x => x.site === nm);
+    const mine = exSiteItems(nm);
     const cats = new Set(list.map(x => x.cat).filter(Boolean)).size;
     return `<div class=eqc onclick="A.go('#/ext/site/${encodeURIComponent(nm)}')" style="cursor:pointer">
 <div class="eqi" style="height:86px;display:flex;align-items:center;justify-content:center;color:#9AA6B2;font-size:12px;background:#F1F4F9">مفيش صورة</div>
 <b>${e(nm)}</b>
-<p>${list.length} معدة${cats ? ' · ' + cats + ' أقسام' : ''}</p>
+<p>${list.length + mine.length} معدة${cats ? ' · ' + cats + ' أقسام' : ''}</p>
 </div>`;
   };
 
   function exSitePage(nm) {
     const list = EXT_SEED.filter(x => x.site === nm);
+    const mine = exSiteItems(nm);
     const cats = [...new Set(list.map(x => x.cat).filter(Boolean))];
-    const card = x => `<div class=eqc>
-<div class="eqi" style="display:flex;align-items:center;justify-content:center;color:#9AA6B2;font-size:11px;background:#F1F4F9">مفيش صورة</div>
-<b>${e(x.name)}</b>
-${x.sn ? `<small dir=ltr style="text-align:right;margin-top:4px">${e(x.sn)}</small>` : `<small style="color:#9AA6B2">من غير سيريال</small>`}
-<p>العدد ${x.qty}</p>
+    const card = (x, key) => {
+      const v = seedVal(x, key);
+      const ph = v.photo ? `<img class="eqi ph" data-p="${e(v.photo)}">` : '<div class="eqi eqn">مفيش صورة</div>';
+      return `<div class=eqc onclick="A.go('#/ext/sitem/${encodeURIComponent(key)}')" style="cursor:pointer">
+${ph}
+<b>${e(v.name)}</b>
+${v.serial ? `<small dir=ltr style="text-align:right;margin-top:4px">${e(v.serial)}</small>` : `<small style="color:#9AA6B2">من غير سيريال</small>`}
+<p>العدد ${e(String(v.qty))}</p>
 </div>`;
+    };
+    const keys = [];
     let body = '';
     if (cats.length) {
       for (const c of cats) {
-        const g = list.filter(x => x.cat === c);
-        body += `<div class=hd style="margin:16px 0 8px"><b>${e(c)}</b><span class=sm>${g.length}</span></div><div class=eqg style="padding:0">${g.map(card).join('')}</div>`;
+        const g = list.map((x, i) => ({ x: x, key: seedKeyOf(nm, i) })).filter(o => (o.x.cat || '') === c);
+        g.forEach(o => keys.push(o.key));
+        body += `<div class=exgrp><div class=hd style="margin:16px 0 8px"><b>${e(c)}</b><span class=sm>${g.length}</span></div><div class=eqg style="padding:0">${g.map(o => card(o.x, o.key)).join('')}</div></div>`;
       }
-    } else body = `<div class=eqg style="padding:0">${list.map(card).join('')}</div>`;
-    page(e(nm), list.length + ' معدة', `<div style="padding:2px 16px 6px"><span class=chip onclick="A.go('#/ext')">‹ رجوع</span></div><div style="padding:0 14px">${body || '<div class=sm>مفيش معدات.</div>'}</div><div style="height:110px"></div>`, 'ext');
+    } else if (list.length) {
+      const g = list.map((x, i) => ({ x: x, key: seedKeyOf(nm, i) }));
+      g.forEach(o => keys.push(o.key));
+      body = `<div class=exgrp><div class=eqg style="padding:0">${g.map(o => card(o.x, o.key)).join('')}</div></div>`;
+    }
+    const mineBlock = mine.length ? `<div class=hd style="margin:16px 0 8px"><b>معدات مضافة</b><span class=sm>${mine.length}</span></div><div class=eqg style="padding:0">${mine.map(exCard).join('')}</div>` : '';
+    const addBtn = `<div onclick="A.go('#/ext/new/${encodeURIComponent(nm)}')" style="margin:14px 0 0;display:flex;align-items:center;justify-content:center;gap:8px;background:#0F1B2D;color:#fff;border-radius:14px;padding:14px;cursor:pointer;-webkit-tap-highlight-color:transparent;font-size:14px;font-weight:800"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>ضيف معدة هنا</div>`;
+    page(e(nm), (list.length + mine.length) + ' معدة', `<div style="padding:2px 16px 6px"><span class=chip onclick="A.go('#/ext')">‹ رجوع</span></div><div style="padding:0 14px"><div style="display:flex;align-items:center;gap:9px;background:#fff;border:1px solid var(--line);border-radius:16px;padding:11px 14px;margin:0 0 10px"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#0F1B2D" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input id=exsq placeholder="ابحث بالاسم أو السيريال..." oninput="A.exSiteQ(this.value)" style="flex:1;min-width:0;border:0;background:transparent;font-family:inherit;font-size:14px;font-weight:600;color:var(--tx);outline:none;text-align:right;padding:0"></div><div id=exslist>${addBtn}${body}${mineBlock}${(!list.length && !mine.length) ? '<div class=sm style="padding:20px 4px">مفيش معدات في الموقع ده لسه.</div>' : ''}<div id=exsno class=sm style="display:none;padding:18px 4px;text-align:center">مفيش نتايج بالاسم ده.</div></div><div style="height:110px"></div>`, 'ext');
+    seedWarm(keys);
   }
+
+  // تفاصيل معدة من قايمة نسر: تتفتح، تتعدل، وتاخد صورة
+  function exSeedPage(key) {
+    const parts = String(key || '').split('#');
+    const site = parts[0] || '', idx = parseInt(parts[1], 10) || 0;
+    const x = EXT_SEED.filter(s => s.site === site)[idx];
+    if (!x) { page('المعدة', '', '<div class=card>المعدة مش موجودة.<div style="margin-top:10px"><span class=chip onclick="A.go(\'#/ext\')">رجوع</span></div></div>', 'ext'); return; }
+    const v = seedVal(x, key);
+    const im = v.photo ? `<img class="ph" data-p="${e(v.photo)}" onclick="A.exImg(this.src)" style="width:100%;max-height:300px;object-fit:contain;background:#fff;border-radius:14px;border:1px solid var(--line);cursor:zoom-in">`
+      : '<div class="eqi eqn" style="height:170px">لا توجد صورة</div>';
+    const row = (t, val, ltr) => `<div style="display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)"><span class=sm style="font-size:12.5px">${t}</span><b ${ltr ? 'dir=ltr' : ''} style="font-size:13.5px;text-align:left">${e(String(val))}</b></div>`;
+    page(e(v.name), e(site) + ' · المخزن الخارجي', `<div style="padding:2px 16px 6px"><span class=chip onclick="A.go('#/ext/site/${encodeURIComponent(site)}')">‹ رجوع</span></div>
+      <div class=card>${im}
+        <b style="font-size:16px;display:block;margin-top:10px">${e(v.name)}</b>
+        ${row('السيريال', v.serial || '—', 1)}
+        ${row('العدد', v.qty)}
+        ${v.cat ? row('القسم', v.cat) : ''}
+        ${v.descr ? `<div style="margin-top:10px"><div class=sm style="font-size:12px">الوصف (Description)</div><div dir=ltr style="text-align:left;font-size:13.5px;line-height:1.6;margin-top:4px">${e(v.descr)}</div></div>` : ''}
+      </div>
+      <input type=file id=exseedfile accept="image/*" capture=environment hidden onchange="A.exSeedPhoto(this,'${encodeURIComponent(key)}')">
+      <div class=card style="padding:12px">
+        <button class=btn style="margin:0;width:100%" onclick="document.getElementById('exseedfile').click()">${v.photo ? 'غيّر الصورة' : 'ضيف صورة'}</button>
+        <button class="btn sec" style="margin:8px 0 0;width:100%" onclick="A.exSeedEdit('${encodeURIComponent(key)}')">عدّل البيانات</button>
+      </div><div style="height:110px"></div>`, 'ext');
+    if (v.photo) seedWarm([key]);
+  }
+  A.exSiteQ = v => {
+    const q = String(v || '').trim().toLowerCase();
+    let any = 0;
+    document.querySelectorAll('#exslist .exgrp').forEach(g => {
+      let shown = 0;
+      g.querySelectorAll('.eqc').forEach(c => {
+        const hit = !q || (c.textContent || '').toLowerCase().indexOf(q) >= 0;
+        c.style.display = hit ? '' : 'none';
+        if (hit) shown++;
+      });
+      g.style.display = shown ? '' : 'none';
+      any += shown;
+    });
+    const no = document.getElementById('exsno'); if (no) no.style.display = (q && !any) ? 'block' : 'none';
+  };
+  A.exSeedEdit = encKey => {
+    const key = decodeURIComponent(encKey);
+    const parts = key.split('#'), site = parts[0], idx = parseInt(parts[1], 10) || 0;
+    const x = EXT_SEED.filter(s => s.site === site)[idx]; if (!x) return;
+    const v = seedVal(x, key);
+    const o = document.createElement('div'); o.className = 'qsh';
+    const inp = 'width:100%;padding:13px;border:1px solid var(--line);border-radius:14px;background:var(--bg2);color:var(--tx);font-family:inherit;font-size:15px;margin-top:6px';
+    o.innerHTML = `<div class=qbox><div class=qhd><b>تعديل المعدة</b><button class=qx type=button>✕</button></div>
+      <div class=sm style="margin:2px 0 4px">الاسم</div><input id=esn style="${inp}" value="${e(v.name)}">
+      <div class=sm style="margin:10px 0 4px">السيريال</div><input id=ess dir=ltr style="${inp};text-align:left" value="${e(v.serial || '')}">
+      <div class=sm style="margin:10px 0 4px">العدد</div><input id=esq inputmode=numeric style="${inp}" value="${e(String(v.qty == null ? '' : v.qty))}">
+      <div class=sm style="margin:10px 0 4px">الوصف بالإنجليزي</div><textarea id=esd dir=ltr style="${inp};min-height:80px;text-align:left">${e(v.descr || '')}</textarea>
+      <button class=btn type=button id=esok style="margin-top:12px">احفظ التعديل</button></div>`;
+    o.addEventListener('click', ev => { if (ev.target === o) o.remove(); });
+    o.querySelector('.qx').onclick = () => o.remove();
+    o.querySelector('#esok').onclick = () => {
+      const nm = String(o.querySelector('#esn').value || '').trim();
+      if (!nm) return H().toast('اكتب اسم المعدة');
+      seedSave(key, {
+        name: nm,
+        serial: String(o.querySelector('#ess').value || '').trim(),
+        qty: String(o.querySelector('#esq').value || '').replace(/[^\d]/g, ''),
+        descr: String(o.querySelector('#esd').value || '').trim()
+      });
+      o.remove(); H().toast('اتحفظ التعديل'); exSeedPage(key);
+    };
+    document.body.appendChild(o);
+  };
+  A.exSeedPhoto = (inp, encKey) => G(async () => {
+    const key = decodeURIComponent(encKey);
+    const f = inp.files && inp.files[0]; if (!f) return;
+    H().toast('بنرفع الصورة…');
+    try {
+      const b = await U.resizeImage(f, 900);
+      const url = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(b); });
+      const p = await extUpload(url);
+      seedSave(key, { photo: p });
+      H().toast('الصورة اتضافت');
+      exSeedPage(key);
+    } catch (x) { H().toast('الصورة مش اترفعت، جرب تاني: ' + String((x && x.message) || x), 8000); }
+  });
 
   function extPage() {
     X.exMvKind = '';
@@ -888,8 +1023,9 @@ ${x.sn ? `<small dir=ltr style="text-align:right;margin-top:4px">${e(x.sn)}</sma
     <div style="display:flex;gap:7px;padding:0 14px 10px">${st(its.length, 'صنف', '#/ext/list', '#EEF2F8', '#0F1B2D')}${st(nIn, 'استلام النهاردة', '#/ext/moves/in', '#EAF9F0', '#1B7A45')}${st(nOut, 'صرف النهاردة', '#/ext/moves/out', '#FFF1E0', '#8A5A00')}</div>
     <div style="display:flex;gap:10px;padding:0 14px">${tile(CAM, 'صوّر القطعة', 'كاميرا · يعرفها', "document.getElementById('excam').click()", 1)}${tile(PLUS, 'صنف جديد', 'بالصورة والاسم', "A.go('#/ext/new')", 0)}</div>
     <div class=card style="margin-top:10px">
-      <div class=hd><b>المواقع</b><span class=sm>${EXT_SITES.length}</span></div>
-      <div class=eqg style="padding:0">${EXT_SITES.map(extSiteCard).join('')}</div>
+      <div class=hd><b>المعدات</b><span class=sm>${exSiteNames().length}</span></div>
+      <div class=eqg style="padding:0">${exSiteNames().map(extSiteCard).join('')}</div>
+      <div onclick="A.exSiteSheet()" style="margin-top:10px;display:flex;align-items:center;justify-content:center;gap:8px;border:1px dashed #C7D0DD;border-radius:14px;padding:12px;cursor:pointer;-webkit-tap-highlight-color:transparent;color:#0F1B2D;font-size:13.5px;font-weight:800"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>ضيف موقع جديد</div>
     </div>
     <input type=file id=excam accept="image/*" capture=environment hidden onchange="A.exShoot(this)">
     <div style="display:flex;gap:7px;padding:9px 14px 0">
@@ -930,17 +1066,75 @@ ${x.sn ? `<small dir=ltr style="text-align:right;margin-top:4px">${e(x.sn)}</sma
     body.style.display = 'none';
     const all = exItems() || [];
     const list = all.filter(it => exNorm([it.name_ar, it.name_en, it.category, it.descr, it.function_text].filter(Boolean).join(' ')).indexOf(q) >= 0).slice(0, 60);
-    res.innerHTML = `<div class=card><div class=hd><b>نتايج البحث</b><span class=sm>${list.length} صنف</span></div><div class=eqg style="padding:0">${list.length ? list.map(exCard).join('') : `<div class=sm style="padding:20px 2px;text-align:center;grid-column:1/-1">مفيش صنف بالاسم ده في الخارجي</div>`}</div></div>`;
+    // البحث بيشمل كمان معدات المواقع (نسر) وأي موقع هيتضاف بعدين
+    const seeds = [];
+    try {
+      EXT_SEED.forEach((x, i) => {
+        const key = seedKeyOf(x.site, i);
+        const v = seedVal(x, key);
+        const hay = exNorm([v.name, v.serial, v.cat, v.descr].filter(Boolean).join(' '));
+        if (hay.indexOf(q) >= 0) seeds.push({ x: x, key: key, v: v });
+      });
+    } catch (x) { }
+    const seedCards = seeds.slice(0, 60).map(o => `<div class=eqc onclick="A.go('#/ext/sitem/${encodeURIComponent(o.key)}')" style="cursor:pointer">${o.v.photo ? `<img class="eqi ph" data-p="${e(o.v.photo)}">` : '<div class="eqi eqn">مفيش صورة</div>'}<b>${e(o.v.name)}</b><div class=sm style="font-size:11.5px;color:#6b7790;margin-top:2px">${e(o.x.site)}${o.v.serial ? ' · ' + e(o.v.serial) : ''}</div><p>العدد ${e(String(o.v.qty))}</p></div>`).join('');
+    const seedBlock = seedCards ? `<div class=hd style="margin:14px 0 8px"><b>معدات المواقع</b><span class=sm>${seeds.length}</span></div><div class=eqg style="padding:0">${seedCards}</div>` : '';
+    const itemsBlock = list.length ? `<div class=eqg style="padding:0">${list.map(exCard).join('')}</div>` : '';
+    const none = (!list.length && !seeds.length) ? `<div class=sm style="padding:20px 2px;text-align:center">مفيش حاجة بالاسم ده في الخارجي</div>` : '';
+    res.innerHTML = `<div class=card><div class=hd><b>نتايج البحث</b><span class=sm>${list.length + seeds.length}</span></div>${seedBlock}${itemsBlock}${none}</div>`;
     res.querySelectorAll('img[data-p]').forEach(im => { const p = im.dataset.p; if (!p) return; Promise.resolve(DB.photoLocal ? DB.photoLocal(p) : DB.photoUrl(p)).then(u => { if (u && im.isConnected) im.src = u; }).catch(() => { }); });
   };
   function exPhotoBox() {
     if (EXF.img) return `<div id=exbox onclick="document.getElementById('exfile').click()" style="cursor:pointer;border-radius:16px;overflow:hidden;border:1px solid var(--line);position:relative"><img src="${EXF.img}" style="width:100%;display:block;max-height:260px;object-fit:cover"><span style="position:absolute;bottom:8px;left:8px;background:#0F1B2Dcc;color:#fff;font-size:12px;font-weight:800;padding:6px 12px;border-radius:10px">تغيير الصورة</span></div>`;
     return `<div id=exbox onclick="document.getElementById('exfile').click()" style="cursor:pointer;border:2px dashed var(--line);border-radius:16px;padding:26px 14px;text-align:center"><div style="width:56px;height:56px;margin:0 auto 10px;border-radius:18px;background:var(--bg2);display:flex;align-items:center;justify-content:center"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color:var(--tx)"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg></div><b style="font-size:15px">صوّر الصنف</b><div class=sm style="margin-top:4px">دوس هنا وافتح الكاميرا</div></div>`;
   }
-  function exNewPage() {
+  function exNewPage(site) {
     EXF.img = '';
-    page('ضيف صنف للخارجي', 'الصورة والاسم بس، والباقي اختياري', `<div style="padding:2px 16px 6px"><span class=chip onclick="A.go('#/ext')">‹ رجوع</span></div><input type=file id=exfile accept="image/*" capture=environment hidden onchange="A.exItemPhoto(this)"><div class=card style="padding:14px"><div id=exwrap>${exPhotoBox()}</div><label class="btn" style="display:block;width:100%;box-sizing:border-box;text-align:center;margin:10px 0 0">من الجهاز<input type=file accept="image/*" hidden onchange="A.exItemPhoto(this)"></label></div><div class=card style="padding:14px"><label style="font-size:13px;font-weight:800">اسم الصنف</label><input id=exname placeholder="فلانشة 6 بوصة 300#" style="width:100%;padding:14px;border:1px solid var(--line);border-radius:14px;background:var(--bg2);color:var(--tx);font-family:inherit;margin:6px 0 14px;font-size:15px"><label style="font-size:13px;font-weight:800">العدد اللي عندك دلوقتي</label><div class=qstep><button class=qb type=button onclick="A.exQty(1)">+</button><input id=exqty class=qv inputmode=numeric value="0" oninput="A.exQty(0)"><button class=qb type=button onclick="A.exQty(-1)">−</button></div><div class=sm style="margin-top:6px;line-height:1.6">الرقم ده يبدأ بيه رصيد الصنف في الخارجي.</div><label style="font-size:13px;font-weight:800;display:block;margin-top:14px">النوع أو المقاس</label><input id=excat placeholder="اختياري" style="width:100%;padding:14px;border:1px solid var(--line);border-radius:14px;background:var(--bg2);color:var(--tx);font-family:inherit;margin-top:6px;font-size:15px"><label style="font-size:13px;font-weight:800;display:block;margin-top:14px">الوصف بالإنجليزي (Description)</label><textarea id=exdesc dir=ltr placeholder="Write the full description in English" style="width:100%;min-height:90px;padding:14px;border:1px solid var(--line);border-radius:14px;background:var(--bg2);color:var(--tx);font-family:inherit;margin-top:6px;font-size:15px;text-align:left"></textarea><div class=sm style="margin-top:12px;line-height:1.7">الصورة دي اللي البرنامج بيعرف بيها القطعة بعد كده، خدها واضحة ومن قريب.</div></div><button class=btn style="margin-top:4px" onclick="A.exItemSave()">احفظ الصنف</button><div style="height:110px"></div>`, 'ext');
+    if (site !== undefined) EXF.site = String(site || '');
+    const chipSt = on => 'cursor:pointer;padding:9px 14px;border-radius:12px;border:1px solid ' + (on ? '#0F1B2D' : 'var(--line)') + ';background:' + (on ? '#0F1B2D' : '#fff') + ';color:' + (on ? '#fff' : '#0F1B2D') + ';font-size:13px;font-weight:800';
+    const siteBlock = `<div class=card style="padding:14px"><label style="font-size:13px;font-weight:800">المعدة دي تبع أي موقع؟</label><div id=exsitechips style="display:flex;flex-wrap:wrap;gap:8px;margin-top:10px"><span onclick="A.exSiteSheet()" style="cursor:pointer;padding:9px 14px;border-radius:12px;border:1px dashed #C7D0DD;background:#fff;color:#0F1B2D;font-size:13px;font-weight:800">+ موقع جديد</span>${exSiteNames().map(n => `<span data-s="${e(n)}" onclick="A.exPickSite(this.dataset.s)" style="${chipSt(EXF.site === n)}">${e(n)}</span>`).join('')}</div><div class=sm style="margin-top:9px;line-height:1.6">اختياري — تقدر تسيبه فاضي وتسجّله بعدين.</div></div>`;
+    page('ضيف معدة للخارجي', 'الصورة والاسم بس، والباقي اختياري', `<div style="padding:2px 16px 6px"><span class=chip onclick="A.go('#/ext')">‹ رجوع</span></div><input type=file id=exfile accept="image/*" capture=environment hidden onchange="A.exItemPhoto(this)"><div class=card style="padding:14px"><div id=exwrap>${exPhotoBox()}</div><label class="btn" style="display:block;width:100%;box-sizing:border-box;text-align:center;margin:10px 0 0">من الجهاز<input type=file accept="image/*" hidden onchange="A.exItemPhoto(this)"></label></div>${siteBlock}<div class=card style="padding:14px"><label style="font-size:13px;font-weight:800">اسم الصنف</label><input id=exname placeholder="فلانشة 6 بوصة 300#" style="width:100%;padding:14px;border:1px solid var(--line);border-radius:14px;background:var(--bg2);color:var(--tx);font-family:inherit;margin:6px 0 14px;font-size:15px"><label style="font-size:13px;font-weight:800">العدد اللي عندك دلوقتي</label><div class=qstep><button class=qb type=button onclick="A.exQty(1)">+</button><input id=exqty class=qv inputmode=numeric value="0" oninput="A.exQty(0)"><button class=qb type=button onclick="A.exQty(-1)">−</button></div><div class=sm style="margin-top:6px;line-height:1.6">الرقم ده يبدأ بيه رصيد الصنف في الخارجي.</div><label style="font-size:13px;font-weight:800;display:block;margin-top:14px">النوع أو المقاس</label><input id=excat placeholder="اختياري" style="width:100%;padding:14px;border:1px solid var(--line);border-radius:14px;background:var(--bg2);color:var(--tx);font-family:inherit;margin-top:6px;font-size:15px"><label style="font-size:13px;font-weight:800;display:block;margin-top:14px">الوصف بالإنجليزي (Description)</label><textarea id=exdesc dir=ltr placeholder="Write the full description in English" style="width:100%;min-height:90px;padding:14px;border:1px solid var(--line);border-radius:14px;background:var(--bg2);color:var(--tx);font-family:inherit;margin-top:6px;font-size:15px;text-align:left"></textarea><div class=sm style="margin-top:12px;line-height:1.7">الصورة دي اللي البرنامج بيعرف بيها القطعة بعد كده، خدها واضحة ومن قريب.</div></div><button class=btn style="margin-top:4px" onclick="A.exItemSave()">احفظ الصنف</button><div style="height:110px"></div>`, 'ext');
   }
+  A.exPickSite = nm => {
+    EXF.site = String(nm || '');
+    document.querySelectorAll('#exsitechips [data-s]').forEach(c => {
+      const on = c.dataset.s === EXF.site;
+      c.style.background = on ? '#0F1B2D' : '#fff';
+      c.style.color = on ? '#fff' : '#0F1B2D';
+      c.style.borderColor = on ? '#0F1B2D' : 'var(--line)';
+    });
+  };
+  A.exSiteSheet = () => {
+    const o = document.createElement('div'); o.className = 'qsh';
+    o.innerHTML = `<div class=qbox><div class=qhd><b>موقع جديد</b><button class=qx type=button>✕</button></div><div class=sm style="margin:2px 0 10px;line-height:1.7">اكتب اسم الموقع، وبعدها تضيف معداته واحدة واحدة.</div><input id=exsname placeholder="مثال: نسر 4" style="width:100%;padding:14px;border:1px solid var(--line);border-radius:14px;background:var(--bg2);color:var(--tx);font-family:inherit;font-size:15px"><button class=btn type=button id=exsok style="margin-top:12px">أضف الموقع</button></div>`;
+    o.addEventListener('click', ev => { if (ev.target === o) o.remove(); });
+    o.querySelector('.qx').onclick = () => o.remove();
+    o.querySelector('#exsok').onclick = () => A.exSiteSave(o);
+    document.body.appendChild(o);
+    setTimeout(() => { const i2 = o.querySelector('#exsname'); if (i2) { try { i2.focus(); } catch (x) { } } }, 120);
+  };
+  A.exSiteSave = o => {
+    const el = o.querySelector('#exsname');
+    const v = String((el && el.value) || '').replace(/\s+/g, ' ').trim();
+    if (!v) return H().toast('اكتب اسم الموقع');
+    const st = S().settings || {};
+    st.extSites = st.extSites || [];
+    if (exSiteNames().indexOf(v) < 0) st.extSites.push(v);
+    try { DB.saveSettings(st).catch(() => { }); } catch (x) { }
+    o.remove();
+    H().toast('اتضاف الموقع: ' + v);
+    if ((location.hash || '').indexOf('#/ext/new') === 0) {
+      EXF.site = v;
+      const wrap = document.getElementById('exsitechips');
+      if (wrap) {
+        const sp = document.createElement('span');
+        sp.dataset.s = v; sp.textContent = v;
+        sp.onclick = function () { A.exPickSite(this.dataset.s); };
+        wrap.appendChild(sp);
+        A.exPickSite(v);
+      }
+    }
+    else extPage();
+  };
   // ستايبر العدد في شاشة الصنف الخارجي (+ / − / كتابة)
   A.exQty = d => {
     const el = document.getElementById('exqty'); if (!el) return;
@@ -1026,7 +1220,9 @@ ${x.sn ? `<small dir=ltr style="text-align:right;margin-top:4px">${e(x.sn)}</sma
     if (!EXF.img) return H().toast('صوّر الصنف الأول');
     const cat = (document.getElementById('excat').value || '').trim();
     const dsc = (document.getElementById('exdesc') ? document.getElementById('exdesc').value : '').trim();
-    const row = { id: DB.uid(), name_ar: nm, name_en: '', category: cat, descr: dsc, img_thumb: EXF.img };
+    const row = { id: DB.uid(), name_ar: nm, name_en: '', category: cat, descr: dsc, img_thumb: EXF.img, site: String(EXF.site || '') };
+    // الموقع بيتسجل كمان في الإعدادات (متزامن) عشان يفضل مع الصنف على أي جهاز
+    try { const st0 = S().settings || {}; st0.extSiteMap = st0.extSiteMap || {}; if (row.site) st0.extSiteMap[row.id] = row.site; DB.saveSettings(st0).catch(() => { }); } catch (x) { }
     // الصورة بتترفع كمان على سوبابيز (باسكت photos) عشان تتنزّل على أي جهاز تاني
     try { row.photo_path = await extUpload(EXF.img); } catch (x) { }
     if (CLOUD()) {
@@ -1037,6 +1233,10 @@ ${x.sn ? `<small dir=ltr style="text-align:right;margin-top:4px">${e(x.sn)}</sma
         // عمود photo_path لسه مش موجود في الجدول: بنحفظ من غيره بدل ما الحفظ كله يفشل
         if (/photo_path/i.test(m)) {
           const r2 = Object.assign({}, row); delete r2.photo_path;
+          try { await exTry(r2); } catch (y) { return H().toast('مش قادر يحفظ: ' + String((y && y.message) || y), 8000); }
+        }
+        else if (/site/i.test(m) && row.site) {
+          const r2 = Object.assign({}, row); delete r2.site;
           try { await exTry(r2); } catch (y) { return H().toast('مش قادر يحفظ: ' + String((y && y.message) || y), 8000); }
         }
         else if (row.descr && /descr/i.test(m)) {
@@ -1149,5 +1349,5 @@ ${x.sn ? `<small dir=ltr style="text-align:right;margin-top:4px">${e(x.sn)}</sma
   X.ext = extPage;
 
   X.has = k => ['overdue', 'report', 'label', 'qr', 'pscan', 'jard', 'shapes', 'shelves', 'shelf', 'ident', 'ext'].includes(k);
-  X.go = h => { stopCam(); if (h[0] === 'overdue') return overdue(); if (h[0] === 'report') return report(); if (h[0] === 'label') return label(h[1]); if (h[0] === 'qr') return qr(); if (h[0] === 'pscan') return pscan(); if (h[0] === 'jard') return jard(); if (h[0] === 'shapes') return shapes(); if (h[0] === 'ident') return ident(); if (h[0] === 'ext') { if (h[1] === 'new') return exNewPage(); if (h[1] === 'site') return exSitePage(decodeURIComponent(h[2] || '')); if (h[1] === 'list') return exListPage(); if (h[1] === 'item') return exItemPage(decodeURIComponent(h[2] || '')); if (h[1] === 'moves') return exMovesPage(h[2] || 'all'); if (h[1] === 'docs') return exDocsPage(); return extPage(); } if (h[0] === 'shelves') return shelves(); if (h[0] === 'shelf') return shelf(decodeURIComponent(h[1])); };
+  X.go = h => { stopCam(); if (h[0] === 'overdue') return overdue(); if (h[0] === 'report') return report(); if (h[0] === 'label') return label(h[1]); if (h[0] === 'qr') return qr(); if (h[0] === 'pscan') return pscan(); if (h[0] === 'jard') return jard(); if (h[0] === 'shapes') return shapes(); if (h[0] === 'ident') return ident(); if (h[0] === 'ext') { if (h[1] === 'new') return exNewPage(h[2] ? decodeURIComponent(h[2]) : ''); if (h[1] === 'site') return exSitePage(decodeURIComponent(h[2] || '')); if (h[1] === 'sitem') return exSeedPage(decodeURIComponent(h[2] || '')); if (h[1] === 'list') return exListPage(); if (h[1] === 'item') return exItemPage(decodeURIComponent(h[2] || '')); if (h[1] === 'moves') return exMovesPage(h[2] || 'all'); if (h[1] === 'docs') return exDocsPage(); return extPage(); } if (h[0] === 'shelves') return shelves(); if (h[0] === 'shelf') return shelf(decodeURIComponent(h[1])); };
 })();
