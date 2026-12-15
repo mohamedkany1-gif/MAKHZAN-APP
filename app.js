@@ -1,5 +1,5 @@
 (function () {
-  window.APP_VER = 'v395';
+  window.APP_VER = 'v396';
   const e = U.e, app = document.getElementById('app');
   const S = { items: [], ids: [], docs: [], lines: [], settings: {}, F: null, filter: 'all', q: '', iq: '', itype: '', sq: '', tplOpen: false };
   const A = window.A = window.A || {};
@@ -278,6 +278,8 @@
         stashNow(); STASH.delete(key);
         document.body.classList.remove('lg'); app.replaceChildren(st.node); shellMetrics();
         STASH_KEY = key; PAINT_UNTIL = Date.now() + 1500; netTint();
+        // التبويب رجع من الكاش المحفوظ في الذاكرة (من غير رسم جديد): لازم نحاول نقرا بياناته من السيرفر برضه
+        if (key.indexOf('#/ext') === 0 && window.Extras && window.Extras.reload) { try { window.Extras.reload(); } catch (x) { } }
         requestAnimationFrame(() => { try { hydrate(); } catch (x) { } });
         // بنرجّع المكان أكتر من مرة: الصفحة المحفوظة ساعات بتكون قصيرة (اتحفظت قبل ما القايمة تكمّل)
         // فالمتصفح بيرجّعها لصفر، وبعد ما الصور/الكروت تكمل بنرجّع المكان الصح

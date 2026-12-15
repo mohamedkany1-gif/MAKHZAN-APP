@@ -629,8 +629,8 @@ ${jardPaper(false)}
   // سبب فشل قراءة الخارجي: بنحفظه وبنقوله لمحمد مرة واحدة بدل السكوت (بترجع تاني بس بعد ما قراءة تنجح)
   const exNote = (msg, flag) => {
     try {
-      if (localStorage.getItem(flag) === '1') return;
-      localStorage.setItem(flag, '1');
+      if (sessionStorage.getItem(flag) === '1') return;
+      sessionStorage.setItem(flag, '1');
       H().toast(msg, 7000);
     } catch (e) { }
   };
@@ -660,7 +660,7 @@ ${jardPaper(false)}
         const a = await (DB.raw && DB.raw.list ? DB.raw.list : DB.list)('ext_items');
         EXC.err = '';
         // نجحت القراءة: نصفّر علامة الرسالة عشان لو حصل فشل جديد يقول تاني مرة واحدة
-        try { localStorage.removeItem('sg_exerr'); localStorage.removeItem('sg_exempty'); } catch (e) { }
+        try { sessionStorage.removeItem('sg_exerr'); sessionStorage.removeItem('sg_exempty'); } catch (e) { }
         // ما نمسحش النسخة اللي على الموبايل لو السيرفر رجّع فاضي أو وقع (كانت الأصناف بتختفي وتظهر «مفيش أصناف»)
         const loc = lsGet(EXI);
         // رجعت فاضي من غير خطأ وفيه نسخة محفوظة؟ ده مش طبيعي — نقوله مرة واحدة ونحتفظ بالنسخة
@@ -1136,6 +1136,24 @@ ${jardPaper(false)}
     } catch (x) { H().toast('الصورة مش اترفعت، جرب تاني: ' + String((x && x.message) || x), 8000); }
   });
 
+  // قراءة الخارجي من السيرفر: بتتجرّب كل مرة يترسم التاب أو يترجع من الكاش المحفوظ، بفاصل ١٥ ثانية
+  function exReload() {
+    if (!CLOUD()) return;
+    if (EXC.tryAt && Date.now() - EXC.tryAt < 15000) return;
+    EXC.tryAt = Date.now();
+    const onExt = () => (location.hash || '').indexOf('#/ext') === 0;
+    // ما نعيدش الرسم غير لو البيانات اتغيرت فعلاً (عشان الصفحة ما ترجعش لفوق كل ١٥ ثانية)
+    const paint = () => {
+      if (!onExt()) return;
+      const sig = (EXC.items || []).length + '/' + (EXC.moves || []).length + '/' + (EXC.err || '');
+      if (sig === EXC.sig) return;
+      EXC.sig = sig;
+      try { extPage(); } catch (x) { }
+    };
+    Promise.all([exLoadItems(), exLoadMoves()]).then(paint).catch(() => { });
+    setTimeout(paint, 2500);
+  }
+  X.reload = () => { try { exReload(); } catch (x) { } };
   function extPage() {
     X.exMvKind = '';
     try { if (CLOUD() && !seedMigrated() && !SEED_MIGRATING) setTimeout(() => seedMigrate(false), 500); } catch (x) { }
@@ -1189,14 +1207,8 @@ ${jardPaper(false)}
     `, 'ext');
     // من غير سيرفر (أوفلاين أو نسخة على الموبايل): نعرض اللي محفوظ على طول بدل «بيحمّل» اللي مبيخلصش
     try { if (!EXC.items) EXC.items = lsGet(EXI) || []; if (!EXC.moves) EXC.moves = lsGet(EXK) || []; } catch (x) { }
-    // أول فتحة، وكمان كل مرة يفتح التاب والأصناف لسه فاضية (بفاصل ١٥ ثانية عشان ما يبقاش فيه لف)
-    if ((first || (!EXC.items.length && Date.now() - (EXC.tryAt || 0) > 15000)) && CLOUD()) {
-      EXC.tryAt = Date.now();
-      const onExt = () => (location.hash || '').indexOf('#/ext') === 0;
-      // رسم بدري عشان الشاشة متستناش، ورسم تاني لما التحميل يخلص فعلاً — قبل كده لو خلص بعد 6 ثواني مفيش رسم تاني
-      Promise.all([exLoadItems(), exLoadMoves()]).then(() => { if (onExt()) extPage(); }).catch(() => { });
-      setTimeout(() => { if (onExt()) extPage(); }, 2500);
-    }
+    // كل مرة يترسم التاب: بنحاول نقرا من السيرفر (بفاصل ١٥ ثانية على الأقل بين المحاولات)
+    exReload();
   }
   // بحث أصناف الخارجي: شريط تحت العنوان، والنتايج تظهر تحته على طول
   const exNorm = s => String(s == null ? '' : s).toLowerCase().replace(/[أإآٱ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه').replace(/[\u064B-\u0652]/g, '');
