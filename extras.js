@@ -832,6 +832,35 @@ ${jardPaper(false)}
     } catch (e) { }
   }
   X.seedQtyRepair = () => seedQtyRepair();
+  // تصليح مرة واحدة: أي صنف عنده حركات بس مفيهوش أي استلام → يتعمله رصيد ابتدائي من الشيت
+  // من غير أي حقل note (ده اللي كان بيخلي الإدخال يفشل في صمت)
+  const seedOpenFixed = () => !!((S().settings || {}).seedOpenFixed);
+  async function seedOpenRepair() {
+    if (!seedMigrated() || seedOpenFixed() || !CLOUD()) return;
+    try {
+      const items = (await DB.list('ext_items')) || [];
+      const moves = (await DB.list('ext_moves')) || [];
+      const hasEntry = {}, hasAny = {};
+      moves.forEach(m => { if (!m || !m.item_id) return; hasAny[m.item_id] = 1; if (m.type === 'entry') hasEntry[m.item_id] = 1; });
+      let n = 0, bad = 0;
+      for (const it of items) {
+        if (!it || !it.seed_key || !hasAny[it.id] || hasEntry[it.id]) continue;
+        const q = seedQtyOf(it.seed_key);
+        if (!(q > 0)) continue;
+        const mv = { id: DB.uid(), item_id: it.id, name: it.name_ar, type: 'entry', qty: q, moved_on: U.today(), ts: Date.now() };
+        try { await DB.save('ext_moves', mv); n++; } catch (x) { bad++; }
+      }
+      const st = S().settings || {};
+      // الفلاج بيتسجّل بس لو كل الإدخالات نجحت — لو فيه أي فشل بنحاول تاني في الفتحة الجاية
+      if (!bad) st.seedOpenFixed = 1;
+      try { DB.saveSettings(st).catch(() => { }); } catch (x) { }
+      if (n || bad) {
+        H().toast(bad ? ('اتصلح رصيد ' + n + ' صنف، وفشل ' + bad) : ('اتصلح رصيد ' + n + ' صنف ✓'), 5000);
+        if (n) { try { await exLoadMoves(); } catch (x) { } try { extPage(); } catch (x) { } }
+      }
+    } catch (e) { }
+  }
+  X.seedOpenRepair = () => seedOpenRepair();
   const seedWarm = keys => {
     const rows = keys.map(k => { const p = seedOv(k).photo; return p ? { photo_path: p } : null; }).filter(Boolean);
     if (!rows.length) return;
@@ -1228,6 +1257,7 @@ ${jardPaper(false)}
   function extPage() {
     X.exMvKind = '';
     try { if (CLOUD() && !seedMigrated() && !SEED_MIGRATING) setTimeout(() => seedMigrate(false), 500); } catch (x) { }
+    try { if (CLOUD() && seedMigrated() && !seedOpenFixed()) setTimeout(() => seedOpenRepair(), 1200); } catch (x) { }
 
     const first = !EXC.hydrated; EXC.hydrated = true;
     const L = window.Local; if (L) L.ns('ext');
@@ -1394,7 +1424,7 @@ ${jardPaper(false)}
     let net = 0;
     mvs.forEach(m => { net += (m.type === 'entry' ? 1 : -1) * (+m.qty || 0); });
     // مفيش أي حركة مسجلة على الصنف؟ يبقى الرصيد من شيت الإكسل (الباندل) — أول ما تبقى فيه حركة، الحركات هي الحقيقة
-    if (!mvs.length) {
+    if (!mvs.some(m => m && m.type === 'entry')) {
       const it = (exItems() || []).find(x => x.id === id);
       if (it && it.seed_key) net += seedQtyOf(it.seed_key);
     }
