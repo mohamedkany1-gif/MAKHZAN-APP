@@ -1,5 +1,5 @@
 (function () {
-  window.APP_VER = 'v396';
+  window.APP_VER = 'v401';
   const e = U.e, app = document.getElementById('app');
   const S = { items: [], ids: [], docs: [], lines: [], settings: {}, F: null, filter: 'all', q: '', iq: '', itype: '', sq: '', tplOpen: false };
   const A = window.A = window.A || {};
@@ -2232,31 +2232,35 @@ ${dev ? '' : '<div class=lgl><span onclick="A.forgot()">كلم مدير المخ
   };
   [150, 400, 800, 1400, 2200, 3200, 4500].forEach(t => setTimeout(killLaunchCard, t));
 
-  // ---- الكيبورد ما يغطيش الخانات: الشاشة تتظبط على ارتفاع الجزء الظاهر ----
+  // ---- ارتفاع الكيبورد للشيتات (بصري بس: مش بيلمس أي ضغط ولا أي scroll) ----
   (function () {
     const vv = window.visualViewport;
-    const fit = () => {
+    if (!vv) return; // مفيش visualViewport: --kb يفضل 0 والسلوك زي ما هو
+    const root = document.documentElement;
+    const setKb = () => {
       try {
-        const p = document.querySelector('.lgp');
-        if (!p) return;
-        const h = vv ? Math.round(vv.height) : window.innerHeight;
-        if (h > 120) { p.style.height = h + 'px'; p.style.bottom = 'auto'; }
+        const h = Math.round((window.innerHeight || 0) - vv.height - (vv.offsetTop || 0));
+        root.style.setProperty('--kb', (h > 0 ? h : 0) + 'px');
       } catch (x) { }
     };
-    if (vv) { vv.addEventListener('resize', fit); vv.addEventListener('scroll', fit); }
-    document.addEventListener('focusin', ev => {
-      const t = ev.target;
-      if (!t || !/^(INPUT|TEXTAREA)$/.test(t.tagName)) return;
-      setTimeout(() => { fit(); try { t.scrollIntoView({ block: 'center' }); } catch (x) { } }, 260);
-    });
-    document.addEventListener('pointerdown', ev => {
-      const t = ev.target;
-      if (!t || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) return;
-      const a = document.activeElement;
-      if (a && /^(INPUT|TEXTAREA)$/.test(a.tagName)) { try { a.blur(); } catch (x) { } }
-    }, { passive: true });
-    setInterval(fit, 1500);
+    vv.addEventListener('resize', setKb);
+    vv.addEventListener('scroll', setKb);
+    document.addEventListener('focusout', setKb);
+    setKb();
   })();
+
+  // ---- أي لمسة بره خانة إدخال تقفل الكيبورد — بعد ما اللمسة تتنفّذ (bubble click) ----
+  document.addEventListener('click', ev => {
+    try {
+      const t = ev.target;
+      if (!t || !t.closest) return;
+      if (t.closest('input,textarea,select,[contenteditable=""],[contenteditable="true"]')) return;
+      const a = document.activeElement;
+      if (!a || !/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) return;
+      // بعد ما الـclick يخلص خالص (الزرار نفّذ الأول) — مش بين pointerdown و click
+      setTimeout(() => { try { a.blur(); } catch (x) { } }, 0);
+    } catch (x) { }
+  }, false);
 
   boot();
 })();

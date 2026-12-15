@@ -624,8 +624,9 @@ input,textarea,select,[contenteditable="true"]{-webkit-user-select:text;user-sel
 .exacts{gap:6px}
 .exacts .btn{font-size:12.5px;padding:0 4px;height:38px;line-height:38px;border-radius:12px;white-space:nowrap;overflow:hidden}
 .qbal b.neg,.xbal b.neg{color:#C0392B}
-.qsh{position:fixed;inset:0;background:rgba(15,27,45,.42);z-index:9998;display:flex;align-items:flex-end;justify-content:center}
-.qsh .qbox{width:100%;max-width:520px;background:var(--bg);border-radius:22px 22px 0 0;padding:16px 16px calc(18px + env(safe-area-inset-bottom,0px));box-shadow:0 -12px 40px rgba(15,27,45,.28);max-height:88vh;max-height:88dvh;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain}
+.qsh{position:fixed;inset:0;background:rgba(15,27,45,.42);z-index:9998;display:flex;align-items:flex-end;justify-content:center;padding-bottom:var(--kb,0px)}
+.qsh .qbox{width:100%;max-width:520px;background:var(--bg);border-radius:22px 22px 0 0;padding:16px 16px calc(18px + env(safe-area-inset-bottom,0px));box-shadow:0 -12px 40px rgba(15,27,45,.28);max-height:88vh;max-height:calc(88dvh - var(--kb,0px));flex:0 1 auto;min-height:0;scroll-padding-bottom:calc(var(--kb,0px) + 14px);overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain}
+.qsh .qbox input,.qsh .qbox textarea{scroll-margin-bottom:calc(var(--kb,0px) + 22px);scroll-margin-top:64px}
 .qsh .qhd{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;position:sticky;top:-16px;background:var(--bg);padding:4px 0;z-index:2}
 .qsh .qhd b{font-size:17px;font-weight:800}
 .qsh .qx{border:0;background:var(--bg2);color:var(--tx);width:34px;height:34px;border-radius:50%;font-size:15px;line-height:34px;cursor:pointer;font-family:inherit}
