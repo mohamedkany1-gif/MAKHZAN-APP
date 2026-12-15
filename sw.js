@@ -2,7 +2,7 @@
 // Cache v258: بيفتح من الكاش فورًا وبيحدّث نفسه في الخلفية، وصور الكتالوج ليها كاش مستقل
 // عشان تحديث التطبيق ما يمسحش الصور، وتحديث الصورة ما يستناش تحديث التطبيق.
 
-const V = 'sigma-store-v402';
+const V = 'sigma-store-v405';
 
 const FILES = [
   'index.html','app.css','config.js','logo.png','iso.png',
@@ -118,7 +118,7 @@ self.addEventListener('fetch', event => {
 
     // ملفات التطبيق نفسها: الشبكة الأول بمهلة 1.2 ثانية، والكاش لو النت بطيء أو مقطوع.
     // كده أول فتحة بعد أي رفع بتشغّل الكود الجديد بدل القديم.
-    const shell = sameOrigin && /\.(js|css|html)$/.test(url.pathname);
+    const shell = sameOrigin && !media && /\.(js|css|html)$/.test(url.pathname);
     if (shell && cached) {
       try {
         const fresh = await withTimeout(net(), 1200);

@@ -426,8 +426,10 @@
   // صور المخزن بتتقرا من الباسكت بتاع سوبابيز (مش من جوه التطبيق)
   // الصور بتفضل في قاعدة البيانات (سوبابيز). التطبيق بيحفظها على الموبايل أول ما تنزل،
   // وبعد كده بيفتحها من الذاكرة الدائمة من غير نت
-  const IMG_BASE = 'https://zgxidkqkaaevuawchooc.supabase.co/storage/v1/object/public/equip-img/';
-  const IMG_REMOTE = IMG_BASE;
+  // ملفات الكتالوج (cat_img_*، equip_thumb، equip_media) بقت محلية جوه التطبيق نفسها —
+  // مفيش أي كود بيتنفّذ من باسكت التخزين. نفس الملفات بالظبط، نفس الشكل، مفيش طلب للباسكت.
+  const IMG_BASE = new URL('.', location.href).href;
+  const IMG_REMOTE = 'https://zgxidkqkaaevuawchooc.supabase.co/storage/v1/object/public/equip-img/';
   // صور الكتالوج شغالة (محمد عايز كل الصور تشتغل أوفلاين) — وتتقفل بس لو هو قفلها بنفسه
   const IMGS_ON = () => { try { return localStorage.getItem('eq_imgs') === '1'; } catch (x) { return false; } };
   const IMGS_SET = v => { try { v ? localStorage.setItem('eq_imgs', '1') : localStorage.removeItem('eq_imgs'); } catch (x) { } };

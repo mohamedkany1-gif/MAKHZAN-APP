@@ -600,8 +600,17 @@
   };
 
 
-  // الرفع بيتم بمفتاح البرنامج نفسه (من غير جلسة المستخدم) لأن الـ RLS بتسمح للأنون بس
-  // جوه الـAPK: الرفع بيتسلم للجزء الـnative فيكمل في الخلفية حتى لو خرج من التطبيق
+  // الرفع بيتم باسم المستخدم المسجّل (توكن الجلسة) — مش بمفتاح البرنامج العام.
+  // من غير جلسة مفيش رفع خالص: بنرفض ونقول للمستخدم يسجّل دخول تاني.
+  const NO_SESSION = 'مفيش جلسة دخول على الجهاز — سجّل دخول تاني وارفع الصورة';
+  // توكن الجلسة الحقيقي (access_token) — بيتجدد لوحده عن طريق supabase
+  DB.sessionToken = async function () {
+    try {
+      if (!sb || !sb.auth) return '';
+      const ss = (await sb.auth.getSession()).data.session;
+      return (ss && ss.access_token) ? String(ss.access_token) : '';
+    } catch (e) { return ''; }
+  };
   let UPW = 0;
   function upBadge() {
     try {
@@ -624,16 +633,13 @@
   const upRaw = async (path, blob) => {
     const C = window.ERP_CONFIG || {};
     const clean = String(path).replace(/^\/+/, '');
-    try {
-      if (window.MakhzanUp && window.MakhzanUp.queue && blob && blob.size) {
-        const b64 = await new Promise((res, rej) => { const f = new FileReader(); f.onload = () => res(String(f.result || '').split(',')[1] || ''); f.onerror = rej; f.readAsDataURL(blob); });
-        if (b64) { window.MakhzanUp.queue(clean, b64, C.SUPABASE_URL, C.SUPABASE_ANON_KEY); upBadge(); return path; }
-      }
-    } catch (e) { }
+    // كل رفع لازم يكون بتوكن جلسة المستخدم — المفتاح العام لوحده مبقاش مسموح بيه على الباسكت
+    const tok = await DB.sessionToken();
+    if (!tok) throw new Error(NO_SESSION);
     const u = C.SUPABASE_URL + '/storage/v1/object/equip-img/' + clean;
     const r = await fetch(u, {
       method: 'POST',
-      headers: { apikey: C.SUPABASE_ANON_KEY, Authorization: 'Bearer ' + C.SUPABASE_ANON_KEY, 'Content-Type': /\.webp$/i.test(clean) ? 'image/webp' : 'image/jpeg', 'x-upsert': 'true' },
+      headers: { apikey: C.SUPABASE_ANON_KEY, Authorization: 'Bearer ' + tok, 'Content-Type': /\.webp$/i.test(clean) ? 'image/webp' : 'image/jpeg', 'x-upsert': 'true' },
       body: blob
     });
     if (!r.ok) throw new Error('upload ' + r.status);
@@ -645,12 +651,16 @@
     return path;
   };
 
+  // نفس مسار الرفع متاح لباقي الملفات (صور المخزن الخارجي)
+  DB.upRaw = upRaw;
+
   // ---------- photos ----------
   DB.newPhotoName = function () { return 'ph/' + DB.ws + '/' + uid() + '.webp'; };
   // رفع في الخلفية: الحفظ ما بيستناش الرفع. لو النت قطع، الصورة بتتحط في الطابور وتترفع لوحدها
   DB.uploadPhotoBg = function (blob, name, dataUrl) {
     name = name || DB.newPhotoName();
-    return DB.uploadPhoto(blob, name).then(() => name).catch(() => {
+    return DB.uploadPhoto(blob, name).then(() => name).catch(e => {
+      try { if (e && e.message === NO_SESSION && window.APP && window.APP.toast) window.APP.toast(NO_SESSION, 7000); } catch (x) { }
       try { if (dataUrl) enq({ t: 'photos', id: name, op: 'photo', name, data: dataUrl }); } catch (e) { }
       try { offFire(); } catch (e) { }
       return name;
@@ -676,8 +686,8 @@
       const C = window.ERP_CONFIG || {};
       const name = String(path).replace(/^\/+/, '');
       // الحذف لازم يتم باسم المستخدم المسجّل (الجلسة)، مش بمفتاح البرنامج العام
-      let tok = C.SUPABASE_ANON_KEY;
-      try { const ss = (sb && sb.auth) ? (await sb.auth.getSession()).data.session : null; if (ss && ss.access_token) tok = ss.access_token; } catch (e) { }
+      const tok = await DB.sessionToken();
+      if (!tok) { try { if (window.APP && window.APP.toast) window.APP.toast(NO_SESSION, 7000); } catch (e) { } return false; }
       const r = await fetch(C.SUPABASE_URL + '/storage/v1/object/' + bucket, { method: 'DELETE', headers: { apikey: C.SUPABASE_ANON_KEY, Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json' }, body: JSON.stringify({ prefixes: [name] }) }).catch(() => null);
       // نتأكد إن الملف اختفى فعلاً — قبل كده كان السيرفر يرد تمام والملف يفضل مكانه
       let gone = false;

@@ -1,5 +1,5 @@
 (function () {
-  window.APP_VER = 'v402';
+  window.APP_VER = 'v405';
   const e = U.e, app = document.getElementById('app');
   const S = { items: [], ids: [], docs: [], lines: [], settings: {}, F: null, filter: 'all', q: '', iq: '', itype: '', sq: '', tplOpen: false };
   const A = window.A = window.A || {};
@@ -2232,15 +2232,26 @@ ${dev ? '' : '<div class=lgl><span onclick="A.forgot()">كلم مدير المخ
   };
   [150, 400, 800, 1400, 2200, 3200, 4500].forEach(t => setTimeout(killLaunchCard, t));
 
-  // ---- ارتفاع الكيبورد للشيتات (بصري بس: مش بيلمس أي ضغط ولا أي scroll) ----
+  // ---- ارتفاع الكيبورد للشيتات ولشاشة الدخول (مش بيلمس أي ضغط) ----
   (function () {
     const vv = window.visualViewport;
     if (!vv) return; // مفيش visualViewport: --kb يفضل 0 والسلوك زي ما هو
     const root = document.documentElement;
+    // شاشة الدخول: لو زرار الدخول وقع تحت الكيبورد بنزحلق الشاشة بمقدار اللي اتقطع بس
+    const keepBtn = () => {
+      try {
+        const p = document.querySelector('.lgp'); if (!p) return;
+        const b = p.querySelector('.lgb'); if (!b) return;
+        const vh = vv ? vv.height : (window.innerHeight || 0);
+        const over = Math.ceil(b.getBoundingClientRect().bottom - (vh - 12));
+        if (over > 0) p.scrollTop += over;
+      } catch (x) { }
+    };
     const setKb = () => {
       try {
         const h = Math.round((window.innerHeight || 0) - vv.height - (vv.offsetTop || 0));
         root.style.setProperty('--kb', (h > 0 ? h : 0) + 'px');
+        keepBtn();
       } catch (x) { }
     };
     vv.addEventListener('resize', setKb);

@@ -1550,7 +1550,8 @@ ${jardPaper(false)}
     H().toast('اتحفظ ✓');
     extPage();
   });
-  // صور الخارجي بتترفع على باسكت equip-img (اللي شغال ومفتوح للكتابة) وترجع لينك عام كامل
+  // صور الخارجي بتترفع على باسكت equip-img باسم المستخدم المسجّل (توكن الجلسة)،
+  // على مسار ph/<workspace_id>/... زي باقي الصور، وبترجع لينك عام كامل
   const extDelFile = async url => {
     try {
       if (!url) return;
@@ -1560,12 +1561,14 @@ ${jardPaper(false)}
     } catch (x) { }
   };
   const extUpload = async dataUrl => {
-    const C = window.ERP_CONFIG || {}, K = C.SUPABASE_ANON_KEY, SB = C.SUPABASE_URL;
-    if (!K || !SB) throw new Error('no config');
+    const C = window.ERP_CONFIG || {}, SB = C.SUPABASE_URL;
+    if (!SB) throw new Error('no config');
+    const ws = (window.DB && DB.ws) || '';
+    if (!ws) throw new Error('مفيش مساحة عمل — سجّل دخول تاني');
     const bl = await (await fetch(dataUrl)).blob();
-    const nm = 'photos/ext/' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8) + '.jpg';
-    const r = await fetch(SB + '/storage/v1/object/equip-img/' + nm, { method: 'POST', headers: { Authorization: 'Bearer ' + K, 'Content-Type': 'image/jpeg', 'x-upsert': 'true' }, body: bl });
-    if (!r.ok) throw new Error('upload ' + r.status);
+    const nm = 'ph/' + ws + '/ext' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8) + '.jpg';
+    if (!DB.upRaw) throw new Error('الرفع مش متاح دلوقتي');
+    await DB.upRaw(nm, bl);
     const full = SB + '/storage/v1/object/public/equip-img/' + nm;
     try { if (DB.pbSave) DB.pbSave(full, bl); } catch (x) { }
     return full;

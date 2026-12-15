@@ -139,7 +139,7 @@ input[type=file]{padding:10px;font-size:13px}
 
 /* ---- login / lock ---- */
 body.lg{background:var(--bg)}
-.lgp{position:fixed;inset:0;max-width:520px;margin:0 auto;background:var(--bg);color:var(--tx);overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch}
+.lgp{position:fixed;inset:0;bottom:auto;height:calc(100% - var(--kb,0px));max-width:520px;margin:0 auto;background:var(--bg);color:var(--tx);overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch}
 .lgp .ring{display:none}
 .lglogo{position:absolute;left:50%;top:22%;width:96px;height:96px;transform:translate(-50%,-50%);border-radius:28px;background:#fff;display:flex;align-items:center;justify-content:center}
 .lglogo img{height:62px;display:block}
@@ -787,6 +787,7 @@ img[data-miss]{animation:none}
 .lgp.lk .lkx{position:static;margin-top:20px;bottom:auto;font-size:13px;font-weight:700;color:#556070;text-align:center;cursor:pointer}
 /* شاشة الاسم وكلمة السر بنفس الكارت */
 .lgp.lkc2 .lgf{position:static;left:auto;right:auto;top:auto;display:flex;flex-direction:column;gap:12px;margin:0}
+.lgp.lkc2{justify-content:center;justify-content:safe center}
 .lgp.lkc2 .lgf input{height:54px;border-radius:14px;background:#fff;border:1px solid #CBD3DF;color:#0F1B2D;font-size:16px;padding:0 16px;margin:0}
 .lgp.lkc2 .lgb{height:54px;border-radius:14px;background:#F59E0B;color:#0F1B2D;font-weight:800;font-size:17px;display:flex;align-items:center;justify-content:center;margin-top:4px;cursor:pointer;box-shadow:none;border:0}
 .lgp.lkc2 .lgl{display:flex;justify-content:center;font-size:13px;color:#556070;margin-top:12px}
