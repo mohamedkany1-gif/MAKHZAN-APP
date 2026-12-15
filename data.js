@@ -172,15 +172,33 @@
   // login by NAME: the name maps to an internal email behind the scenes (Arabic names are hex-encoded)
   DB.nameToEmail = function (name) {
     name = String(name || '').trim().toLowerCase(); if (name.includes('@')) return name;
-    // أسماء مختصرة للدخول: اكتب KANY بدل الإيميل (يتظبط من config.js لو حبيت)
-    const AL = Object.assign({ kany: 'kanywork1@gmail.com' }, (C.LOGIN_ALIAS || {}));
+    // مفيش أي إيميل حقيقي في الملف المنشور: الاسم بيتحوّل لإيميل داخلي،
+    // والأسماء الخاصة (زي KANY) بتيجي من دالة على السيرفر وقت الدخول (DB.emailFor).
+    const AL = Object.assign({}, (C.LOGIN_ALIAS || {}));
     if (AL[name]) return String(AL[name]).trim().toLowerCase();
     if (/^[a-z0-9._-]+$/.test(name)) return name + '@sigma-store.app';
     return 'u' + Array.from(new TextEncoder().encode(name)).map(b => b.toString(16).padStart(2, '0')).join('') + '@sigma-store.app';
   };
+  // الإيميل اللي بيتسجّل بيه الدخول. مفيش إيميل حقيقي في الكود:
+  // أول حاجة بنسأل السيرفر (دالة login_email)، ولو مش موجودة أو مفيش نت بنرجع للقاعدة العادية.
+  DB.emailFor = async function (name) {
+    const nm = String(name || '').trim();
+    if (nm.indexOf('@') > 0) return nm.toLowerCase();
+    const key = 'sg_em_' + nm.toLowerCase();
+    try { const v = localStorage.getItem(key); if (v && v.indexOf('@') > 0) return v; } catch (e) { }
+    try {
+      const r = await Promise.race([
+        sb.rpc('login_email', { p_name: nm }),
+        new Promise(res => setTimeout(() => res(null), 2500))
+      ]);
+      const em = r && !r.error && typeof r.data === 'string' ? String(r.data).trim() : '';
+      if (em && em.indexOf('@') > 0) { try { localStorage.setItem(key, em); } catch (e) { } return em.toLowerCase(); }
+    } catch (e) { }
+    return DB.nameToEmail(nm);
+  };
   DB.login = async function (name, password) {
     if (!cloud) return;
-    const r = await sb.auth.signInWithPassword({ email: DB.nameToEmail(name), password });
+    const r = await sb.auth.signInWithPassword({ email: await DB.emailFor(name), password });
     if (r.error) {
       // only a real rejection of the name/password says "wrong"; a network error, timeout, rate limit or server error is not a wrong password
       const st = r.error.status, bad = (st === 400 || st === 401 || st === 403 || st === 422) && r.error.name !== 'AuthRetryableFetchError';
@@ -630,9 +648,19 @@
       }, 800);
     } catch (e) { }
   }
+  // حد أقصى 10 ميجا، ولازم يكون صورة فعلاً — رسالة عربية واضحة بدل ما يترفع أي حاجة
+  const MAX_UP = 10 * 1024 * 1024;
+  const chkImg = blob => {
+    if (!blob || !blob.size) throw new Error('مفيش صورة تترفع');
+    const t = String(blob.type || '').toLowerCase();
+    if (!t) throw new Error('الملف ده مش صورة — اختار صورة من الكاميرا أو المعرض');
+    if (t.indexOf('image/') !== 0) throw new Error('الملف ده مش صورة — اختار صورة (JPG أو PNG أو WebP)');
+    if (blob.size > MAX_UP) throw new Error('الصورة أكبر من 10 ميجا — صغّرها وجرّب تاني');
+  };
   const upRaw = async (path, blob) => {
     const C = window.ERP_CONFIG || {};
     const clean = String(path).replace(/^\/+/, '');
+    chkImg(blob);
     // كل رفع لازم يكون بتوكن جلسة المستخدم — المفتاح العام لوحده مبقاش مسموح بيه على الباسكت
     const tok = await DB.sessionToken();
     if (!tok) throw new Error(NO_SESSION);
@@ -667,6 +695,7 @@
     });
   };
   DB.uploadPhoto = async function (blob, name0) {
+    chkImg(blob);
     const name = name0 || 'ph/' + DB.ws + '/' + uid() + '.jpg';
     if (!cloud) { const url = await new Promise(r => { const f = new FileReader(); f.onload = () => r(f.result); f.readAsDataURL(blob); }); D.photos[name] = url; persist(); return name; }
     if (DB.offline()) {
@@ -679,6 +708,32 @@
     try { KV.put('pb2:' + name, blob); } catch (x) { }
     return name;
   };
+  // تفريغ أي صف في قاعدة البيانات لسه بيشاور على نفس مسار الصورة (أمان زيادة بعد الحذف)
+  DB.clearPhotoRefs = async function (path) {
+    const cols = [['equipment', 'image_path'], ['items', 'photo_path'], ['documents', 'photo_path']];
+    let n = 0;
+    for (let i = 0; i < cols.length; i++) {
+      const t = cols[i][0], c = cols[i][1];
+      let rows = [];
+      try { rows = (DB.cache ? DB.cache(t) : []) || []; } catch (e) { rows = []; }
+      for (const r of rows) {
+        if (!r || r.deleted_at) continue;
+        const v = r[c];
+        if (v == null) continue;
+        let arr = null;
+        if (Array.isArray(v)) arr = v.slice();
+        else if (typeof v === 'string' && v.charAt(0) === '[') { try { const p2 = JSON.parse(v); if (Array.isArray(p2)) arr = p2; } catch (e) { } }
+        let hit = false;
+        if (arr) { if (arr.indexOf(path) >= 0) { arr = arr.filter(x => x !== path); hit = true; } }
+        else if (String(v) === path) hit = true;
+        if (!hit) continue;
+        const row = Object.assign({}, r);
+        row[c] = arr ? (arr.length ? (arr.length === 1 ? arr[0] : JSON.stringify(arr)) : null) : null;
+        try { await DB.save(t, row); n++; } catch (e) { }
+      }
+    }
+    return n;
+  };
   // Delete a stored photo/file with the signed-in session (not the public key).
   DB.delFile = async function (bucket, path) {
     try {
@@ -688,15 +743,53 @@
       // الحذف لازم يتم باسم المستخدم المسجّل (الجلسة)، مش بمفتاح البرنامج العام
       const tok = await DB.sessionToken();
       if (!tok) { try { if (window.APP && window.APP.toast) window.APP.toast(NO_SESSION, 7000); } catch (e) { } return false; }
-      const r = await fetch(C.SUPABASE_URL + '/storage/v1/object/' + bucket, { method: 'DELETE', headers: { apikey: C.SUPABASE_ANON_KEY, Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json' }, body: JSON.stringify({ prefixes: [name] }) }).catch(() => null);
-      // نتأكد إن الملف اختفى فعلاً — قبل كده كان السيرفر يرد تمام والملف يفضل مكانه
-      let gone = false;
+      const base = C.SUPABASE_URL + '/storage/v1/object/';
+      const H = { apikey: C.SUPABASE_ANON_KEY, Authorization: 'Bearer ' + tok };
+      // 1) الحكم من رد طلب الحذف نفسه — مش من اللينك العام
+      let r = null;
       try {
-        const v = await fetch(C.SUPABASE_URL + '/storage/v1/object/public/equip-img/' + name + '?v=' + Date.now(), { cache: 'no-store' });
-        gone = !v.ok;
-      } catch (e) { gone = false; }
-      if (gone) { try { KV.put('pb2:' + name, null); } catch (x) { } }
-      return gone;
+        r = await fetch(base + bucket, { method: 'DELETE', headers: Object.assign({ 'Content-Type': 'application/json' }, H), body: JSON.stringify({ prefixes: [name] }) });
+      } catch (e) { r = null; }
+      if (!r || !r.ok) {
+        try { if (window.APP && window.APP.toast) window.APP.toast('الصورة ما اتحذفتش من السيرفر — جرّب تاني', 7000); } catch (e) { }
+        return false;
+      }
+      // 2) تأكيد بالملف نفسه بجلسة المستخدم (شغال سواء القراءة عامة أو لأ)
+      let gone = true;
+      try {
+        const v = await fetch(base + 'authenticated/' + bucket + '/' + name + '?t=' + Date.now(), { method: 'HEAD', headers: H, cache: 'no-store' });
+        if (v && v.ok) gone = false;
+        else if (v && (v.status === 400 || v.status === 404)) gone = true;
+      } catch (e) { gone = true; }
+      if (!gone) {
+        try { if (window.APP && window.APP.toast) window.APP.toast('الصورة لسه موجودة على السيرفر — جرّب تاني', 7000); } catch (e) { }
+        return false;
+      }
+      // 3) مسح كل النسخ المحلية والكاش عشان الصورة ما ترجعش تبان
+      try { await KV.put('pb2:' + name, null); } catch (e) { }
+      try { localStorage.removeItem('ph:' + name); } catch (e) { }
+      try { delete urlCache[name]; } catch (e) { }
+      try { delete OBJURL[name]; } catch (e) { }
+      try {
+        for (let i = 0; i < localStorage.length; i++) {
+          const k = localStorage.key(i) || '';
+          if (k.indexOf('phidp:') === 0 && localStorage.getItem(k) === name) { try { DB.phIdDel(k.slice(6)); } catch (e) { } }
+        }
+      } catch (e) { }
+      try {
+        if (window.caches && caches.keys) {
+          const want = base + 'public/' + bucket + '/' + name;
+          const keys = await caches.keys();
+          for (const ck of keys) {
+            const c = await caches.open(ck);
+            const rqs = await c.keys();
+            for (const rq of rqs) { if (rq.url.indexOf(want) === 0) await c.delete(rq); }
+          }
+        }
+      } catch (e) { }
+      // 4) أي صف لسه بيشاور على المسار يتفضّى
+      try { await DB.clearPhotoRefs(name); } catch (e) { }
+      return true;
     } catch (x) { return false; }
   };
 
