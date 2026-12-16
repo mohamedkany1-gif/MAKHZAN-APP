@@ -629,6 +629,14 @@
       return (ss && ss.access_token) ? String(ss.access_token) : '';
     } catch (e) { return ''; }
   };
+  // الـrefresh token — الجسر الـnative بيجدّد بيه التوكن لوحده وهو في الخلفية
+  DB.refreshToken = async function () {
+    try {
+      if (!sb || !sb.auth) return '';
+      const ss = (await sb.auth.getSession()).data.session;
+      return (ss && ss.refresh_token) ? String(ss.refresh_token) : '';
+    } catch (e) { return ''; }
+  };
   let UPW = 0;
   function upBadge() {
     try {
@@ -664,6 +672,20 @@
     // كل رفع لازم يكون بتوكن جلسة المستخدم — المفتاح العام لوحده مبقاش مسموح بيه على الباسكت
     const tok = await DB.sessionToken();
     if (!tok) throw new Error(NO_SESSION);
+    // جوه الـAPK: الرفع بيتسلم للجزء الـnative فيكمّل في الخلفية — بشرط إن الجسر نسخة 2
+    // (النسخة 2 هي اللي بتاخد توكن الجلسة؛ النسخ القديمة كانت بتبعت المفتاح العام، فبنتجاهلها
+    //  وبنرفع من الصفحة زي v406).
+    try {
+      if (window.MakhzanUp && typeof window.MakhzanUp.ver === 'function' && window.MakhzanUp.ver() >= 2
+        && typeof window.MakhzanUp.queue === 'function' && blob && blob.size) {
+        const b64 = await new Promise((res, rej) => { const f = new FileReader(); f.onload = () => res(String(f.result || '').split(',')[1] || ''); f.onerror = rej; f.readAsDataURL(blob); });
+        if (b64) {
+          window.MakhzanUp.queue(clean, b64, C.SUPABASE_URL, C.SUPABASE_ANON_KEY, tok, await DB.refreshToken());
+          upBadge();
+          return path;
+        }
+      }
+    } catch (e) { }
     const u = C.SUPABASE_URL + '/storage/v1/object/equip-img/' + clean;
     const r = await fetch(u, {
       method: 'POST',

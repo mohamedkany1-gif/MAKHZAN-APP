@@ -30,7 +30,7 @@ public class BgUpload {
     public BgUpload(Context c) { this.ctx = c.getApplicationContext(); }
 
     @JavascriptInterface
-    public void queue(String name, String b64, String url, String key) {
+    public void queue(String name, String b64, String url, String key, String access, String refresh) {
         try {
             if (name == null || b64 == null || url == null) return;
             SharedPreferences sp = ctx.getSharedPreferences("upq", Context.MODE_PRIVATE);
@@ -40,6 +40,8 @@ public class BgUpload {
             o.put("b64", b64);
             o.put("url", url);
             o.put("key", key == null ? "" : key);
+            o.put("access", access == null ? "" : access);
+            o.put("refresh", refresh == null ? "" : refresh);
             o.put("try", 0);
             n = n + 1;
             sp.edit()
@@ -52,6 +54,10 @@ public class BgUpload {
             else ctx.startService(i);
         } catch (Throwable t) { }
     }
+
+    /** إصدار الجسر. الصفحة بتستخدمه عشان تعرف إن النسخة دي بتاخد توكن الجلسة (6 باراميترات). */
+    @JavascriptInterface
+    public int ver() { return 2; }
 
     @JavascriptInterface
     public String status() {
@@ -131,20 +137,20 @@ public class BgUpload {
                 }
                 if (idx < 0 || raw == null) return;
                 boolean ok = false;
+                JSONObject o = null;
                 try {
-                    JSONObject o = new JSONObject(raw);
-                    ok = send(c, o.getString("name"), o.getString("b64"), o.getString("url"), o.getString("key"));
+                    o = new JSONObject(raw);
+                    ok = send(c, o);
                 } catch (Throwable t) { ok = false; }
-                if (ok) {
-                    BgUpload.drop(c, idx);
+                if (ok || o == null) {
+                    BgUpload.drop(c, idx);   // نجح، أو عنصر تالف مش مقروء
                 } else {
                     int tries = 0;
-                    try { tries = new JSONObject(raw).optInt("try", 0) + 1; } catch (Throwable t) { }
+                    try { tries = o.optInt("try", 0) + 1; } catch (Throwable t) { }
                     if (tries >= 6) {
                         BgUpload.drop(c, idx);
                     } else {
                         try {
-                            JSONObject o = new JSONObject(raw);
                             o.put("try", tries);
                             sp.edit().putString("q" + idx, o.toString()).apply();
                         } catch (Throwable t) { }
@@ -154,7 +160,97 @@ public class BgUpload {
             }
         }
 
-        private boolean send(Context c, String name, String b64, String base, String key) {
+        /** رفع واحد بجلسة المستخدم: بيجدّد التوكن الأول لو محتاج، ولو التجديد فشل بيرجع false
+         *  والعنصر بيفضل في الطابور لحد ما يجي دور تاني. مفيش رفع بتوكن منتهي. */
+        private boolean send(Context c, JSONObject o) {
+            String name = "", base = "", key = "", access = "", refresh = "", b64 = "";
+            try {
+                name = o.getString("name");
+                b64 = o.getString("b64");
+                base = o.getString("url");
+                key = o.optString("key", "");
+                access = o.optString("access", "");
+                refresh = o.optString("refresh", "");
+            } catch (Throwable t) { return false; }
+
+            if (needRefresh(access)) {
+                String[] nt = refreshToken(base, key, refresh);
+                if (nt == null) return false;   // نسيبها في الطابور ونجرب بعدين
+                access = nt[0];
+                if (nt[1] != null && nt[1].length() > 0) refresh = nt[1];
+                try { o.put("access", access); o.put("refresh", refresh); } catch (Throwable t) { }
+            }
+
+            int code = upload(c, name, b64, base, key, access);
+            if (code == 401 || code == 403) {
+                // التوكن اتلغى أو انتهى والساعة باظت: تجديد واحد ومحاولة تانية
+                String[] nt = refreshToken(base, key, refresh);
+                if (nt == null) return false;
+                access = nt[0];
+                if (nt[1] != null && nt[1].length() > 0) refresh = nt[1];
+                try { o.put("access", access); o.put("refresh", refresh); } catch (Throwable t) { }
+                code = upload(c, name, b64, base, key, access);
+            }
+            return code >= 200 && code < 300;
+        }
+
+        /** التوكن منتهي أو قرب ينتهي؟ (بنقرا exp من غير أي مكتبات) */
+        private static boolean needRefresh(String jwt) {
+            if (jwt == null || jwt.length() == 0) return true;
+            try {
+                String[] p = jwt.split("\\.");
+                if (p.length < 2) return true;
+                byte[] raw = Base64.decode(p[1], Base64.URL_SAFE | Base64.NO_WRAP | Base64.NO_PADDING);
+                JSONObject b = new JSONObject(new String(raw, "UTF-8"));
+                long exp = b.optLong("exp", 0);
+                if (exp <= 0) return true;
+                return (exp * 1000L) < (System.currentTimeMillis() + 60000L);
+            } catch (Throwable t) {
+                return true;
+            }
+        }
+
+        /** تجديد التوكن: POST /auth/v1/token?grant_type=refresh_token — بيرجع [access, refresh] أو null */
+        private static String[] refreshToken(String base, String key, String rt) {
+            HttpURLConnection con = null;
+            try {
+                if (base == null || base.length() == 0 || rt == null || rt.length() == 0) return null;
+                URL u = new URL(base + "/auth/v1/token?grant_type=refresh_token");
+                con = (HttpURLConnection) u.openConnection();
+                con.setRequestMethod("POST");
+                con.setDoOutput(true);
+                con.setConnectTimeout(15000);
+                con.setReadTimeout(20000);
+                con.setRequestProperty("apikey", key == null ? "" : key);
+                con.setRequestProperty("Content-Type", "application/json");
+                JSONObject body = new JSONObject();
+                body.put("refresh_token", rt);
+                OutputStream os = con.getOutputStream();
+                os.write(body.toString().getBytes("UTF-8"));
+                os.flush();
+                os.close();
+                int code = con.getResponseCode();
+                if (code < 200 || code >= 300) return null;
+                java.io.InputStream is = con.getInputStream();
+                java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+                byte[] buf = new byte[4096];
+                int r;
+                while ((r = is.read(buf)) > 0) bo.write(buf, 0, r);
+                is.close();
+                JSONObject j = new JSONObject(new String(bo.toByteArray(), "UTF-8"));
+                String at = j.optString("access_token", "");
+                if (at == null || at.length() == 0) return null;
+                String nrt = j.optString("refresh_token", rt);
+                return new String[]{at, nrt};
+            } catch (Throwable t) {
+                return null;
+            } finally {
+                try { if (con != null) con.disconnect(); } catch (Throwable t) { }
+            }
+        }
+
+        /** الرفع الفعلي — بيرجع كود HTTP (0 لو حصل خطأ في الشبكة) */
+        private int upload(Context c, String name, String b64, String base, String key, String access) {
             HttpURLConnection con = null;
             try {
                 byte[] bytes = Base64.decode(b64, Base64.DEFAULT);
@@ -166,7 +262,7 @@ public class BgUpload {
                 con.setConnectTimeout(20000);
                 con.setReadTimeout(60000);
                 con.setRequestProperty("apikey", key);
-                con.setRequestProperty("Authorization", "Bearer " + key);
+                con.setRequestProperty("Authorization", "Bearer " + access);
                 con.setRequestProperty("Content-Type", name != null && name.toLowerCase().endsWith(".webp") ? "image/webp" : "image/jpeg");
                 con.setRequestProperty("x-upsert", "true");
                 OutputStream os = con.getOutputStream();
@@ -180,10 +276,9 @@ public class BgUpload {
                 }
                 os.flush();
                 os.close();
-                int code = con.getResponseCode();
-                return code >= 200 && code < 300;
+                return con.getResponseCode();
             } catch (Throwable t) {
-                return false;
+                return 0;
             } finally {
                 try { if (con != null) con.disconnect(); } catch (Throwable t) { }
             }
