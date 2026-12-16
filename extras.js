@@ -807,8 +807,8 @@ ${jardPaper(false)}
     } finally { SEED_MIGRATING = false; }
   }
   X.seedMigrate = () => seedMigrate(false);
-  // تصليح: أي معدة اتنقلت من غير حركة رصيد ابتدائي تاخد عددها
-  const seedQtyFixed = () => !!((S().settings || {}).seedQtyFixed);
+  // اتقفل: الرصيد الافتتاحي بقى في ext_items.qty_sheet — ممنوع أي حركة استلام افتتاحية
+  const seedQtyFixed = () => true;
   async function seedQtyRepair() {
     if (!seedMigrated() || seedQtyFixed() || !CLOUD()) return;
     try {
@@ -834,7 +834,7 @@ ${jardPaper(false)}
   X.seedQtyRepair = () => seedQtyRepair();
   // تصليح مرة واحدة: أي صنف عنده حركات بس مفيهوش أي استلام → يتعمله رصيد ابتدائي من الشيت
   // من غير أي حقل note (ده اللي كان بيخلي الإدخال يفشل في صمت)
-  const seedOpenFixed = () => !!((S().settings || {}).seedOpenFixed);
+  const seedOpenFixed = () => true; // اتقفل: ممنوع حركة استلام افتتاحية
   async function seedOpenRepair() {
     if (!seedMigrated() || seedOpenFixed() || !CLOUD()) return;
     try {
@@ -1152,34 +1152,22 @@ ${jardPaper(false)}
     };
     document.body.appendChild(o);
   };
-  // العدد اللي في شاشة التعديل = الرصيد الافتتاحي: حركة دخول واحدة بتتعدّل بدل ما تتكرر
+  // العدد اللي في شاشة التعديل = كمية الشيت المحفوظة في الداتابيز (مفيش حركة افتتاحية)
   const qOpen = it => {
     try {
-      const a = (exMoves() || []).filter(m => m && m.item_id === it.id && m.type === 'entry');
-      a.sort((x, y) => String(x.moved_on || '').localeCompare(String(y.moved_on || '')) || ((+x.ts || 0) - (+y.ts || 0)));
-      if (a.length) return +a[0].qty || 0;
+      if (it && it.qty_sheet !== undefined) return +it.qty_sheet || 0;
+      if (it && it.seed_key) return seedQtyOf(it.seed_key);
     } catch (x) { }
-    return exStock(it.id);
+    return 0;
   };
+  // تعديل العدد = تعديل كمية الشيت على الصنف نفسه في ext_items — مش حركة
   async function exSetOpeningQty(id, name, q) {
     try {
-      const a = (exMoves() || []).filter(m => m && m.item_id === id && m.type === 'entry');
-      a.sort((x, y) => String(x.moved_on || '').localeCompare(String(y.moved_on || '')) || ((+x.ts || 0) - (+y.ts || 0)));
-      const cur = a[0];
-      if (q > 0) {
-        if (cur) {
-          const row = Object.assign({}, cur, { qty: q });
-          await DB.save('ext_moves', row);
-          EXC.moves = (EXC.moves || []).map(m => m.id === row.id ? row : m);
-        } else {
-          const mv = { id: DB.uid(), item_id: id, name: name, type: 'entry', qty: q, moved_on: U.today(), ts: Date.now() };
-          await DB.save('ext_moves', mv);
-          EXC.moves = [mv].concat(EXC.moves || []);
-        }
-      } else if (cur) {
-        await DB.remove('ext_moves', cur.id);
-        EXC.moves = (EXC.moves || []).filter(m => m.id !== cur.id);
-      }
+      const it = (exItems() || []).find(x => x.id === id);
+      if (!it) return false;
+      const row = Object.assign({}, it, { qty_sheet: (+q || 0) });
+      await DB.save('ext_items', row);
+      EXC.items = (EXC.items || []).map(x => x.id === id ? row : x);
       return true;
     } catch (x) { try { H().toast('العدد مش اتحفظ: ' + String((x && x.message) || x).slice(0, 80), 8000); } catch (y) { } return false; }
   }
@@ -1419,14 +1407,33 @@ ${jardPaper(false)}
       return idx >= 0 ? (+EXT_SEED[idx].qty || 0) : 0;
     } catch (x) { return 0; }
   };
+  // نقطة البداية: كمية الشيت في ext_items.qty_sheet.
+  // أي حركة اتعملت قبل اللحظة دي تاريخ قديم مسجّل في الشيت خلاص — مبتتحسبش تاني (عشان الرصيد يطلع = الشيت).
+  // اللي بيتحسب بس: الحركات اللي المستخدم بيعملها من التطبيق بعد التحديث.
+  const QTY_CUTOVER = Date.parse('2026-12-16T12:30:00+02:00');
+  const mvTime = m => {
+    if (!m) return 0;
+    const t = +(m.ts || 0);
+    if (t > 0) return t;
+    let c = String(m.created_at || '').trim().replace(' ', 'T');
+    if (/[+-]\d{2}$/.test(c)) c += ':00';
+    const v = c ? Date.parse(c) : 0;
+    return isNaN(v) ? 0 : v;
+  };
+  const QTY_FROM_DAY = '2026-12-16'; // أي حركة تاريخها قبل كده = تاريخ قديم مسجّل في الشيت
+  const isNewMv = m => !!m && mvTime(m) >= QTY_CUTOVER && String(m.moved_on || '') >= QTY_FROM_DAY;
   const exStock = id => {
-    const mvs = (exMoves() || []).filter(m => m && m.item_id === id);
+    const mvs = (exMoves() || []).filter(m => m && m.item_id === id && isNewMv(m));
     let net = 0;
+    // الرصيد = كمية الشيت + الاستلامات − الصرف (الحركات الجديدة بس)
+    // مفيش أي رصيد افتتاحي ومفيش حركة افتتاحية: الكمية نفسها هي نقطة البداية
     mvs.forEach(m => { net += (m.type === 'entry' ? 1 : -1) * (+m.qty || 0); });
-    // مفيش أي حركة مسجلة على الصنف؟ يبقى الرصيد من شيت الإكسل (الباندل) — أول ما تبقى فيه حركة، الحركات هي الحقيقة
-    if (!mvs.some(m => m && m.type === 'entry')) {
-      const it = (exItems() || []).find(x => x.id === id);
-      if (it && it.seed_key) net += seedQtyOf(it.seed_key);
+    const it = (exItems() || []).find(x => x.id === id);
+    if (it) {
+      if (it.qty_sheet === undefined) {
+        // احتياطي مؤقت: نسخة قديمة محفوظة على الموبايل لسه ما نزّلتش العمود الجديد
+        if (it.seed_key) net += seedQtyOf(it.seed_key);
+      } else net += (+it.qty_sheet || 0);
     }
     return net;
   };
@@ -1440,6 +1447,8 @@ ${jardPaper(false)}
     return `<div class=eqc data-s="${e(exHay(r))}" onclick="A.go('#/ext/item/${r.id}')">${im}<b>${e(r.name_ar || '')}${r.name_en ? ` - <bdi dir=ltr style="color:#6b7790;font-weight:600;font-size:13px;display:inline-block;max-width:100%">${e(r.name_en)}</bdi>` : ''}</b>${r.category ? `<div class=sm style="font-size:12px;color:#6b7790;margin-top:2px">${e(r.category)}</div>` : ''}${dimsOf(r) ? `<div dir=ltr style="font-size:11.5px;color:#6b7790;margin-top:2px;text-align:right;unicode-bidi:isolate">${e(dimsOf(r))}</div>` : ''}<div style="margin-top:6px">${b}</div><div class="acts2 exacts" style="margin:8px 0 0"><button class="btn sm" style="margin:0" onclick="event.stopPropagation();A.exMoveId('${r.id}','entry')">استلام</button><button class="btn sm sec" style="margin:0" onclick="event.stopPropagation();A.exMoveId('${r.id}','delivery')">صرف</button></div></div>`;
   };
   A.exMoveId = (id, type) => { X.exMode = false; exQtySheet(id, type || 'entry'); };
+  // الحذف للمدير بس: أي حد مش أدمن (أو مش داخل بحساب) مش بيشوف الزرار ومش بيقدر ينفذ الحذف
+  const ADM = () => !!DB.isAdmin;
   function exItemPage(id) {
     const it = (exItems() || []).find(x => x.id === id);
     if (!it) { page('الصنف', '', '<div class=card>الصنف مش موجود.<div style="margin-top:10px"><span class=chip onclick="A.go(\'#/ext/list\')">رجوع للأصناف</span></div></div>', 'ext'); return; }
@@ -1462,7 +1471,7 @@ ${jardPaper(false)}
       <div class=qbal><div class=qtop><span class=sm2>الرصيد في الخارجي</span><b class="${net < 0 ? 'neg' : ''}">${net}</b></div><div class=acts2 style="margin:0"><button class="btn sm" style="margin:0" onclick="A.exMoveId('${it.id}','entry')">استلام كمية</button><button class="btn sm sec" style="margin:0" onclick="A.exMoveId('${it.id}','delivery')">صرف كمية</button></div></div></div>
       ${dscLine}<div class=card><div class=hd><b>حركات الصنف</b><span class=sm>${mv.length}</span></div>${rows}</div>
       <div class=card style="padding:12px"><button class=btn style="margin:0;width:100%" onclick="A.exItemEdit('${it.id}')">عدّل البيانات</button></div>
-      <div class=card><button class="btn red" style="margin:0;width:100%" onclick="A.exItemDel('${it.id}',1)">حذف الصنف</button></div>`, 'ext');
+      ${ADM() ? '<div class=card><button class="btn red" style="margin:0;width:100%" onclick="A.exItemDel(\'' + it.id + '\',1)">حذف الصنف</button></div>' : ''}`, 'ext');
   }
   const EXWH_CODES = (U.EXWH_LOCS || []).map(l => l.code);
   const exDocs = () => (S().docs || []).filter(d => String(d.doc_type || '') === 'extwh' || EXWH_CODES.indexOf(String(d.wo_type || '')) >= 0 || String(d.warehouse_name || '').indexOf('خارجي') >= 0);
@@ -1619,8 +1628,14 @@ ${jardPaper(false)}
     } finally { EXDL = false; }
   });
   A.exItemDel = (id, back) => G(async () => {
+    if (!ADM()) { H().toast('حذف الصنف للمدير بس', 3500); return; }
     const okDel = await new Promise(res => A.askCode('حذف الصنف', 'الصنف هيتشال نهائي من قاعدة البيانات، ومش هينفع ترجّعه.', () => res(true), () => res(false)));
     if (!okDel) return;
+    // السحابة: الحذف على السيرفر الأول — مفيش أي شيل محلي قبل ما ينجح
+    if (CLOUD()) {
+      try { await DB.hardDel('ext_items', id); }
+      catch (e) { H().toast('مش قادر يحذف من السيرفر — الصنف زي ما هو', 4000); return; }
+    }
     const victim = (EXC.items || []).find(x => x.id === id) || {};
     const y = window.scrollY || 0;
     EXC.items = (EXC.items || []).filter(x => x.id !== id); EXC.hydrated = true;
@@ -1632,11 +1647,7 @@ ${jardPaper(false)}
     const back2 = () => { try { window.scrollTo(0, y); } catch (x) { } };
     requestAnimationFrame(back2); setTimeout(back2, 60); setTimeout(back2, 200); }
     if (window.Local) { window.Local.ns('ext'); setTimeout(() => { try { window.Local.sync().catch(() => { }); } catch (x) { } }, 500); }
-    if (CLOUD()) {
-      DB.hardDel('ext_items', id).catch(() => { H().toast('مش قادر يحذف من السيرفر'); exLoadItems().then(() => exListPage()).catch(() => { }); });
-    } else {
-      lsSet(EXI, lsGet(EXI).filter(x => x.id !== id));
-    }
+    if (!CLOUD()) { lsSet(EXI, lsGet(EXI).filter(x => x.id !== id)); }
   });
   X.ext = extPage;
 
