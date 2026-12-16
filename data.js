@@ -9,6 +9,9 @@
   const TEST = !!C.TEST_MODE;
   const cloud = !TEST && !!(C.SUPABASE_URL && C.SUPABASE_ANON_KEY);
   const DB = { mode: cloud ? 'cloud' : 'demo', ws: null, user: null, uid, now, TABLES };
+  // عدد العمليات اللي اتحفظت على الموبايل ومستنية السيرفر.
+  // الشاشة بتقارن الرقم قبل وبعد الحفظ، فتقول «اتحفظ على الموبايل» بدل «اتحفظ ✓» لما الكتابة ما وصلتش للسيرفر.
+  DB.queuedCount = 0;
   let sb = null;
 
   // ---------- crash-safe mirror (IndexedDB) ----------
@@ -305,7 +308,12 @@
         else if (op.op === 'harddel') r = await sb.from(op.t).delete().eq('id', op.id).eq('workspace_id', DB.ws);
         else if (op.op === 'delwhere') r = await sb.from(op.t).update({ deleted_at: now() }).eq(op.col, op.val).eq('workspace_id', DB.ws).is('deleted_at', null);
         else if (op.op === 'settings') r = await sb.from('settings').upsert({ workspace_id: DB.ws, data: op.data, updated_at: now() });
-        else if (op.op === 'photo') { const src = op.data || (await phGetOne(op.name)); const bl = await (await fetch(src)).blob(); try { await upRaw(op.name, bl); try { KV.put('ph:' + op.name, ''); } catch (e) { } } catch (e) { } }
+        else if (op.op === 'photo') {
+          const src = op.data || (await phGetOne(op.name)); const bl = await (await fetch(src)).blob();
+          // فشل الرفع لازم يتسجل كخطأ: قبل كده كان بيتبلع والعملية بتتشال من الطابور كأنها نجحت
+          try { await upRaw(op.name, bl); try { KV.put('ph:' + op.name, ''); } catch (e) { } }
+          catch (e) { err = String((e && e.message) || e || 'الرفع فشل'); }
+        }
         else { qSet(qGet().filter(x => x !== op)); continue; }
       } catch (e) { err = String((e && e.message) || e || 'الشبكة'); }
       if (r && r.error) err = String(r.error.message || r.error.details || r.error.hint || r.error.code || 'مرفوض من السيرفر');
@@ -459,7 +467,7 @@
       if (i >= 0) D.t[t][i] = Object.assign({}, D.t[t][i], row); else { row.created_at = now(); D.t[t].push(row); }
       persist(); return row;
     }
-    if (DB.offline()) { cRow(t, row); enq({ t, id: row.id, op: 'up', row }); offFire(); return row; }
+    if (DB.offline()) { cRow(t, row); enq({ t, id: row.id, op: 'up', row }); DB.queuedCount++; offFire(); return row; }
     preStrip(t, row);
     try {
       for (let attempt = 0; attempt < 6; attempt++) {
@@ -473,6 +481,7 @@
       // النت قطع في نص الحفظ: الصف يتحفظ على الموبايل ويتحط في الطابور — مش بيضيع
       if (!isNetErr(e)) throw e;
       cRow(t, row); enq({ t, id: row.id, op: 'up', row });
+      DB.queuedCount++;
       try { DB.setOffline(true); } catch (x) { }
       offFire();
       return row;
@@ -482,7 +491,7 @@
     if (!rows.length) return [];
     rows = rows.map(r => { const o = Object.assign({}, r, { id: r.id || uid(), workspace_id: DB.ws, updated_at: now() }); if (o.deleted_at == null) delete o.deleted_at; return o; });
     if (!cloud) { rows.forEach(r => { const i = D.t[t].findIndex(x => x.id === r.id); if (i >= 0) D.t[t][i] = Object.assign({}, D.t[t][i], r); else { r.created_at = now(); D.t[t].push(r); } }); persist(); return rows; }
-    if (DB.offline()) { rows.forEach(r => cRow(t, r)); enq({ t, id: 'batch:' + uid(), op: 'up', rows }); offFire(); return rows; }
+    if (DB.offline()) { rows.forEach(r => cRow(t, r)); enq({ t, id: 'batch:' + uid(), op: 'up', rows }); DB.queuedCount++; offFire(); return rows; }
     rows.forEach(r => preStrip(t, r));
     try {
       for (let i = 0; i < rows.length; i += 400) {
@@ -499,6 +508,7 @@
     } catch (e) {
       if (!isNetErr(e)) throw e;
       rows.forEach(r => cRow(t, r)); enq({ t, id: 'batch:' + uid(), op: 'up', rows });
+      DB.queuedCount++;
       try { DB.setOffline(true); } catch (x) { }
       offFire();
     }
@@ -512,6 +522,7 @@
       enq({ t, id: r0.id, op: 'up', row: r0 });
       if (rows && rows.length) enq({ t: 'document_lines', id: 'batch:' + uid(), op: 'up', rows: rows.map(r => Object.assign({}, r, { workspace_id: DB.ws, updated_at: now() })) });
       (gone || []).forEach(oid => enq({ t: 'document_lines', id: oid, op: 'del', val: now() }));
+      DB.queuedCount++;
       offFire();
       return true;
     } catch (e) { return false; }
@@ -519,7 +530,7 @@
   DB.setDeleted = async function (t, id, on) {
     const val = on ? now() : null;
     if (!cloud) { const r = D.t[t].find(x => x.id === id); if (r) r.deleted_at = val; persist(); return; }
-    if (DB.offline()) { cRow(t, { id, deleted_at: val }); enq({ t, id, op: 'del', val }); offFire(); return; }
+    if (DB.offline()) { cRow(t, { id, deleted_at: val }); enq({ t, id, op: 'del', val }); DB.queuedCount++; offFire(); return; }
     try {
       const r0 = await sb.from(t).update({ deleted_at: val, updated_at: now() }).eq('id', id);
       if (!r0.error) return;
@@ -528,6 +539,7 @@
     } catch (e) {
       if (!isNetErr(e)) throw e;
       cRow(t, { id, deleted_at: val }); enq({ t, id, op: 'del', val });
+      DB.queuedCount++;
       try { DB.setOffline(true); } catch (x) { }
       offFire(); return;
     }
@@ -707,13 +719,24 @@
   // ---------- photos ----------
   DB.newPhotoName = function () { return 'ph/' + DB.ws + '/' + uid() + '.webp'; };
   // رفع في الخلفية: الحفظ ما بيستناش الرفع. لو النت قطع، الصورة بتتحط في الطابور وتترفع لوحدها
+  // بترجّع { name, ok, queued, err } بدل اسم بس:
+  //   ok     = الملف بقى على السيرفر فعلاً
+  //   queued = محفوظ على الموبايل ومستني في طابور الرفع (المسار ينفع يتسجل في الصف)
+  //   الاتنين false = مفيش أي نسخة اتحفظت، فالمسار ما يتسجلش في الصف
   DB.uploadPhotoBg = function (blob, name, dataUrl) {
     name = name || DB.newPhotoName();
-    return DB.uploadPhoto(blob, name).then(() => name).catch(e => {
+    const res = { name: name, ok: false, queued: false, err: '' };
+    // أوفلاين: uploadPhoto نفسه بيحفظ نسخة محلية ويحوّلها للطابور
+    if (DB.offline()) {
+      return DB.uploadPhoto(blob, name).then(() => { res.queued = true; DB.queuedCount++; return res; })
+        .catch(e => { res.err = String((e && e.message) || e); return res; });
+    }
+    return DB.uploadPhoto(blob, name).then(() => { res.ok = true; return res; }).catch(e => {
+      res.err = String((e && e.message) || e);
       try { if (e && e.message === NO_SESSION && window.APP && window.APP.toast) window.APP.toast(NO_SESSION, 7000); } catch (x) { }
-      try { if (dataUrl) enq({ t: 'photos', id: name, op: 'photo', name, data: dataUrl }); } catch (e) { }
-      try { offFire(); } catch (e) { }
-      return name;
+      try { if (dataUrl) { enq({ t: 'photos', id: name, op: 'photo', name, data: dataUrl }); res.queued = true; DB.queuedCount++; } } catch (e2) { }
+      try { offFire(); } catch (e2) { }
+      return res;
     });
   };
   DB.uploadPhoto = async function (blob, name0) {

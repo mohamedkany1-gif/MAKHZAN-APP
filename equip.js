@@ -1468,14 +1468,17 @@
     if (!row) return;
     const a = PH(row).slice();
     const start = a.length;
-    let n = 0;
+    const want = Math.min(fl.length, 10);
+    let n = 0, upErr = '';
     for (const f of fl.slice(0, 10)) {
       try {
         const bl = await U.resizeImage(f, 900);
-        const p2 = DB.newPhotoName ? DB.newPhotoName() : await DB.uploadPhoto(bl);
-        a.push(p2);
-        if (DB.uploadPhotoBg) DB.uploadPhotoBg(bl, p2, ''); else await DB.uploadPhoto(bl, p2);
-        n++;
+        if (!DB.newPhotoName || !DB.uploadPhotoBg) { a.push(await DB.uploadPhoto(bl)); n++; continue; }
+        const p2 = DB.newPhotoName();
+        // المسار ما يتضافش للصف غير لما يكون فيه نسخة اتحفظت (على السيرفر أو في الطابور)
+        const up = await DB.uploadPhotoBg(bl, p2, '');
+        if (!up || (!up.ok && !up.queued)) { upErr = (up && up.err) || upErr; continue; }
+        a.push(p2); n++;
       } catch (x) { upErr = String((x && x.message) || x || ''); }
     }
     if (!n) return H().toast('الصور ما اترفعتش: ' + (upErr || 'جرّب تاني'), 8000);
@@ -1486,7 +1489,7 @@
     inp.value = '';
     GII = start;
     view(id);
-    H().toast('اتضافت ' + n + ' صورة ✓');
+    H().toast(n < want ? ('اتضافت ' + n + ' صورة، و' + (want - n) + ' ما اترفعتش' + (upErr ? ': ' + String(upErr).slice(0, 60) : '')) : ('اتضافت ' + n + ' صورة ✓'), n < want ? 8000 : 2400);
   });
 
   // خانة العدد في تعديل معدة: بنسجل الفرق حركة تلقائية (استلام أو صرف) في الخلفية
@@ -1569,35 +1572,40 @@
     if (!fl.length) return;
     const a = PH(EF).slice();
     const prev = a[0] || null;
-    let mainPath = null, added = 0, inlineNew = false;
+    let mainPath = null, added = 0, inlineNew = false, upErr = '';
     const toD = b => new Promise(res => { try { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = () => res(''); fr.readAsDataURL(b); } catch (x) { res(''); } });
     for (let i = 0; i < fl.length && i < 12; i++) {
       try {
         const bl = await U.resizeImage(fl[i], 900);
-        const path = DB.newPhotoName ? DB.newPhotoName() : await DB.uploadPhoto(bl);
+        // نسخة صغيرة تتحفظ على الموبايل وتظهر على طول، وبتتبعت مع الصورة للطابور لو الرفع فشل
+        let _d = '';
+        try {
+          _d = await toD(bl);
+          if (_d && _d.length > 300000) { try { const sb2 = await U.resizeImage(fl[i], 480); _d = await toD(sb2); } catch (x) { } }
+        } catch (x) { }
+        if (!DB.newPhotoName || !DB.uploadPhotoBg) {
+          // نسخة قديمة من data.js: الرفع المباشر اللي بيرمي لو فشل
+          const p0 = await DB.uploadPhoto(bl);
+          if (i === 0) { mainPath = p0; a[0] = p0; NOPH_SET(EF.id, 0); if (_d && _d.length > 100) { DB.phIdSave(EF.id, _d, p0); DB.phSave(p0, _d); inlineNew = true; } }
+          else { a.push(p0); added++; }
+          continue;
+        }
+        const path = DB.newPhotoName();
+        // الرفع الأول: مسار الصورة ما يتسجلش في الصف غير لما يكون فيه نسخة اتحفظت (على السيرفر أو في الطابور)
+        const up = await DB.uploadPhotoBg(bl, path, _d || '');
+        if (!up || (!up.ok && !up.queued)) { upErr = (up && up.err) || upErr; continue; }
         if (i === 0) {
           mainPath = path;
           a[0] = path;
           NOPH_SET(EF.id, 0);
           // الصورة بتظهر على الموبايل في نفس اللحظة، والرفع بيكمل في الخلفية
-          try {
-            let d = await toD(bl);
-            if (!d || d.length > 300000) { try { const sb = await U.resizeImage(fl[i], 480); d = await toD(sb); } catch (x) { } }
-            if (d && d.length > 100) { DB.phIdSave(EF.id, d, path); DB.phSave(path, d); inlineNew = true; }
-          } catch (x) { }
-        } else { a.push(path); added++; }
-        if (DB.uploadPhotoBg) {
-          // بيانات كل صورة بتروح معاها للطابور — قبل كده كانت بتتبعت فاضية لأي صورة بعد الأولى فتضيع
-          let _d = '';
-          try {
-            _d = await toD(bl);
-            if (_d && _d.length > 300000) { try { const sb2 = await U.resizeImage(fl[i], 480); _d = await toD(sb2); } catch (x) { } }
-            if (_d && _d.length > 100) { try { DB.phSave(path, _d); } catch (x) { } }
-          } catch (x) { }
-          DB.uploadPhotoBg(bl, path, _d || '');
+          if (_d && _d.length > 100) { DB.phIdSave(EF.id, _d, path); DB.phSave(path, _d); inlineNew = true; }
+        } else {
+          a.push(path); added++;
+          // نسخة محلية سريعة للعرض (زي الأول بالظبط)
+          if (_d && _d.length > 100) { try { DB.phSave(path, _d); } catch (x) { } }
         }
-        else await DB.uploadPhoto(bl, path);
-      } catch (x) { }
+      } catch (x) { upErr = String((x && x.message) || x || upErr); }
     }
     EF._ph = a; PHW(EF);
     if (prev && mainPath && prev !== mainPath) EF._oldPhoto = prev;
@@ -1609,6 +1617,7 @@
     inp.value = '';
     draw();
     if (added) H().toast('صور المعدة + ' + added + ' صورة أجزاء داخلية ✓');
+    else if (!mainPath && upErr) H().toast('الصور ما اترفعتش: ' + String(upErr).slice(0, 90), 8000);
   });
 
   // صور الأجزاء الداخلية: أكتر من صورة مرة واحدة

@@ -1,5 +1,5 @@
 (function () {
-  window.APP_VER = 'v413';
+  window.APP_VER = 'v414';
   const e = U.e, app = document.getElementById('app');
   const S = { items: [], ids: [], docs: [], lines: [], settings: {}, F: null, filter: 'all', q: '', iq: '', itype: '', sq: '', tplOpen: false };
   const A = window.A = window.A || {};
@@ -777,7 +777,13 @@
   };
   const apprAll = () => { S.settings = S.settings || {}; S.settings.appr = S.settings.appr || {}; return S.settings.appr; };
   const apprOf = id => apprAll()[id] || null;
-  const apprSet = (id, patch) => { const o = apprAll(); o[id] = Object.assign({}, o[id] || {}, patch); DB.saveSettings(S.settings).catch(() => { }); };
+  // بترجّع بعد ما الحفظ يخلص فعلاً: مفيش «اتسجل» غير لما الإعدادات تكون اتحفظت على السيرفر.
+  const apprSet = async (id, patch) => {
+    const o = apprAll(), before = o[id] ? Object.assign({}, o[id]) : null;
+    o[id] = Object.assign({}, before || {}, patch);
+    try { await DB.saveSettings(S.settings); return true; }
+    catch (e) { if (before) o[id] = before; else delete o[id]; throw e; }
+  };
   const APPR_TO = ['المدير', 'صاحب الشركة'];
   A.apprPick = id => {
     const wrap = document.createElement('div');
@@ -795,7 +801,8 @@
     });
   };
   A.apprSend = (id, to) => guard(async () => {
-    apprSet(id, { st: 'wait', to: to, at: new Date().toISOString() });
+    try { await apprSet(id, { st: 'wait', to: to, at: new Date().toISOString() }); }
+    catch (e) { return toast('مش قادر يسجل حالة الموافقة: ' + String((e && e.message) || e), 8000); }
     docView(id);
     const d = S.docs.find(x => x.id === id) || {};
     const sh = document.querySelector('#printRoot .sheet'); if (sh) A.fitSheet(sh, true);
@@ -804,14 +811,17 @@
     try { await U.pdfPreview(nm, document.getElementById('printRoot').innerHTML, true); } catch (x) { U.pdfFail(x); }
   });
   A.apprMark = (id, st) => guard(async () => {
-    apprSet(id, { st: st, dt: st ? new Date().toISOString() : null });
+    try { await apprSet(id, { st: st, dt: st ? new Date().toISOString() : null }); }
+    catch (e) { return toast('مش قادر يسجل حالة الموافقة: ' + String((e && e.message) || e), 8000); }
     docView(id);
     toast(st === 'ok' ? 'اتسجل: اتوافق عليه' : st === 'no' ? 'اتسجل: مرفوض' : 'اتشالت الحالة');
   });
   A.apprPhoto = async (inp, id) => guard(async () => {
     const f = inp.files[0]; if (!f) return;
     const b = await U.resizeImage(f, 1400); const p = await DB.uploadPhoto(b);
-    apprSet(id, { img: p }); docView(id); toast('الصورة اتحفظت');
+    try { await apprSet(id, { img: p }); }
+    catch (e) { return toast('الصورة اترفعت بس مش قادر يسجلها في الموافقة: ' + String((e && e.message) || e), 8000); }
+    docView(id); toast('الصورة اتحفظت');
   });
   function apprCard(d) {
     const a = apprOf(d.id) || {}, st = a.st || '';
@@ -1082,7 +1092,7 @@ ${d.doc_type === 'wo' ? '' : `<label>${d.doc_type === 'return' ? 'الى' : d.do
 <div id=pastebox></div>
 <div class=hd style="margin-top:8px"><span>الإجمالي</span><span class=mtot id=tot>${Sheet.totals(F.lines) || 0}</span></div><div class=sm id=words>${e(U.tafqeet(Sheet.totals(F.lines)))} فقط · قطعة لا غير</div></div>
 ${nameCard(d, T)}<div class=card><b>صورة الورقة الأصلية</b><div style="margin-top:6px">${d.photo_path ? `<img class=ph data-p="${e(d.photo_path)}">` : '<div class=sm>مفيش صورة</div>'}</div><input type=file accept="image/*" capture=environment style="margin-top:6px" onchange="A.docPhoto(this)"></div>
-<button class=btn onclick="A.saveDoc()">حفظ</button><button class="btn sec" onclick="A.backFromDoc()">رجوع</button>`, 'docs');
+<button class=btn id=saveBtn onclick="A.saveDoc()">حفظ</button><button class="btn sec" onclick="A.backFromDoc()">رجوع</button>`, 'docs');
     if (keep) window.scrollTo(0, _y);
   }
   const prOther = l => !!l.prn || (l.pr && l.pr !== 'S.B' && l.pr !== 'W.H');
@@ -1597,8 +1607,9 @@ ${qtyRow(l, i)}
     }
     return bal;
   };
+  // زرار الحفظ بيقفل لحد ما الكتابة تخلص (نفس الزرار، من غير أي تغيير في الشكل)
+  const saveBtnBusy = on => { try { const b = document.getElementById('saveBtn'); if (b) b.disabled = !!on; } catch (x) { } };
   A.saveDoc = () => guard(async () => {
-    if (navigator.onLine === false) { try { toast('محفوظ على الموبايل وهيتسجل لما النت يرجع', 6000); } catch (x) { } }
     const F = S.F, d = Object.assign({}, F.doc); const isNew = !!d.isNew; delete d.isNew; const dk = Draft.key(F);
     d.doc_year = parseInt(d.doc_year) || new Date().getFullYear(); d.doc_no = String(d.doc_no || '').trim();
     if (!d.doc_no) { if (!confirm('رقم الإذن فاضي. تحفظه كمسودة بدون رقم؟')) return; }
@@ -1649,10 +1660,6 @@ ${qtyRow(l, i)}
     const gone = F.orig.filter(oid => !keep.has(oid));
     const dRow = Object.assign({}, d, { created_at: d.created_at || new Date().toISOString() });
     const dSend = Object.assign({}, d);
-    // الحفظ بقى فوري: بنثبّت على الموبايل وبنروح على طول، والكتابة للسيرفر تكمّل في الخلفية
-    // (قبل كده كان بيستنى 3 طلبات على الشبكة، فأي نت تقيل كان بيقفل الشاشة ويطلع رسالة خطأ)
-    quickApply({ docs: mergeRows(S.docs, [dRow]), lines: mergeRows(S.lines.filter(l => !gone.includes(l.id)), rows) });
-    S.F = null; Extras.flags = null; Draft.clear(dk); toast('اتحفظ ✓'); A.go('#/doc/' + d.id);
     const writeAll = async () => {
       await Promise.all([
         DB.save('documents', dSend),
@@ -1660,26 +1667,42 @@ ${qtyRow(l, i)}
         Promise.all(gone.map(oid => DB.remove('document_lines', oid)))
       ]);
     };
-    (async () => {
-      try {
-        try { await writeAll(); }
-        catch (e1) {
-          // الجدول لسه مفيهوش الأعمدة الجديدة: نحفظ من غيرها بدل ما الحفظ يفشل (وبنفتكرها عشان ما نكررهاش كل حفظ)
-          const m1 = String((e1 && e1.message) || '');
-          if (!noAudit() && (/عمود/.test(m1) || /column/i.test(m1))) {
-            try { localStorage.setItem('no_audit', '1'); } catch (x) { }
-            AUDF.forEach(k => { delete dSend[k]; });
-            await writeAll();
-          } else throw e1;
-        }
-      } catch (e2) {
-        const m2 = String((e2 && e2.message) || '');
-        const serverSaid = /عمود|column|صلاحية|الجلسة|تكرار|خانة|قيمة|مش موجود|صنف/.test(m2);
-        if (serverSaid) { toast('الحفظ اترفض: ' + m2, 8000); return; }
-        try { DB.queueSave('documents', dSend, rows, gone); } catch (x) { }
-        toast('اتحفظ على الموبايل ✓ وهيتسجل على السيرفر أول ما النت يرجع', 7000);
+    // الحفظ ما بيقولش «اتحفظ» غير بعد ما الكتابة تخلص: يا نجحت على السيرفر، يا استنت في الطابور، يا اترفضت.
+    const q0 = DB.queuedCount || 0;
+    saveBtnBusy(true);
+    try {
+      try { await writeAll(); }
+      catch (e1) {
+        // الجدول لسه مفيهوش الأعمدة الجديدة: نحفظ من غيرها بدل ما الحفظ يفشل (وبنفتكرها عشان ما نكررهاش كل حفظ)
+        const m1 = String((e1 && e1.message) || '');
+        if (!noAudit() && (/عمود/.test(m1) || /column/i.test(m1))) {
+          try { localStorage.setItem('no_audit', '1'); } catch (x) { }
+          AUDF.forEach(k => { delete dSend[k]; });
+          await writeAll();
+        } else throw e1;
       }
-    })();
+    } catch (e2) {
+      const m2 = String((e2 && e2.message) || '');
+      const serverSaid = /عمود|column|صلاحية|الجلسة|تكرار|خانة|قيمة|مش موجود|صنف/.test(m2);
+      if (serverSaid) {
+        // السيرفر رفض: مفيش حاجة اتسجلت. الإذن يفضل مفتوح زي ما هو والرسالة تفضل ظاهرة.
+        saveBtnBusy(false);
+        toast('الحفظ اترفض: ' + m2, 8000);
+        return;
+      }
+      // الشبكة قطعت في نص الحفظ: الشغل بيتحفظ على الموبايل ويتحط في الطابور
+      try { DB.queueSave('documents', dSend, rows, gone); } catch (x) { }
+      quickApply({ docs: mergeRows(S.docs, [dRow]), lines: mergeRows(S.lines.filter(l => !gone.includes(l.id)), rows) });
+      S.F = null; Extras.flags = null; Draft.clear(dk);
+      toast('اتحفظ على الموبايل — هيتسجل لما النت يرجع', 7000);
+      A.go('#/doc/' + d.id);
+      return;
+    }
+    const queued = (DB.queuedCount || 0) > q0;
+    quickApply({ docs: mergeRows(S.docs, [dRow]), lines: mergeRows(S.lines.filter(l => !gone.includes(l.id)), rows) });
+    S.F = null; Extras.flags = null; Draft.clear(dk);
+    toast(queued ? 'اتحفظ على الموبايل — هيتسجل لما النت يرجع' : 'اتحفظ ✓', queued ? 7000 : 2400);
+    A.go('#/doc/' + d.id);
   });
 
   // stretch the blank ruled rows so the sheet fills the A4 page (screen preview and print/PDF alike)
