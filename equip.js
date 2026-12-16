@@ -843,7 +843,8 @@
         const ph = PH(r);
         if (!ph.length) return false;
         // صورة فشلت قبل كده ما نرجعش نزنّ عليها كل شوية — بترجع بس لو الصورة اتغيرت
-        if (DB.phFailGet && DB.phFailGet(r.id)) return false;
+        const savedPath = DB.phIdPath ? DB.phIdPath(r.id) : '';
+        if (DB.phFailGet && DB.phFailGet(r.id) && (!savedPath || savedPath === ph[0])) return false;
         return !((DB.phIdGet && DB.phIdGet(r.id, ph[0])) || (DB.phOkGet && DB.phOkGet(r.id)));
       });
     } catch (e) { }
@@ -1416,12 +1417,16 @@
   async function ownAll() {
     if (OWNQ) return; OWNQ = true;
     try {
-      const rows = (S().equip || []).filter(r => { const p0 = r && PH(r)[0]; return !!(r && p0 && !((DB.phIdGet && DB.phIdGet(r.id, p0)) || (DB.phOkGet && DB.phOkGet(r.id)))); });
+      const rows = (S().equip || []).filter(r => {
+        const p0 = r && PH(r)[0];
+        return !!(r && p0 && !((DB.phIdGet && DB.phIdGet(r.id, p0)) || (DB.phOkGet && DB.phOkGet(r.id))));
+      });
       for (const r of rows) {
         const p0 = PH(r)[0];
-        // من الموبايل بس: مفيش أي طلب للسيرفر وقت الفتح — التحميل بيحصل من الزرار بس
+        // علامة phok لا تُكتب إلا بعد التحقق من وجود الملف المحلي فعلياً.
         const d = await (DB.phLocalOnly ? DB.phLocalOnly(p0) : '');
         if (!d) continue;
+        try { if (DB.phOkSet) DB.phOkSet(r.id); } catch (x) { }
         try {
           document.querySelectorAll('img[data-p]').forEach(im => {
             if (im.dataset.p === p0) { im.src = d; im.removeAttribute('data-p'); im.dataset.loaded = '1'; }
@@ -2025,11 +2030,22 @@
     }
     for (const r of rows) {
       jobs.push(async () => {
-        const p0 = PH(r)[0];
-        const have = (DB.phIdGet && DB.phIdGet(r.id, p0)) || (DB.phOkGet && DB.phOkGet(r.id));
-        if (have) return true;
+        const paths = PH(r);
+        if (!paths.length) return true;
         let got = false;
-        try { for (const pp of PH(r)) { const u = await withT(DB.photoLocal(pp), 20000); if (u) got = true; } } catch (e) { }
+        try {
+          for (const pp of paths) {
+            // لا نتخطى الصورة لمجرد وجود علامة قديمة. نقرأ الملف من IndexedDB فعلياً أولاً.
+            let u = DB.phLocalOnly ? await withT(DB.phLocalOnly(pp), 8000) : '';
+            if (!u) u = await withT(DB.photoLocal(pp), 20000);
+            if (u) got = true;
+          }
+        } catch (e) { }
+        if (got) {
+          try { if (DB.phOkSet) DB.phOkSet(r.id); } catch (e) { }
+          try { if (DB.phFailDel) DB.phFailDel(r.id); } catch (e) { }
+        }
+        // الفشل المؤقت لا يتحول لعلامة دائمة. سيعاد المحاولة عند توفر الاتصال.
         return got;
       });
     }
