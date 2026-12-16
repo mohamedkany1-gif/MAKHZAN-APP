@@ -43,11 +43,41 @@
   const NOPH_SET = (id, on) => { try { if (!id) return; on ? localStorage.setItem('noph:' + id, '1') : localStorage.removeItem('noph:' + id); } catch (x) { } };
   // المصدر الحقيقي للحالة: no_photo على صف المعدة في الداتابيز، فبتفضل مع أي موبايل وبعد مسح بيانات التطبيق.
   // localStorage ('noph:<id>') بقى كاش سريع بس، وبيشتغل لو العمود لسه ما اتضافش في الداتابيز.
-  const NOPH_R = r => { if (!r) return false; if (r.no_photo === true) return true; if (r.no_photo === false) return false; return NOPH(r.id); };
+  // أصناف الكتالوج المدمجة مالهاش صف مضمون في جدول المعدات، فعلامتها بتتخزن في إعدادات الحساب
+  // (settings.eqNoPhotoSeeds = مفاتيح seed_key) — بتتزامن مع السيرفر وبتتخزن في الكاش للأوفلاين.
+  const SEED_NOPH_LIST = () => { try { const a = (S().settings || {}).eqNoPhotoSeeds; return Array.isArray(a) ? a : null; } catch (x) { return null; } };
+  const SEED_NOPH = k => {
+    if (!k) return false;
+    const a = SEED_NOPH_LIST();
+    if (a) return a.indexOf(k) >= 0;   // الإعدادات وصلت من السيرفر: هي الحكم
+    try { const c = JSON.parse(localStorage.getItem('eqnophs') || '[]'); return Array.isArray(c) && c.indexOf(k) >= 0; } catch (x) { return false; }
+  };
+  const SEED_NOPH_SET = (k, on) => {
+    if (!k) return;
+    try {
+      const st = Object.assign({}, S().settings || {});
+      const a = Array.isArray(st.eqNoPhotoSeeds) ? st.eqNoPhotoSeeds.slice() : [];
+      const x = a.indexOf(k);
+      if (on && x < 0) a.push(k);
+      if (!on && x >= 0) a.splice(x, 1);
+      st.eqNoPhotoSeeds = a;
+      try { S().settings = st; } catch (e) { }
+      try { localStorage.setItem('eqnophs', JSON.stringify(a)); } catch (e) { }
+      try { const p = DB.saveSettings ? DB.saveSettings(st) : null; if (p && p.catch) p.catch(() => { }); } catch (e) { }
+    } catch (e) { }
+  };
+  const NOPH_R = r => {
+    if (!r) return false;
+    if (r.seed_key && SEED_NOPH(r.seed_key)) return true;
+    if (r.no_photo === true) return true;
+    if (r.no_photo === false) return false;
+    return NOPH(r.id);
+  };
   const NOPH_MARK = (id, on) => { try { ((S() && S().equip) || []).forEach(r => { if (r && r.id === id) r.no_photo = !!on; }); } catch (x) { } };
   // الحفظ: الداتابيز الأول (المصدر الحقيقي) + الكاش المحلي للعرض السريع
-  const NOPH_SAVE = (id, on) => {
+  const NOPH_SAVE = (id, on, seedKey) => {
     try { NOPH_SET(id, on); NOPH_MARK(id, on); } catch (x) { }
+    try { if (seedKey) SEED_NOPH_SET(seedKey, on); } catch (x) { }
     try {
       if (!id || String(id).startsWith('seed-') || !DB.patch) return;
       DB.patch(TB, id, { no_photo: !!on }).then(res => {
@@ -55,22 +85,45 @@
       }).catch(() => { });
     } catch (x) { }
   };
-  // ترحيل: أي علامة شيل متخزنة على الموبايل بتترفع للداتابيز أول فتحة.
+  // ترحيل: أي علامة شيل متخزنة على الموبايل بتترفع للداتابيز/الإعدادات أول فتحة.
   // بيقعد يحاول كل فتحة لحد ما تنجح (علامة nophm:<id>)، ولو العمود مش موجود بيسيب الحالة على الموبايل زي دلوقتي.
   let NOPH_RUN = false, NOPH_NOCOL = false;
   const NOPH_SYNC = async () => {
-    if (NOPH_RUN || NOPH_NOCOL || !DB.patch || !DB.ws) return;
+    if (NOPH_RUN || !DB.ws) return;
     NOPH_RUN = true;
     try {
       const ids = [];
       for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.indexOf('noph:') === 0) ids.push(k.slice(5)); }
+      const seedAdd = [];
       for (const id of ids) {
-        if (!id || String(id).startsWith('seed-')) continue;
+        if (!id) continue;
+        // صنف كتالوج: مفتاحه بيروح للإعدادات مش لصف في جدول المعدات
+        if (String(id).startsWith('seed-')) { seedAdd.push(id.slice(5)); continue; }
+        if (NOPH_NOCOL || !DB.patch) continue;
         try { if (localStorage.getItem('nophm:' + id) === '1') continue; } catch (x) { }
         const r = await DB.patch(TB, id, { no_photo: true });
         if (r && r.ok && r.row && ('no_photo' in r.row)) { try { localStorage.setItem('nophm:' + id, '1'); } catch (x) { } }
-        else if (r && r.nocol) { NOPH_NOCOL = true; break; }   // العمود لسه مش موجود: نسيب الحالة على الموبايل زي دلوقتي
+        else if (r && r.nocol) NOPH_NOCOL = true;   // العمود لسه مش موجود: نسيب الحالة على الموبايل زي دلوقتي
       }
+      // صف في الداتابيز معلّم من الموبايل وليه seed_key: نضمّن مفتاحه في الإعدادات كمان
+      ((S() && S().equip) || []).forEach(r => {
+        try { if (r && r.seed_key && (r.no_photo === true || NOPH(r.id))) seedAdd.push(r.seed_key); } catch (x) { }
+      });
+      if (seedAdd.length) {
+        const st = Object.assign({}, S().settings || {});
+        const a = Array.isArray(st.eqNoPhotoSeeds) ? st.eqNoPhotoSeeds.slice() : [];
+        let ch = false;
+        seedAdd.forEach(k => { if (k && a.indexOf(k) < 0) { a.push(k); ch = true; } });
+        if (ch) {
+          st.eqNoPhotoSeeds = a;
+          try { S().settings = st; } catch (x) { }
+          try { localStorage.setItem('eqnophs', JSON.stringify(a)); } catch (x) { }
+          try { const p = DB.saveSettings ? DB.saveSettings(st) : null; if (p && p.catch) p.catch(() => { }); } catch (x) { }
+        }
+        seedAdd.forEach(k => { try { if (k) localStorage.setItem('nophm:seed-' + k, '1'); } catch (x) { } });
+      }
+      // القايمة اللي في السيرفر هي الحكم: نحدّث كاش الأوفلاين بيها
+      try { const a = SEED_NOPH_LIST(); if (a) localStorage.setItem('eqnophs', JSON.stringify(a)); } catch (x) { }
       // الصفوف المعلّمة في الداتابيز: نحدّث الكاش المحلي عشان تفضل متشالة على الجهاز ده كمان
       ((S() && S().equip) || []).forEach(r => {
         try {
@@ -790,8 +843,7 @@
         const ph = PH(r);
         if (!ph.length) return false;
         // صورة فشلت قبل كده ما نرجعش نزنّ عليها كل شوية — بترجع بس لو الصورة اتغيرت
-        const savedPath = DB.phIdPath ? DB.phIdPath(r.id) : '';
-        if (DB.phFailGet && DB.phFailGet(r.id) && (!savedPath || savedPath === ph[0])) return false;
+        if (DB.phFailGet && DB.phFailGet(r.id)) return false;
         return !((DB.phIdGet && DB.phIdGet(r.id, ph[0])) || (DB.phOkGet && DB.phOkGet(r.id)));
       });
     } catch (e) { }
@@ -1364,16 +1416,12 @@
   async function ownAll() {
     if (OWNQ) return; OWNQ = true;
     try {
-      const rows = (S().equip || []).filter(r => {
-        const p0 = r && PH(r)[0];
-        return !!(r && p0 && !((DB.phIdGet && DB.phIdGet(r.id, p0)) || (DB.phOkGet && DB.phOkGet(r.id))));
-      });
+      const rows = (S().equip || []).filter(r => { const p0 = r && PH(r)[0]; return !!(r && p0 && !((DB.phIdGet && DB.phIdGet(r.id, p0)) || (DB.phOkGet && DB.phOkGet(r.id)))); });
       for (const r of rows) {
         const p0 = PH(r)[0];
-        // علامة phok لا تُكتب إلا بعد التحقق من وجود الملف المحلي فعلياً.
+        // من الموبايل بس: مفيش أي طلب للسيرفر وقت الفتح — التحميل بيحصل من الزرار بس
         const d = await (DB.phLocalOnly ? DB.phLocalOnly(p0) : '');
         if (!d) continue;
-        try { if (DB.phOkSet) DB.phOkSet(r.id); } catch (x) { }
         try {
           document.querySelectorAll('img[data-p]').forEach(im => {
             if (im.dataset.p === p0) { im.src = d; im.removeAttribute('data-p'); im.dataset.loaded = '1'; }
@@ -1641,7 +1689,7 @@
         if (!DB.newPhotoName || !DB.uploadPhotoBg) {
           // نسخة قديمة من data.js: الرفع المباشر اللي بيرمي لو فشل
           const p0 = await DB.uploadPhoto(bl);
-          if (i === 0) { mainPath = p0; a[0] = p0; EF.no_photo = false; NOPH_SAVE(EF.id, 0); if (_d && _d.length > 100) { DB.phIdSave(EF.id, _d, p0); DB.phSave(p0, _d); inlineNew = true; } }
+          if (i === 0) { mainPath = p0; a[0] = p0; EF.no_photo = false; NOPH_SAVE(EF.id, 0, EF.seed_key); if (_d && _d.length > 100) { DB.phIdSave(EF.id, _d, p0); DB.phSave(p0, _d); inlineNew = true; } }
           else { a.push(p0); added++; }
           continue;
         }
@@ -1654,7 +1702,7 @@
           a[0] = path;
           // رفع صورة = الصنف بقى ليه صورة، فالحالة في الداتابيز ترجع false
           EF.no_photo = false;
-          NOPH_SAVE(EF.id, 0);
+          NOPH_SAVE(EF.id, 0, EF.seed_key);
           // الصورة بتظهر على الموبايل في نفس اللحظة، والرفع بيكمل في الخلفية
           if (_d && _d.length > 100) { DB.phIdSave(EF.id, _d, path); DB.phSave(path, _d); inlineNew = true; }
         } else {
@@ -1717,7 +1765,7 @@
     // النسخة المحلية بتتمسح على طول، وإلا الكارت يفضل يعرض الصورة القديمة للأبد
     try { if (DB.phIdDel) DB.phIdDel(EF.id); } catch (x) { }
     try { if (p && DB.phDel) DB.phDel(p); } catch (x) { }
-    if (!a.length) { EF.no_photo = true; NOPH_SAVE(EF.id, 1); }
+    if (!a.length) { EF.no_photo = true; NOPH_SAVE(EF.id, 1, EF.seed_key); }
     draw();
   });
 
@@ -1737,6 +1785,7 @@
     // الحالة بتتحفظ على الصف نفسه في الداتابيز (no_photo) مش على الموبايل بس
     row.no_photo = PH(row).length ? false : NOPH_R(EF);
     try { NOPH_SET(row.id, row.no_photo); NOPH_MARK(row.id, row.no_photo); } catch (x) { }
+    try { if (row.seed_key) SEED_NOPH_SET(row.seed_key, row.no_photo); } catch (x) { }
     delete row.isNew;
     delete row._qty;
     delete row._shelf;
@@ -1976,22 +2025,11 @@
     }
     for (const r of rows) {
       jobs.push(async () => {
-        const paths = PH(r);
-        if (!paths.length) return true;
+        const p0 = PH(r)[0];
+        const have = (DB.phIdGet && DB.phIdGet(r.id, p0)) || (DB.phOkGet && DB.phOkGet(r.id));
+        if (have) return true;
         let got = false;
-        try {
-          for (const pp of paths) {
-            // لا نتخطى الصورة لمجرد وجود علامة قديمة. نقرأ الملف من IndexedDB فعلياً أولاً.
-            let u = DB.phLocalOnly ? await withT(DB.phLocalOnly(pp), 8000) : '';
-            if (!u) u = await withT(DB.photoLocal(pp), 20000);
-            if (u) got = true;
-          }
-        } catch (e) { }
-        if (got) {
-          try { if (DB.phOkSet) DB.phOkSet(r.id); } catch (e) { }
-          try { if (DB.phFailDel) DB.phFailDel(r.id); } catch (e) { }
-        }
-        // الفشل المؤقت لا يتحول لعلامة دائمة. سيعاد المحاولة عند توفر الاتصال.
+        try { for (const pp of PH(r)) { const u = await withT(DB.photoLocal(pp), 20000); if (u) got = true; } } catch (e) { }
         return got;
       });
     }

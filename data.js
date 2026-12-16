@@ -927,59 +927,34 @@
   };
   DB.photoLocal = async function (path) {
     if (!path) return '';
-    const key = String(path);
-    // النسخة الدائمة أولاً. لا نعتمد على علامة phok وحدها، لأن العلامة ممكن تفضل بعد فقد ملف IndexedDB.
-    try { const b = await KV.get('pb2:' + key); if (b && typeof b !== 'string') return blobUrl(key, b); } catch (x) { }
-    // دعم صور الطابور القديمة المحفوظة كـ data URL في IndexedDB.
+    try { const b = await KV.get('pb2:' + path); if (b) return blobUrl(path, b); } catch (x) { }
     try {
-      const legacy = await phGetOne(key);
-      if (typeof legacy === 'string' && /^data:image\//i.test(legacy)) return legacy;
-      if (legacy && typeof legacy !== 'string') {
-        try { await KV.put('pb2:' + key, legacy); } catch (x) { }
-        const local = blobUrl(key, legacy);
-        if (local) return local;
-      }
-    } catch (x) { }
-    // أوفلاين: لا نحاول تنفيذ طلب شبكة.
-    if (DB.offline() || (typeof navigator !== 'undefined' && navigator.onLine === false)) return '';
-    try {
-      const u = await DB.photoUrl(key);
+      const u = await DB.photoUrl(path);
       if (!u) return '';
-      if (/^data:image\//i.test(String(u))) return String(u);
-      const r = await fetch(u, { cache: 'no-store' });
-      if (!(r && r.ok)) return '';
-      const ct = String(r.headers.get('content-type') || '').toLowerCase();
-      if (ct && !ct.startsWith('image/')) return '';
-      const bl = await r.blob();
-      if (!bl || !bl.size || (bl.type && !/^image\//i.test(bl.type))) return '';
-      // لا نعتبر الصورة محفوظة إلا بعد اكتمال كتابة الملف محلياً.
-      await KV.put('pb2:' + key, bl);
-      return blobUrl(key, bl) || '';
-    } catch (x) {
-      try { window.__phNetFail = true; } catch (y) { }
-      return '';
-    }
+      let r = null;
+      try { r = await fetch(u); }
+      catch (e) { try { window.__phNetFail = true; } catch (x) { } return ''; } // الشبكة وقعت: ده فشل تحميل مش ملف ناقص
+      if (!(r && r.ok)) return ''; // الملف مش موجود على السيرفر: ما نعتبرهاش محفوظة
+      try {
+        const bl = await r.blob();
+        // بنستنى الكتابة تخلص: قبل كده كانت الكتابة ماشية في الهوا وبتضيع لو الصفحة اتقفلت
+        try { await KV.put('pb2:' + path, bl); } catch (x) { }
+        // مفيش نسخة تانية في localStorage: كانت بتتملي المساحة وتخلي الكاش يتمسح، فالصور ترجع تختفي
+        // المهم: نرجّع الملف المحفوظ نفسه، مش رابط النت — عشان الصورة تظهر من غير نت
+        const loc = blobUrl(path, bl);
+        if (loc) return loc;
+      } catch (x) { }
+      return u;
+    } catch (x) { return ''; }
   };
 
-  // قراءة محلية فقط. يدعم النسخ الجديدة والقديمة التي خزنت data URL.
+  // الصورة المحفوظة على الموبايل بس — من غير أي طلب للسيرفر.
+  // ده اللي بيرسم الكروت عند الفتح، عشان فتح البرنامج ما يشغّلش أي تحميل
   DB.phLocalOnly = async function (path) {
     if (!path) return '';
-    const key = String(path);
-    try {
-      const b = await KV.get('pb2:' + key);
-      if (b && typeof b !== 'string') return blobUrl(key, b);
-    } catch (x) { }
-    try {
-      const legacy = await phGetOne(key);
-      if (typeof legacy === 'string' && /^data:image\//i.test(legacy)) return legacy;
-      if (legacy && typeof legacy !== 'string') {
-        try { await KV.put('pb2:' + key, legacy); } catch (x) { }
-        return blobUrl(key, legacy);
-      }
-    } catch (x) { }
+    try { const b = await KV.get('pb2:' + path); if (b) return blobUrl(path, b); } catch (x) { }
     return '';
   };
-
   // حفظ نسخة محلية من أي صورة اترفعت، عشان تفتح من غير نت من أول لحظة
   DB.pbSave = function (key, blob) { try { return KV.put('pb2:' + key, blob); } catch (x) { } };
   DB.pbDel = function (key) { try { return KV.put('pb2:' + key, null); } catch (x) { } };
@@ -1024,20 +999,6 @@
   DB.phOkGet = function (id) { try { return id ? (localStorage.getItem('phok:' + id) || '') : ''; } catch (x) { return ''; } };
   DB.phOkSet = function (id) { try { if (id) localStorage.setItem('phok:' + id, '1'); } catch (x) { } };
   DB.phOkDel = function (id) { try { if (id) localStorage.removeItem('phok:' + id); } catch (x) { } };
-  // v417: إعادة فحص الصور القديمة مرة واحدة. بعض الإصدارات كانت تحفظ علامة phok
-  // رغم فقد ملف IndexedDB، أو تحفظ فشل مؤقت كأنه دائم. نمسح العلامتين لنعيد التحقق.
-  try {
-    if (localStorage.getItem('phok_verified_v417') !== '1') {
-      const old = [];
-      for (let i = 0; i < localStorage.length; i++) {
-        const k = localStorage.key(i) || '';
-        if (k.indexOf('phok:') === 0 || k.indexOf('phf:') === 0) old.push(k);
-      }
-      old.forEach(k => { try { localStorage.removeItem(k); } catch (x) { } });
-      localStorage.setItem('phok_verified_v417', '1');
-    }
-  } catch (x) { }
-
   // علامة فشل: صورة معدة مش راضية تنزل — ما نرجعش نعرض زرار التحميل عليها كل شوية
   DB.phFailGet = function (id) { try { return id ? (parseInt(localStorage.getItem('phf:' + id) || '0', 10) || 0) : 0; } catch (x) { return 0; } };
   DB.phFailSet = function (id) { try { if (id) localStorage.setItem('phf:' + id, String(Date.now())); } catch (x) { } };
@@ -1045,14 +1006,7 @@
   DB.phIdDel = function (id) { try { if (id) { localStorage.removeItem('phid:' + id); localStorage.removeItem('phidp:' + id); } } catch (x) { } };
   DB.phIdPath = function (id) { try { return id ? (localStorage.getItem('phidp:' + id) || '') : ''; } catch (x) { return ''; } };
   // نسخة الصورة الكاملة المحفوظة بالمسار — بتتمسح لما الصورة تتشال
-  DB.phDel = function (path) {
-    if (!path) return;
-    try { localStorage.removeItem('ph:' + path); localStorage.removeItem('ph:' + path + ':t'); } catch (x) { }
-    // امسح النسخة الدائمة أيضاً، حتى لا تعود الصورة القديمة من IndexedDB بعد الاستبدال.
-    try { KV.put('ph:' + path, null); KV.put('pb2:' + path, null); } catch (x) { }
-    try { if (OBJURL[path]) { URL.revokeObjectURL(OBJURL[path]); delete OBJURL[path]; } } catch (x) { }
-    try { delete urlCache[path]; } catch (x) { }
-  };
+  DB.phDel = function (path) { try { if (path) localStorage.removeItem('ph:' + path); } catch (x) { } };
   DB.inlineOwn = async function (row) {
     try {
       if (!row || !row.image_path) return '';
