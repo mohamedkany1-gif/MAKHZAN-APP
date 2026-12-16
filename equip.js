@@ -378,10 +378,10 @@
           const s = r.seed_key && bySeed.get(r.seed_key);
           return (s && r.is_builtin)
             ? Object.assign({}, r, {
-                img_inline: TH()[s.key] || MM(s.key).photo || (typeof s.photo === 'string' ? s.photo : '') || s.img || (window.EQIMG || {})[s.key] || '',
-                img_thumb: MM(s.key).thumb || (typeof s.thumb === 'string' ? s.thumb : '') || TH()[s.key] || '',
+                img_inline: TH()[s.key] || MM(s.key).photo || (typeof s.photo === 'string' ? s.photo : '') || s.img || (window.EQIMG || {})[s.key] || r.img_inline || '',
+                img_thumb: MM(s.key).thumb || (typeof s.thumb === 'string' ? s.thumb : '') || TH()[s.key] || r.img_thumb || '',
                 gallery: MM(s.key).gallery || s.gallery || null,
-                pend: !!(s.photo && typeof s.photo !== 'string' && !MM(s.key).photo && !TH()[s.key])
+                pend: !!(s.photo && typeof s.photo !== 'string' && !MM(s.key).photo && !TH()[s.key] && !r.img_inline && !r.img_thumb)
               })
             : r;
         });
@@ -500,7 +500,19 @@
     // (الطريقة القديمة كانت بتنزّل الملف نص وتعمل له eval وتحفظه في IndexedDB — ولو الحفظ رجع false الصور ما كانتش بتظهر)
     try {
       const u1 = IMG_BASE + name + '.js' + (force ? ('?v=' + Date.now()) : '');
-      if (await loadScript(u1)) { okfSet(name); return true; }
+      if (await loadScript(u1)) {
+        okfSet(name);
+        // نسخة دائمة على الموبايل في IndexedDB — مش مربوطة بكاش الـService Worker،
+        // فالصور تفضل أوفلاين حتى لو الكاش اتمسح أو الـSW مش مسيطر
+        try {
+          const r0 = await fetch(u1, { cache: 'force-cache' });
+          if (r0 && r0.ok) {
+            const t0 = await r0.text();
+            if (t0 && window.DB && DB.kvPut) await DB.kvPut(key, t0);
+          }
+        } catch (e) { }
+        return true;
+      }
     } catch (e) { }
     // مفيش نت وقت التحديث؟ نرجع لآخر نسخة سليمة محفوظة بدل ما نسيب الصور فاضية
     if (force) {

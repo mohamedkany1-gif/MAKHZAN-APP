@@ -1,5 +1,5 @@
 (function () {
-  window.APP_VER = 'v412';
+  window.APP_VER = 'v413';
   const e = U.e, app = document.getElementById('app');
   const S = { items: [], ids: [], docs: [], lines: [], settings: {}, F: null, filter: 'all', q: '', iq: '', itype: '', sq: '', tplOpen: false };
   const A = window.A = window.A || {};
@@ -435,7 +435,7 @@
             // التحديث من غير ما نمسح الكاش بيرجّع نفس الملف القديم ويفضل الخطأ — بنمسحه مرة واحدة قبل التحديث
             const go = () => { try { location.reload(); } catch (x) { } };
             try {
-              if (window.caches && caches.keys) caches.keys().then(ks => Promise.all(ks.map(k => caches.delete(k)))).then(go).catch(go);
+              if (window.caches && caches.keys) caches.keys().then(ks => Promise.all(ks.filter(k => k !== 'sigma-media').map(k => caches.delete(k)))).then(go).catch(go);
               else go();
             } catch (x) { go(); }
             return;
