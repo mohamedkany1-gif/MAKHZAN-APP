@@ -63,10 +63,29 @@ public class BgUpload {
     public String status() {
         try {
             SharedPreferences sp = ctx.getSharedPreferences("upq", Context.MODE_PRIVATE);
-            return "{\"pending\":" + sp.getInt("pending", 0) + ",\"pct\":" + sp.getInt("pct", 0) + "}";
+            JSONObject r = new JSONObject();
+            r.put("pending", sp.getInt("pending", 0));
+            r.put("pct", sp.getInt("pct", 0));
+            r.put("err", lastErr(sp));
+            return r.toString();
         } catch (Throwable t) {
-            return "{\"pending\":0,\"pct\":0}";
+            return "{\"pending\":0,\"pct\":0,\"err\":\"\"}";
         }
+    }
+
+    /** آخر سبب فشل مسجّل في الطابور (نص فاضي لو مفيش). */
+    static String lastErr(SharedPreferences sp) {
+        try {
+            int n = sp.getInt("n", 0);
+            for (int i = 1; i <= n; i++) {
+                String v = sp.getString("q" + i, null);
+                if (v == null) continue;
+                String e = "";
+                try { e = new JSONObject(v).optString("err", ""); } catch (Throwable t) { e = ""; }
+                if (e != null && e.length() > 0) return e;
+            }
+        } catch (Throwable t) { }
+        return "";
     }
 
     static void pct(Context c, int v) {
@@ -82,6 +101,35 @@ public class BgUpload {
             int p = sp.getInt("pending", 0) - 1;
             sp.edit().remove("q" + idx).putInt("pending", Math.max(0, p)).putInt("pct", 0).apply();
         } catch (Throwable t) { }
+    }
+
+    /* نتيجة محاولة الرفع */
+    private static final int UP_OK = 0;     // نجح
+    private static final int UP_NET = 1;    // الشبكة مقطوعة / الطلب ما وصلش
+    private static final int UP_HTTP = 2;   // السيرفر رد بكود مش 2xx
+    private static final int UP_AUTH = 3;   // مشكلة توكن/جلسة والتجديد فشل كمان
+    private static final int UP_DATA = 4;   // بيانات العنصر نفسها ناقصة
+
+    /** آخر سبب فشل بيتسجل في العنصر نفسه (حقل err) عشان يبان لو حصل. */
+    static void note(JSONObject o, String why) {
+        try { if (o != null) o.put("err", why == null ? "" : why); } catch (Throwable t) { }
+    }
+
+    /** الانتظار قبل المحاولة الجاية:
+     *  أول 5 محاولات 5 ثواني، لحد 10 محاولات 30 ثانية، وبعدها 5 دقايق بتتضاعف
+     *  كل 5 محاولات لحد ساعة كحد أقصى. ومشكلة الجلسة بتستنى 5 دقايق على الأقل. */
+    static int waitSec(int tries, boolean auth) {
+        int w;
+        if (tries <= 5) w = 5;
+        else if (tries <= 10) w = 30;
+        else {
+            int step = (tries - 11) / 5;
+            long v = 300L;
+            for (int i = 0; i < step && v < 3600L; i++) v = v * 2L;
+            w = (int) Math.min(3600L, v);
+        }
+        if (auth && w < 300) w = 300;
+        return w;
     }
 
     public static class Svc extends Service {
@@ -131,38 +179,53 @@ public class BgUpload {
                 int n = sp.getInt("n", 0);
                 int idx = -1;
                 String raw = null;
+                long now = System.currentTimeMillis();
+                long soonest = -1;
                 for (int i = 1; i <= n; i++) {
                     String v = sp.getString("q" + i, null);
-                    if (v != null) { idx = i; raw = v; break; }
+                    if (v == null) continue;
+                    long at = 0;
+                    try { at = new JSONObject(v).optLong("at", 0); } catch (Throwable t) { at = 0; }
+                    if (at <= now) { idx = i; raw = v; break; }   // جاهز دلوقتي — ياخد دوره
+                    if (soonest < 0 || at < soonest) soonest = at;
                 }
-                if (idx < 0 || raw == null) return;
-                boolean ok = false;
+                if (idx < 0 || raw == null) {
+                    // مفيش عنصر جاهز دلوقتي: لو الطابور فاضي نخرج،
+                    // ولو فيه عناصر مستنية دورها بننام لحد أقرب ميعاد (بحد أقصى ساعة).
+                    if (soonest < 0) return;
+                    long sl = soonest - now;
+                    if (sl < 1000L) sl = 1000L;
+                    if (sl > 3600000L) sl = 3600000L;
+                    try { Thread.sleep(sl); } catch (Throwable t) { }
+                    continue;
+                }
+                int code = UP_NET;
                 JSONObject o = null;
                 try {
                     o = new JSONObject(raw);
-                    ok = send(c, o);
-                } catch (Throwable t) { ok = false; }
-                if (ok || o == null) {
+                    code = send(c, o);
+                } catch (Throwable t) { code = UP_NET; }
+                if (o == null || code == UP_OK) {
                     BgUpload.drop(c, idx);   // نجح، أو عنصر تالف مش مقروء
                 } else {
+                    // فشل: العنصر بيفضل في الطابور للأبد — مفيش إسقاط خالص.
+                    // بياخد ميعاد (at) بعيد، فباقي العناصر بتاخد دورها وهو مش بيعطلها،
+                    // ولما كله يستنى بننام لحد أقرب ميعاد بدل ما نلف على الفاضي.
                     int tries = 0;
                     try { tries = o.optInt("try", 0) + 1; } catch (Throwable t) { }
-                    if (tries >= 6) {
-                        BgUpload.drop(c, idx);
-                    } else {
-                        try {
-                            o.put("try", tries);
-                            sp.edit().putString("q" + idx, o.toString()).apply();
-                        } catch (Throwable t) { }
-                        try { Thread.sleep(5000); } catch (Throwable t) { }
-                    }
+                    int w = waitSec(tries, code == UP_AUTH);
+                    try {
+                        o.put("try", tries);
+                        o.put("at", System.currentTimeMillis() + w * 1000L);
+                        sp.edit().putString("q" + idx, o.toString()).apply();
+                    } catch (Throwable t) { }
                 }
             }
         }
 
-        /** رفع واحد بجلسة المستخدم: بيجدّد التوكن الأول لو محتاج، ولو التجديد فشل بيرجع false
+        /** رفع واحد بجلسة المستخدم: بيجدّد التوكن الأول لو محتاج، ولو التجديد فشل بيرجع UP_AUTH
          *  والعنصر بيفضل في الطابور لحد ما يجي دور تاني. مفيش رفع بتوكن منتهي. */
-        private boolean send(Context c, JSONObject o) {
+        private int send(Context c, JSONObject o) {
             String name = "", base = "", key = "", access = "", refresh = "", b64 = "";
             try {
                 name = o.getString("name");
@@ -171,11 +234,11 @@ public class BgUpload {
                 key = o.optString("key", "");
                 access = o.optString("access", "");
                 refresh = o.optString("refresh", "");
-            } catch (Throwable t) { return false; }
+            } catch (Throwable t) { BgUpload.note(o, "بيانات العنصر ناقصة"); return UP_DATA; }
 
             if (needRefresh(access)) {
                 String[] nt = refreshToken(base, key, refresh);
-                if (nt == null) return false;   // نسيبها في الطابور ونجرب بعدين
+                if (nt == null) { BgUpload.note(o, "الجلسة محتاجة تجديد والتجديد فشل"); return UP_AUTH; }   // نسيبها في الطابور ونجرب بعدين
                 access = nt[0];
                 if (nt[1] != null && nt[1].length() > 0) refresh = nt[1];
                 try { o.put("access", access); o.put("refresh", refresh); } catch (Throwable t) { }
@@ -185,13 +248,17 @@ public class BgUpload {
             if (code == 401 || code == 403) {
                 // التوكن اتلغى أو انتهى والساعة باظت: تجديد واحد ومحاولة تانية
                 String[] nt = refreshToken(base, key, refresh);
-                if (nt == null) return false;
+                if (nt == null) { BgUpload.note(o, "السيرفر رفض التوكن (" + code + ") والتجديد فشل"); return UP_AUTH; }
                 access = nt[0];
                 if (nt[1] != null && nt[1].length() > 0) refresh = nt[1];
                 try { o.put("access", access); o.put("refresh", refresh); } catch (Throwable t) { }
                 code = upload(c, name, b64, base, key, access);
             }
-            return code >= 200 && code < 300;
+            if (code >= 200 && code < 300) return UP_OK;
+            if (code == 401 || code == 403) { BgUpload.note(o, "السيرفر رفض التوكن (" + code + ")"); return UP_AUTH; }
+            if (code == 0) { BgUpload.note(o, "الشبكة مقطوعة أو الطلب ما وصلش"); return UP_NET; }
+            BgUpload.note(o, "السيرفر رد " + code);
+            return UP_HTTP;
         }
 
         /** التوكن منتهي أو قرب ينتهي؟ (بنقرا exp من غير أي مكتبات) */
