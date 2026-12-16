@@ -1,5 +1,5 @@
 (function () {
-  window.APP_VER = 'v419';
+  window.APP_VER = 'v420';
   const e = U.e, app = document.getElementById('app');
   const S = { items: [], ids: [], docs: [], lines: [], settings: {}, F: null, filter: 'all', q: '', iq: '', itype: '', sq: '', tplOpen: false };
   const A = window.A = window.A || {};
@@ -1536,8 +1536,9 @@ ${qtyRow(l, i)}
     const list = rows;
     const card = (x) => {
       const r = x.r || {};
-      const im = r.photo_path ? `<img class=eqi ph data-p="${e(r.photo_path)}">`
-        : r.img_thumb ? `<img class=eqi loading=lazy decoding=async src="${e(r.img_thumb)}">`
+      // نفس دالة عرض صورة المعدة اللي في المخزن (مصدر واحد للحقيقة)
+      const im = (window.Equip && Equip.img) ? Equip.img(r, 1, true)
+        : r.photo_path ? `<img class=eqi ph data-p="${e(r.photo_path)}">`
           : '<div class="eqi eqn">لا توجد صورة</div>';
       return `<div class=eqc onclick="A.pickAdd(${list.indexOf(x)})">${im}<b>${e(x.name)}</b>${x.d && x.d !== x.name ? `<div class=sm style="font-size:11.5px;margin-top:2px" dir=ltr>${e(x.d.slice(0, 60))}</div>` : ''}<div style="margin-top:6px"><span class=chip style="margin:0;font-size:11.5px">+ ضيف البند</span></div></div>`;
     };

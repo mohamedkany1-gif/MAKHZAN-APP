@@ -134,6 +134,39 @@
       });
     } catch (x) { } finally { NOPH_RUN = false; }
   };
+  // الوميض: تاب المخزن بيرسم نسخة محفوظة (snapshot) قبل ما العلامات تتطبق، فصورة الصنف المشيل
+  // بتظهر لجزء من الثانية وتختفي. بنطبق العلامات على النسخة نفسها قبل عرضها.
+  const SEEDMAP_SAVE = () => {
+    try {
+      const m = {};
+      ((S() && S().equip) || []).forEach(r => { if (r && r.id && r.seed_key) m[r.id] = r.seed_key; });
+      localStorage.setItem('sg_eqseed', JSON.stringify(m));
+    } catch (x) { }
+  };
+  const SEEDMAP = () => { try { return JSON.parse(localStorage.getItem('sg_eqseed') || '{}') || {}; } catch (x) { return {}; } };
+  const NOPH_ANY_ROW = () => {
+    try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i) || ''; if (k.indexOf('noph:') === 0) return true; } } catch (x) { }
+    return false;
+  };
+  Q.nophSnap = snap => {
+    if (!snap) return snap;
+    const flags = SEED_NOPH_LIST() || [];
+    if (!flags.length && !NOPH_ANY_ROW()) return snap;   // مفيش أي صنف مشيل: النسخة تتعرض زي ما هي
+    const map = SEEDMAP();
+    // مفاتيح كتالوج مشيله ومعرفناش نربط صفوف النسخة بيها؟ ما نعرضش النسخة أصلاً بدل ما نومّض
+    if (flags.length && !Object.keys(map).length) return '';
+    try {
+      return String(snap).replace(/<div class=eqc[\s\S]*?(?=<div class=eqc|$)/g, card => {
+        const m = card.match(/A\.go\('#\/equip\/([^']+)'\)/);
+        if (!m) return card;
+        const id = m[1];
+        const key = (String(id).indexOf('seed-') === 0) ? String(id).slice(5) : (map[id] || '');
+        const hidden = NOPH(id) || (key && SEED_NOPH(key));
+        if (!hidden) return card;
+        return card.replace(/<img\b[^>]*>/, '<div class="eqi eqn">لا توجد صورة</div>');
+      });
+    } catch (x) { return snap; }
+  };
   const PHW = r => {
     const a = ((r && r._ph) || []).filter(Boolean);
     r.image_path = a.length ? (a.length === 1 ? a[0] : JSON.stringify(a)) : null;
@@ -319,31 +352,108 @@
     } catch (x) { return ''; }
   };
   A._cands = cands;
+  // ===== مصدر واحد لصورة المعدة =====
+  // 1) مسار الصورة في الصف (image_path)  2) صورة الكتالوج كـ fallback لحد ما الترحيل يربط الصفوف
+  // 3) مفيش صورة. العلامات والكاش المحلي بيتقروا هنا بس، فمفيش مكان تاني بيقرر صورة المعدة.
+  Q.photoOf = r => {
+    if (!r) return { kind: 'none', path: '', url: '' };
+    const p = PH(r)[0] || (r.photo_path ? String(r.photo_path) : '');
+    // مسار قديم على صف متعلّم إن صورته اتشالت: المسار بيتحسب لاغي
+    if (p && r.no_photo !== true) return { kind: 'own', path: p, url: pubUrl(p) };
+    if (NOPH_R(r)) return { kind: 'none', path: '', url: '' };
+    const cat = r.img_full || r.img_inline || r.img_thumb || '';
+    if (cat) return { kind: 'cat', path: '', url: cat };
+    return { kind: 'none', path: '', url: '' };
+  };
   const img = (r, th, noCat) => {
-    // الصورة اللي المستخدم رفعها بتغلب الصورة الأصلية المدمجة في الكود
-    const mp = PH(r)[0];
-    if (mp) {
+    const o = Q.photoOf(r);
+    if (o.kind === 'own') {
+      const mp = o.path;
       // النسخة المحلية مربوطة بمسار الصورة؛ لو المسار اتغير يبقى دي نسخة قديمة تتشال
       const L = (DB.phIdGet ? DB.phIdGet(r.id, mp) : '') || (DB.phGet ? DB.phGet(mp) : '');
       if (L) return `<img class="eqi ph" src="${e(L)}">`;
-      // بنحط رابط الصورة على طول (بدل ما نستنى الجافاسكريبت) — الصورة تظهر فورًا،
-      // ولو كانت محفوظة على الموبايل النسخة المحلية بتحل مكانه
-      const u0 = pubUrl(mp);
-      // صورة الكتالوج تظهر على طول لو موجودة، وصورة المعدة هي اللي تغلبها لما توصل.
-      // كده لو صورة المعدة مش موجودة على السيرفر، الكارت بيفضل فيه صورة بدل مربع فاضي
-      const cat = r.img_thumb || r.img_inline || '';
-      // مفيش تنزيل تلقائي: لو مفيش نسخة محلية أو كتالوج، بنعرض مكان فاضي والزرار هو اللي بينزّل
-      const first = cat;
+      // صورة الكتالوج تظهر على طول لو موجودة، وصورة المعدة هي اللي تغلبها لما توصل
+      const cat = (NOPH_R(r) ? '' : (r.img_thumb || r.img_inline || ''));
       const fb = cat || PHFB;
-      return `<img class="eqi ph"${first ? ` src="${e(first)}"` : ''} data-p="${e(mp)}" data-ci="0" data-id="${e(r.id)}" data-fb="${e(fb)}" onerror="A.phFail(this)">`;
+      return `<img class="eqi ph"${cat ? ` src="${e(cat)}"` : ''} data-p="${e(mp)}" data-ci="0" data-id="${e(r.id)}" data-fb="${e(fb)}" onerror="A.phFail(this)">`;
     }
-    // شال صورته بنفسه؟ يبقى مفيش صورة الكتالوج القديمة ترجع
+    // الصنف اللي صورته اتشالت: نص صريح («لا توجد صورة») مش أيقونة تحميل
     if (NOPH_R(r)) return '<div class="eqi eqn">لا توجد صورة</div>';
-    // الكروت بتعرض صورة الكتالوج لو مفيش صورة من المستخدم (محمد عايز كل الصور تظهر)
-    if (!th && r.img_full) return `<img class=eqi loading=lazy decoding=async src="${e(r.img_full)}" data-full="1" onerror="A.eqImgFail(this)">`;
-    if (r.img_inline) return `<img class=eqi loading=lazy decoding=async src="${e(th && r.img_thumb ? r.img_thumb : r.img_inline)}" data-full="1" onerror="A.eqImgFail(this)">`;
+    if (o.kind === 'cat') {
+      if (!th && r.img_full) return `<img class=eqi loading=lazy decoding=async src="${e(r.img_full)}" data-full="1" onerror="A.eqImgFail(this)">`;
+      return `<img class=eqi loading=lazy decoding=async src="${e(th && r.img_thumb ? r.img_thumb : o.url)}" data-full="1" onerror="A.eqImgFail(this)">`;
+    }
     if (!IMGS_ON()) return '<div class="eqi eqn"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" style="opacity:.45"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="8.5" cy="9.5" r="1.6"/><path d="M4 17l4.5-4.5 3.5 3.5 3-3L20 17"/></svg></div>';
     return r.pend ? '<div class="eqi eqn" style="opacity:.4"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="8.5" cy="9.5" r="1.6"/><path d="M21 15l-5-5L5 21"/></svg></div>' : '<div class="eqi eqn">لا توجد صورة</div>';
+  };
+  Q.img = img;   // نفس الرسمة بتتستخدم في أي شاشة تانية (زي اختيار المعدة في الإذن)
+
+  // رابط صورة الكتالوج لصف — الترحيل بيستخدمه عشان يربط كل معدة بمسار حقيقي في التخزين
+  const catSrc = r => {
+    try {
+      const k = r && r.seed_key; if (!k) return '';
+      const M = window.EQUIP_MEDIA || {}, T = window.EQUIP_THUMB || {}, G = window.EQIMG || {};
+      const m = M[k];
+      if (m && typeof m === 'object' && m.photo) return m.photo;
+      if (typeof m === 'string' && m) return m;
+      if (T[k]) return T[k];
+      if (G[k]) return G[k];
+      return r.img_full || r.img_inline || r.img_thumb || '';
+    } catch (x) { return ''; }
+  };
+
+  // ترحيل مرة واحدة: كل معدة مالهاش صورة مربوطة بمسار حقيقي، التطبيق بيرفع صورة الكتالوج بتاعتها
+  // للتخزين ويكتب image_path في الصف. بعد كده الصورة بقت في الداتابيز والتخزين، مش من ملفات الكود.
+  let PHMIG = false;
+  Q.photoMigrate = async (silent) => {
+    if (PHMIG || !DB.patch || !DB.uploadPhotoBg) return { done: false, why: 'busy' };
+    try { if (DB.offline() || (typeof navigator !== 'undefined' && navigator.onLine === false)) return { done: false, why: 'offline' }; } catch (x) { }
+    const st0 = S().settings || {};
+    if (+st0.eqPhotoMigrated >= 1) return { done: true, why: 'already' };
+    PHMIG = true;
+    try {
+      // لو الصفوف لسه ما اتحمّلتش (نداء بدري)، نقراها من جديد بدل ما نعدّي على قايمة فاضية
+      try { if (!(S().equip || []).length) Q.invalidate(); } catch (x) { }
+      await Q.load();
+      const rows = (S().equip || []).filter(r => r && !r.deleted_at && r.seed_key && !PH(r).length && !NOPH_R(r));
+      if (!rows.length) { await PHMIG_FLAG(); return { done: true, why: 'nothing', total: 0 }; }
+      // ملفات الكتالوج لازم تكون على الموبايل قبل الرفع
+      try { if (!window.EQUIP_THUMB) await Q.mediaText('equip_thumb', true, true); } catch (x) { }
+      try { if (!window.EQUIP_MEDIA) await Q.mediaText('equip_media', true, true); } catch (x) { }
+      const secs = [];
+      rows.forEach(r => { const k = IMG_SECS.indexOf(r.category); if (k >= 0 && !IMG_P[k] && secs.indexOf(k) < 0) secs.push(k); });
+      for (const k of secs) { try { await Q.loadImg(k, true, true); } catch (x) { } }
+      let ok = 0, bad = 0;
+      for (const r of rows) {
+        const url = catSrc(r);
+        if (!url) { bad++; continue; }
+        try {
+          const bl = await (await fetch(url)).blob();
+          if (!bl || !bl.size) { bad++; continue; }
+          // اسم ثابت لكل معدة: مفيش تكرار لو اتعاد الترحيل
+          const name = 'ph/' + DB.ws + '/seed-' + r.seed_key + '.webp';
+          const up = await DB.uploadPhotoBg(bl, name, '');
+          // المسار ما يتكتبش غير بعد رفع حقيقي — الطابور مش نجاح
+          if (!up || !up.ok) { bad++; continue; }
+          const pr = await DB.patch(TB, r.id, { image_path: name });
+          if (!pr || !pr.ok) { bad++; continue; }
+          r.image_path = name; r._phv = name; ok++;
+          try { DB.phIdSave && DB.phIdSave(r.id, '', name); } catch (x) { }
+        } catch (x) { bad++; }
+      }
+      if (!bad) await PHMIG_FLAG();
+      if (!silent) H().toast(bad ? ('اتربطت صور ' + ok + ' معدة، و' + bad + ' لسه — هيكمّل لوحده') : ('اتربطت صور ' + ok + ' معدة بالداتابيز ✓'), bad ? 7000 : 4000);
+      return { done: !bad, ok: ok, bad: bad, total: rows.length };
+    } catch (e) { return { done: false, why: String((e && e.message) || e) }; }
+    finally { PHMIG = false; }
+  };
+  const PHMIG_FLAG = async () => {
+    try {
+      const st = Object.assign({}, S().settings || {});
+      st.eqPhotoMigrated = 1;
+      try { S().settings = st; } catch (x) { }
+      try { const p = DB.saveSettings ? DB.saveSettings(st) : null; if (p && p.catch) p.catch(() => { }); } catch (x) { }
+    } catch (x) { }
   };
 
   const seedRow = (s, i) => ({
@@ -482,6 +592,7 @@
         .map(r => NOPH_R(r) ? Object.assign({}, r, { img_inline: '', img_thumb: '', gallery: null, pend: false }) : r);
 
       try { NOPH_SYNC(); } catch (x) { }
+      try { SEEDMAP_SAVE(); } catch (x) { }
       try { if (!Q.offline) localStorage.setItem('sg_eq_seeded', '1'); } catch (x) { }
       // مفيش تنزيل تلقائي: الصور بتنزل بس لما محمد يدوس الزرار
     })().catch(x => {
@@ -1052,6 +1163,8 @@
     try {
       // تخزين دائم: نطلب من الموبايل ما يمسحش صور المخزن لو المساحة قلت
       try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (x) { }
+      // ترحيل صور المعدات لمسارات حقيقية: مرة واحدة، في الخلفية، وهو داخل بحسابه
+      setTimeout(() => { try { Q.photoMigrate(true); } catch (x) { } }, 2500);
       if (IMGS_ON() || Q._force) setTimeout(() => { try { Q.retryMissing(); } catch (x) { } }, 1200);
       if (Q._cur) return;
       let have = ''; try { have = localStorage.getItem(SNAP) || ''; } catch (x) { }
@@ -1072,6 +1185,7 @@
     try {
       const ap = document.getElementById('app');
       let snap = ''; try { snap = localStorage.getItem(SNAP) || ''; } catch (x) { }
+      try { snap = Q.nophSnap(snap); } catch (x) { }   // العلامات تتطبق قبل العرض: مفيش وميض صورة
       PAINTED = !!snap;
       if (ap && location.hash === h0) { ap.__eqHtml = snap; } if (ap && location.hash === h0) H().setPage(snap || '<div class=skl><div class=skl-h></div><div class=skl-b></div><div class=skl-b></div><div class=skl-b></div><div class=skl-b></div></div>', 'items');
       setTimeout(() => { try { Q.media(); } catch (x) { } }, 0); // الصور المصغّرة تتطلب مع أول رسمة حتى لو الشاشة جاية من الكاش
@@ -1770,7 +1884,14 @@
     // النسخة المحلية بتتمسح على طول، وإلا الكارت يفضل يعرض الصورة القديمة للأبد
     try { if (DB.phIdDel) DB.phIdDel(EF.id); } catch (x) { }
     try { if (p && DB.phDel) DB.phDel(p); } catch (x) { }
-    if (!a.length) { EF.no_photo = true; NOPH_SAVE(EF.id, 1, EF.seed_key); }
+    if (!a.length) {
+      EF.no_photo = true; NOPH_SAVE(EF.id, 1, EF.seed_key);
+      // الحذف الحقيقي: الملف من التخزين + مسار الصورة من الصف — النتيجة تبان على أي جهاز
+      try { if (p) await photoDel(p); } catch (x) { }
+      try { if (DB.patch && !String(EF.id).startsWith('seed-')) await DB.patch(TB, EF.id, { image_path: null, no_photo: true }); } catch (x) { }
+      // نفس الصف اللي على الشاشة: المسار يتشال من الذاكرة كمان عشان الصورة تختفي فورًا
+      try { ((S() && S().equip) || []).forEach(rr => { if (rr && rr.id === EF.id) { rr._ph = []; rr.image_path = null; rr._phv = null; rr.no_photo = true; } }); } catch (x) { }
+    }
     draw();
   });
 
