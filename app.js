@@ -1,5 +1,5 @@
 (function () {
-  window.APP_VER = 'v420';
+  window.APP_VER = 'v421';
   const e = U.e, app = document.getElementById('app');
   const S = { items: [], ids: [], docs: [], lines: [], settings: {}, F: null, filter: 'all', q: '', iq: '', itype: '', sq: '', tplOpen: false };
   const A = window.A = window.A || {};
@@ -1951,6 +1951,9 @@ ${S.tplOpen ? '<button class=btn onclick="A.saveTpl()">حفظ القالب</butt
 <button class="btn sm" onclick="A.pickImport2()">استيراد إذن</button><button class="btn sm sec" onclick="A.itemsXlsx()">تصدير الأصناف</button><button class="btn sm sec" onclick="document.getElementById('impi').click()">استيراد أصناف</button>
 <input type=file id=impf accept=".xlsx" hidden onchange="A.importDoc(this)"><input type=file id=impi accept=".xlsx" hidden onchange="A.importItems(this)"></div>
 ${window.Vision ? Vision.settingsCard() : ''}
+<div class=card><b>صور المعدات</b><div class=sm style="margin:4px 0;line-height:1.7">الزرار ده بيربط صورة كل معدة بمسار حقيقي في التخزين مرة واحدة. بعد كده حذف الصورة بيمسح الملف نفسه، والنتيجة بتبان على أي موبايل.</div>
+<div class=ln>آخر نتيجة: <b id=phmigst>${e(window.Equip && Equip.phMigText ? Equip.phMigText() : 'لسه ما اشتغلش.')}</b></div>
+<button class="btn sm" onclick="A.phMig()">ترحيل صور المعدات</button></div>
 <div class=card><b>السلة</b><div class=sm style="margin:4px 0 6px">${dd.length + di.length + de.length + Draft.trashAll().length} عنصر محذوف — يمكن استعادته</div>
 <input id=trq placeholder="ابحث برقم الإذن أو النوع أو العميل" oninput="A.trq(this.value)" style="margin-bottom:8px">
 <div id=trlist style="max-height:52vh;overflow:auto;-webkit-overflow-scrolling:touch;border:1px solid #eef1f6;border-radius:12px;padding:2px 6px">${trashList(dd, di, de, S.trq || '', S.trN || 300)}</div></div>
@@ -1958,6 +1961,17 @@ ${window.Vision ? Vision.settingsCard() : ''}
 <div class=card><b>الحفظ التلقائي للمسودات</b><div class=sm style="margin:4px 0">أي إذن جديد بيتحفظ لوحده على الموبايل وانت بتكتب، من غير نت. لو البرنامج اتقفل أو النت قطع، تفتحه تاني وتلاقي زرار يرجّعك لنفس النقطة.</div><div class=ln>الحالة: <b>${Draft.on() ? 'شغال' : 'متوقف'}</b><button class="btn sm ${Draft.on() ? 'sec' : ''}" style="float:left;margin:0" onclick="A.draftToggle()">${Draft.on() ? 'إيقاف' : 'تشغيل'}</button></div>${Draft.list().length ? `<div class=sm style="margin-top:6px">مسودات محفوظة دلوقتي: ${Draft.list().length}</div>` : '<div class=sm style="margin-top:6px">مفيش مسودات محفوظة دلوقتي.</div>'}</div>
 ${DB.mode === 'cloud' ? '<div class=card><button class="btn sm sec" onclick="A.chgPw()">تغيير كلمة السر</button></div>' : ''}`; setPage(A.acctPage(cards), 'settings');
   }
+  // زرار ترحيل صور المعدات: بينادي نفس دالة الترحيل التلقائي وبيعرض النتيجة الحقيقية
+  A.phMig = () => guard(async () => {
+    if (!(window.Equip && Equip.photoMigrate)) return toast('الترحيل مش متاح في النسخة دي', 5000);
+    toast('بيرحّل صور المعدات…', 3000);
+    let r = null;
+    try { r = await Equip.photoMigrate(false); } catch (e) { r = { done: false, why: 'error', err: String((e && e.message) || e) }; }
+    const txt = (window.Equip && Equip.phMigText) ? Equip.phMigText() : 'ما قدرتش أقرا النتيجة';
+    try { const el = document.getElementById('phmigst'); if (el) el.textContent = txt; } catch (x) { }
+    toast(txt, 9000);
+    return r;
+  });
   A.syncNow = () => guard(async () => {
     toast('بيرفع...', 2000);
     let n = 0;

@@ -405,48 +405,82 @@
   // ترحيل مرة واحدة: كل معدة مالهاش صورة مربوطة بمسار حقيقي، التطبيق بيرفع صورة الكتالوج بتاعتها
   // للتخزين ويكتب image_path في الصف. بعد كده الصورة بقت في الداتابيز والتخزين، مش من ملفات الكود.
   let PHMIG = false;
+  // حالة آخر ترحيل — محفوظة على الموبايل عشان تفضل ظاهرة بعد إعادة الفتح
+  const PHMIG_KEY = 'phmig_state';
+  const PHMIG_STATE = o => {
+    try {
+      const s = Object.assign({ ts: Date.now() }, o || {});
+      localStorage.setItem(PHMIG_KEY, JSON.stringify(s));
+      return s;
+    } catch (x) { return null; }
+  };
+  Q.phMigStatus = () => { try { return JSON.parse(localStorage.getItem(PHMIG_KEY) || 'null'); } catch (x) { return null; } };
+  Q.phMigText = () => {
+    const s = Q.phMigStatus();
+    if (!s) return 'لسه ما اشتغلش.';
+    let t = '';
+    try { t = new Date(s.ts).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' }); } catch (x) { t = ''; }
+    let line;
+    if (s.why === 'busy') line = 'شغال دلوقتي…';
+    else if (s.why === 'offline') line = 'ما اشتغلش: مفيش نت.';
+    else if (s.why === 'already') line = 'خلص قبل كده — العلامة متسجلة في الإعدادات.';
+    else if (s.why === 'error') line = 'وقف بخطأ: ' + (s.err || 'خطأ غير معروف');
+    else if (s.why === 'nothing') line = 'مفيش معدات محتاجة ربط.';
+    else if (s.done) line = 'خلص: اتربطت ' + (s.ok || 0) + ' معدة.';
+    else line = 'اتربطت ' + (s.ok || 0) + ' من ' + (s.total || 0) + ' — فشل ' + (s.bad || 0) + (s.err ? '. آخر خطأ: ' + s.err : '');
+    return t ? (line + ' (' + t + ')') : line;
+  };
+
   Q.photoMigrate = async (silent) => {
-    if (PHMIG || !DB.patch || !DB.uploadPhotoBg) return { done: false, why: 'busy' };
-    try { if (DB.offline() || (typeof navigator !== 'undefined' && navigator.onLine === false)) return { done: false, why: 'offline' }; } catch (x) { }
+    if (PHMIG || !DB.patch || !DB.uploadPhotoBg) { PHMIG_STATE({ why: 'busy' }); return { done: false, why: 'busy' }; }
+    try { if (DB.offline() || (typeof navigator !== 'undefined' && navigator.onLine === false)) { PHMIG_STATE({ why: 'offline' }); return { done: false, why: 'offline' }; } } catch (x) { }
     const st0 = S().settings || {};
-    if (+st0.eqPhotoMigrated >= 1) return { done: true, why: 'already' };
+    if (+st0.eqPhotoMigrated >= 1) { PHMIG_STATE({ why: 'already', done: true }); return { done: true, why: 'already' }; }
     PHMIG = true;
+    let firstErr = '';
+    const note = m => { if (!firstErr) firstErr = String(m || '').slice(0, 160); };
     try {
       // لو الصفوف لسه ما اتحمّلتش (نداء بدري)، نقراها من جديد بدل ما نعدّي على قايمة فاضية
       try { if (!(S().equip || []).length) Q.invalidate(); } catch (x) { }
       await Q.load();
       const rows = (S().equip || []).filter(r => r && !r.deleted_at && r.seed_key && !PH(r).length && !NOPH_R(r));
-      if (!rows.length) { await PHMIG_FLAG(); return { done: true, why: 'nothing', total: 0 }; }
+      if (!rows.length) { await PHMIG_FLAG(); PHMIG_STATE({ why: 'nothing', done: true, ok: 0, bad: 0, total: 0 }); return { done: true, why: 'nothing', total: 0 }; }
       // ملفات الكتالوج لازم تكون على الموبايل قبل الرفع
-      try { if (!window.EQUIP_THUMB) await Q.mediaText('equip_thumb', true, true); } catch (x) { }
-      try { if (!window.EQUIP_MEDIA) await Q.mediaText('equip_media', true, true); } catch (x) { }
+      try { if (!window.EQUIP_THUMB) await Q.mediaText('equip_thumb', true, true); } catch (x) { note('ملف المصغّرات ما نزلش: ' + String((x && x.message) || x)); }
+      try { if (!window.EQUIP_MEDIA) await Q.mediaText('equip_media', true, true); } catch (x) { note('ملف صور الكتالوج ما نزلش: ' + String((x && x.message) || x)); }
       const secs = [];
       rows.forEach(r => { const k = IMG_SECS.indexOf(r.category); if (k >= 0 && !IMG_P[k] && secs.indexOf(k) < 0) secs.push(k); });
-      for (const k of secs) { try { await Q.loadImg(k, true, true); } catch (x) { } }
+      for (const k of secs) { try { await Q.loadImg(k, true, true); } catch (x) { note('قسم صور ما نزلش: ' + String((x && x.message) || x)); } }
       let ok = 0, bad = 0;
       for (const r of rows) {
         const url = catSrc(r);
-        if (!url) { bad++; continue; }
+        if (!url) { bad++; note('مفيش صورة كتالوج للصنف ' + (r.seed_key || r.id)); continue; }
         try {
           const bl = await (await fetch(url)).blob();
-          if (!bl || !bl.size) { bad++; continue; }
+          if (!bl || !bl.size) { bad++; note('ملف صورة فاضي للصنف ' + r.seed_key); continue; }
           // اسم ثابت لكل معدة: مفيش تكرار لو اتعاد الترحيل
           const name = 'ph/' + DB.ws + '/seed-' + r.seed_key + '.webp';
           const up = await DB.uploadPhotoBg(bl, name, '');
           // المسار ما يتكتبش غير بعد رفع حقيقي — الطابور مش نجاح
-          if (!up || !up.ok) { bad++; continue; }
+          if (!up || !up.ok) { bad++; note('رفع صورة ' + r.seed_key + ' فشل: ' + String((up && up.err) || (up && up.queued ? 'اتحطت في الطابور بس' : 'بدون سبب'))); continue; }
           const pr = await DB.patch(TB, r.id, { image_path: name });
-          if (!pr || !pr.ok) { bad++; continue; }
+          if (!pr || !pr.ok) { bad++; note('كتابة المسار للصنف ' + r.seed_key + ' فشلت: ' + String((pr && pr.err) || 'الرفض بدون سبب')); continue; }
           r.image_path = name; r._phv = name; ok++;
           try { DB.phIdSave && DB.phIdSave(r.id, '', name); } catch (x) { }
-        } catch (x) { bad++; }
+        } catch (x) { bad++; note('خطأ في الصنف ' + r.seed_key + ': ' + String((x && x.message) || x)); }
       }
       if (!bad) await PHMIG_FLAG();
+      PHMIG_STATE({ done: !bad, ok: ok, bad: bad, total: rows.length, err: firstErr });
       if (!silent) H().toast(bad ? ('اتربطت صور ' + ok + ' معدة، و' + bad + ' لسه — هيكمّل لوحده') : ('اتربطت صور ' + ok + ' معدة بالداتابيز ✓'), bad ? 7000 : 4000);
-      return { done: !bad, ok: ok, bad: bad, total: rows.length };
-    } catch (e) { return { done: false, why: String((e && e.message) || e) }; }
+      return { done: !bad, ok: ok, bad: bad, total: rows.length, err: firstErr };
+    } catch (e) {
+      const m = String((e && e.message) || e || '');
+      PHMIG_STATE({ why: 'error', err: m });
+      return { done: false, why: 'error', err: m };
+    }
     finally { PHMIG = false; }
   };
+
   const PHMIG_FLAG = async () => {
     try {
       const st = Object.assign({}, S().settings || {});
