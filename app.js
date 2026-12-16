@@ -1,5 +1,5 @@
 (function () {
-  window.APP_VER = 'v414';
+  window.APP_VER = 'v416';
   const e = U.e, app = document.getElementById('app');
   const S = { items: [], ids: [], docs: [], lines: [], settings: {}, F: null, filter: 'all', q: '', iq: '', itype: '', sq: '', tplOpen: false };
   const A = window.A = window.A || {};
@@ -519,6 +519,18 @@
       try { A.netTgl(); } catch (x) { }
     }, true);
   } catch (x) { }
+  // فحص حقيقي للسيرفر قبل ما نقول «أونلاين»: أي رد (حتى خطأ 4xx) معناه النت شغال
+  const netProbe = async () => {
+    try {
+      const C = window.ERP_CONFIG || {};
+      if (!C.SUPABASE_URL) return false;
+      const ctl = new AbortController();
+      const tm = setTimeout(() => { try { ctl.abort(); } catch (x) { } }, 6000);
+      const r = await fetch(C.SUPABASE_URL + '/rest/v1/', { method: 'GET', cache: 'no-store', signal: ctl.signal, headers: { apikey: C.SUPABASE_ANON_KEY || '' } });
+      clearTimeout(tm);
+      return !!(r && (r.ok || r.status < 500));
+    } catch (x) { return false; }
+  };
   A.netTgl = () => {
     const now = Date.now();
     if (now - NETT_LAST < 700) return; NETT_LAST = now;
@@ -532,6 +544,9 @@
       } catch (x) { }
     };
     if (window.DB && DB.offline && DB.offline()) {
+      // مش بنقول أونلاين غير لما السيرفر يرد فعلاً
+      const up = await netProbe();
+      if (!up) { paintAv(); toast('مفيش اتصال بالسيرفر — لسه على وضع الأوفلاين، والشغل محفوظ على الموبايل', 6000); home(); return; }
       DB.setOffline(false, true);
       paintAv();
       toast('انت على وضع الأونلاين ✓', 4000);
@@ -1221,7 +1236,26 @@ ${qtyRow(l, i)}
   A.siteClose = () => { const b = document.getElementById('sitelist'); if (b) { b.style.display = 'none'; b.innerHTML = ''; } };
   A.siteOff = () => { const st = S.settings; if (!Array.isArray(st.sitesOff)) st.sitesOff = []; return st.sitesOff; };
   A.siteIsOff = x => A.siteOff().indexOf(x) >= 0;
-  A.siteToggle = k => { const a = A.sites(), x = a[k]; if (!x) return; const o = A.siteOff(), i = o.indexOf(x); if (i >= 0) o.splice(i, 1); else { o.push(x); if (S.F && S.F.doc && S.F.doc.site === x) { S.F.doc.site = ''; const inp = document.getElementById('siteinp'); if (inp) inp.value = ''; } } DB.saveSettings(S.settings).catch(() => { }); A.siteList(''); };
+  // حفظ قايمة المواقع: مفيش رسالة غير بعد ما السيرفر يقبل، ولو رفض بنرجّع القايمة زي ما كانت
+  const setSnap = () => JSON.stringify({ s: S.settings.sites || [], o: S.settings.sitesOff || [] });
+  const setUndo = snap => () => { try { const j = JSON.parse(snap); S.settings.sites = j.s || []; S.settings.sitesOff = j.o || []; } catch (x) { } };
+  const saveSet = async (okMsg, undo) => {
+    try { await DB.saveSettings(S.settings); if (okMsg) toast(okMsg); return true; }
+    catch (e) {
+      try { if (undo) undo(); } catch (x) { }
+      toast('مش قادر يحفظ: ' + String((e && e.message) || e) + ' — التعديل اترجع زي ما كان', 8000);
+      return false;
+    }
+  };
+  A.siteToggle = async k => {
+    const a = A.sites(), x = a[k]; if (!x) return;
+    const snap = setSnap();
+    const o = A.siteOff(), i = o.indexOf(x);
+    if (i >= 0) o.splice(i, 1);
+    else { o.push(x); if (S.F && S.F.doc && S.F.doc.site === x) { S.F.doc.site = ''; const inp = document.getElementById('siteinp'); if (inp) inp.value = ''; } }
+    await saveSet('', setUndo(snap));
+    A.siteList('');
+  };
   A.siteList = q => {
     const box = document.getElementById('sitelist'); if (!box) return;
     const n = siteN(q), a = A.sites();
@@ -1234,23 +1268,40 @@ ${qtyRow(l, i)}
   A.siteTog = () => { const b = document.getElementById('sitelist'); if (b && b.style.display === 'block') { A.siteClose(); return; } A.siteList(''); };
   A.siteType = v => { S.F.doc.site = v; try { event.target.classList.remove('yl'); } catch (x) { } Extras.clr('site'); Draft.touch(); A.siteList(v); };
   A.sitePick = k => { const x = A.sites()[k]; if (!x) return; if (A.siteIsOff(x)) { try { toast('الموقع ده منتهي — مش بيتضاف لإذن جديد'); } catch (e) { } return; } S.F.doc.site = x; const el = document.getElementById('siteinp'); if (el) el.value = x; A.siteClose(); Draft.touch(); };
-  A.siteAdd = () => { const el = document.getElementById('sitenew'); const v = String((el && el.value) || '').replace(/\s+/g, ' ').trim(); if (!v) return; const a = A.sites(); if (!a.some(x => siteN(x) === siteN(v))) a.push(v); const oo = A.siteOff(), oi = oo.indexOf(v); if (oi >= 0) oo.splice(oi, 1); S.F.doc.site = v; const inp = document.getElementById('siteinp'); if (inp) inp.value = v; DB.saveSettings(S.settings).catch(() => { }); A.siteList(v); };
-  A.siteEdit = k => { const a = A.sites(), cur = a[k] || ''; if (!cur) return; const v = window.prompt('اسم الموقع', cur); if (v == null) return; const nv = String(v).replace(/\s+/g, ' ').trim(); if (!nv) return; a[k] = nv; if (S.F.doc.site === cur) { S.F.doc.site = nv; const inp = document.getElementById('siteinp'); if (inp) inp.value = nv; } DB.saveSettings(S.settings).catch(() => { }); A.siteList(nv); };
+  A.siteAdd = async () => {
+    const el = document.getElementById('sitenew'); const v = String((el && el.value) || '').replace(/\s+/g, ' ').trim(); if (!v) return;
+    const snap = setSnap();
+    const a = A.sites(); if (!a.some(x => siteN(x) === siteN(v))) a.push(v);
+    const oo = A.siteOff(), oi = oo.indexOf(v); if (oi >= 0) oo.splice(oi, 1);
+    S.F.doc.site = v; const inp = document.getElementById('siteinp'); if (inp) inp.value = v;
+    await saveSet('اتضاف الموقع: ' + v, setUndo(snap));
+    A.siteList(v);
+  };
+  A.siteEdit = async k => {
+    const a = A.sites(), cur = a[k] || ''; if (!cur) return;
+    const v = window.prompt('اسم الموقع', cur); if (v == null) return;
+    const nv = String(v).replace(/\s+/g, ' ').trim(); if (!nv) return;
+    const snap = setSnap();
+    a[k] = nv; if (S.F.doc.site === cur) { S.F.doc.site = nv; const inp = document.getElementById('siteinp'); if (inp) inp.value = nv; }
+    await saveSet('اتحفظ التعديل', setUndo(snap));
+    A.siteList(nv);
+  };
   A.siteDel = k => {
     const cur = A.sites()[k] || ''; if (!cur) return;
-    A.askOnce('حذف موقع', 'هيتحذف «' + e(cur) + '» من القايمة نهائي.<br>لو العقد خلص بس عايزه يفضل مسجل، استخدم ⊘ بدل الحذف.', () => {
+    A.askOnce('حذف موقع', 'هيتحذف «' + e(cur) + '» من القايمة نهائي.<br>لو العقد خلص بس عايزه يفضل مسجل، استخدم ⊘ بدل الحذف.', async () => {
+      const snap = setSnap();
       const a = A.sites(), i = a.indexOf(cur); if (i >= 0) a.splice(i, 1);
       const o = A.siteOff(), oi = o.indexOf(cur); if (oi >= 0) o.splice(oi, 1);
       if (S.F && S.F.doc && S.F.doc.site === cur) { S.F.doc.site = ''; const inp = document.getElementById('siteinp'); if (inp) inp.value = ''; }
-      DB.saveSettings(S.settings).catch(() => { }); A.siteList('');
+      await saveSet('اتشال الموقع', setUndo(snap)); A.siteList('');
     });
   };
-  A.siteRestore = () => {
+  A.siteRestore = async () => {
     const a = A.sites(); let n = 0;
+    const snap = setSnap();
     SITE_SEED.forEach(x => { if (!a.some(y => siteN(y) === siteN(x))) { a.push(x); n++; } });
-    DB.saveSettings(S.settings).catch(() => { });
+    await saveSet(n ? 'رجّعت ' + n + ' موقع للقايمة' : 'القايمة كاملة أصلاً', setUndo(snap));
     A.siteList('');
-    try { toast(n ? 'رجّعت ' + n + ' موقع للقايمة' : 'القايمة كاملة أصلاً'); } catch (e) { }
   };
   A.l = (i, k, v) => { S.F.lines[i][k] = v; if (k === 'description') { try { A.dsug(i, v); } catch (x) { } } try { event.target.classList.remove('yl'); } catch (x) { } Extras.clr(k, i); if (['qty', 'struck'].includes(k)) { const t = Sheet.totals(S.F.lines); $('#tot').textContent = t || 0; $('#words').textContent = U.tafqeet(t) + ' فقط · قطعة لا غير'; } Draft.touch(); };
   A.addLine = () => { S.F.lines.push(blankLine()); renderForm(); Draft.touch(); setTimeout(() => window.scrollTo(0, document.body.scrollHeight / 2), 50); };
@@ -1830,10 +1881,13 @@ ${!i.isNew ? Extras.timeline(i) : ''}
     if (!i.name.trim()) return alert('اكتب اسم الصنف.');
     const dup = S.items.find(x => x.id !== i.id && U.norm(x.name) === U.norm(i.name) && U.norm(x.model) === U.norm(i.model) && U.norm(x.size) === U.norm(i.size));
     if (dup && !confirm('فيه صنف بنفس الاسم والموديل والمقاس. تحفظ برضه؟')) return;
+    const q0 = DB.queuedCount || 0;
     await DB.save('items', i);
     const rows = IF.ids.filter(x => (x.value || '').trim()).map(x => ({ id: x.id, item_id: i.id, kind: x.kind, value: x.value.trim() })); if (IF.sec) rows.push({ id: IF.secId, item_id: i.id, kind: 'SECTION', value: IF.sec });
     await DB.saveMany('item_ids', rows); const keep = new Set(rows.map(r => r.id)); const gone = [...IF.origIds].filter(o => !keep.has(o)); await Promise.all(gone.map(o => DB.remove('item_ids', o)));
-    quickApply({ items: mergeRows(S.items, [Object.assign({}, i, { created_at: i.created_at || new Date().toISOString() })]), ids: mergeRows(S.ids.filter(x => !gone.includes(x.id)), rows) }); toast('اتحفظ ✓'); A.go('#/items');
+    const queued = (DB.queuedCount || 0) > q0;
+    quickApply({ items: mergeRows(S.items, [Object.assign({}, i, { created_at: i.created_at || new Date().toISOString() })]), ids: mergeRows(S.ids.filter(x => !gone.includes(x.id)), rows) });
+    toast(queued ? 'اتحفظ على الموبايل — هيتسجل لما النت يرجع' : 'اتحفظ ✓', queued ? 7000 : 2400); A.go('#/items');
   });
   A.delItem = () => {
     const it = (IF && IF.item) || {};
@@ -1984,10 +2038,22 @@ ${DB.mode === 'cloud' ? '<div class=card><button class="btn sm sec" onclick="A.c
     toast('بجهز التصدير...', 4000); await Lib.load('jszip'); const z = new JSZip(); const snap = await DB.snapshot(); z.file('data.json', JSON.stringify(snap));
     z.file('items.xlsx', await flatXlsx(['الاسم', 'النوع', 'الموديل', 'المقاس', 'الأبعاد', 'Part No', 'SN / PN', 'الوصف', 'بيتستخدم في'], S.items.map(i => [i.name, i.item_type, i.model, i.size, i.dims, i.part_no, idsOf(i.id).filter(x => x.kind !== 'SECTION').map(x => x.kind + ':' + x.value).join(' | '), i.description, i.used_for]), 'Items'));
     z.file('all_lines.xlsx', await flatXlsx(['النوع', 'NO', 'السنة', 'مراجعة', 'التاريخ', 'العميل', 'بيان المعدة', 'بند', 'P.R', 'الوصف', 'عدد', 'متر', 'ك/طن', 'SN', 'PN'], S.docs.flatMap(d => linesOf(d.id).map(l => [(U.DOC_TYPES[d.doc_type] || {}).ar, d.doc_no, d.doc_year, d.revision, d.doc_date, d.customer, d.eq_description, l.line_no, l.pr, l.description, l.qty, l.meters, l.tons, l.sn, l.pn])), 'Lines'));
-    for (const d of S.docs) { try { z.file(`permits/${d.doc_type}_${d.doc_no || 'draft'}_${d.doc_year}_r${d.revision || 1}.xlsx`, await Sheet.exportDocXlsx(d, linesOf(d.id), S.settings)); } catch (x) { } }
+    // عدّ اللي ما اتحطش في الملف: التصدير ما يقولش «جاهز» وهو ناقص صور أو أذون
+    const miss = [];
+    for (const d of S.docs) {
+      const nm = `permits/${d.doc_type}_${d.doc_no || 'draft'}_${d.doc_year}_r${d.revision || 1}.xlsx`;
+      try { z.file(nm, await Sheet.exportDocXlsx(d, linesOf(d.id), S.settings)); }
+      catch (x) { miss.push(nm + ' — ' + String((x && x.message) || x).slice(0, 80)); }
+    }
     const paths = new Set(S.docs.map(d => d.photo_path).concat(S.items.map(i => i.photo_path)).filter(Boolean));
-    for (const p of paths) { try { const u = await DB.photoUrl(p); const b = await (await fetch(u)).blob(); z.file('photos/' + p.split('/').pop(), b); } catch (x) { } }
-    U.download(await z.generateAsync({ type: 'blob' }), 'sigma-store-export-' + U.today() + '.zip'); toast('التصدير جاهز ✓');
+    for (const p of paths) {
+      const nm = 'photos/' + p.split('/').pop();
+      try { const u = await DB.photoUrl(p); const b = await (await fetch(u)).blob(); if (!b || !b.size) throw new Error('الملف فاضي'); z.file(nm, b); }
+      catch (x) { miss.push(nm + ' — ' + String((x && x.message) || x).slice(0, 80)); }
+    }
+    if (miss.length) z.file('missing.txt', 'مش موجود في التصدير (' + miss.length + '):\n' + miss.join('\n'));
+    U.download(await z.generateAsync({ type: 'blob' }), 'sigma-store-export-' + U.today() + '.zip');
+    toast(miss.length ? ('اتعمل التصدير، بس ناقص ' + miss.length + ' حاجة — قايمتها في missing.txt') : 'التصدير جاهز ✓', miss.length ? 9000 : 2400);
   });
 
   // ---------------- demo seed ----------------

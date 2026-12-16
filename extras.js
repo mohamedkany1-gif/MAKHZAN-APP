@@ -352,7 +352,14 @@ ${reportTable()}`, 'home');
     return { i, sys, act, diff: act == null ? null : act - sys };
   });
   let JS_T = null;
-  const jardSave = () => { clearTimeout(JS_T); JS_T = setTimeout(() => { DB.saveSettings(S().settings).catch(() => { }); }, 700); };
+  // الأرقام بتتحفظ بعد ما الكتابة توقف شوية؛ لو السيرفر رفض بنقولها بدل ما تضيع في صمت
+  const jardSave = () => {
+    clearTimeout(JS_T);
+    JS_T = setTimeout(async () => {
+      try { await DB.saveSettings(S().settings); }
+      catch (e) { try { H().toast('أرقام الجرد مش بتتحفظ: ' + String((e && e.message) || e), 8000); } catch (x) { } }
+    }, 700);
+  };
   const jardSns = i => {
     const out = new Set(), add = v => { const t = String(v == null ? '' : v).trim(); if (t) out.add(t); };
     if (i.name_ar || i.name_en) X.eqStock([i], [i.name_ar, i.name_en]).sns.forEach(add);
@@ -554,6 +561,13 @@ ${jardPaper(false)}
   let PICK = '';
   const shfAll = () => { const s = S(); s.settings = s.settings || {}; s.settings.shelves = s.settings.shelves || {}; return s.settings.shelves; };
   const shfSave = () => DB.saveSettings(S().settings).catch(() => { });
+  // حفظ الرفوف: مفيش «اتضاف» غير بعد ما الحفظ ينجح، ولو السيرفر رفض بنرجّع الرفوف زي ما كانت
+  const shfSnap = () => JSON.stringify(shfAll());
+  const shfUndo = snap => () => { try { const j = JSON.parse(snap), m = shfAll(); Object.keys(m).forEach(k => delete m[k]); Object.assign(m, j); } catch (x) { } };
+  const shfCommit = async (okMsg, snap) => {
+    try { await DB.saveSettings(S().settings); if (okMsg) H().toast(okMsg); return true; }
+    catch (e) { try { if (snap) shfUndo(snap)(); } catch (x) { } H().toast('مش قادر يحفظ الرفوف: ' + String((e && e.message) || e), 8000); return false; }
+  };
   const shfItems = code => (((shfAll()[code] || {}).ids) || []).map(id => (S().equip || []).find(i => i.id === id)).filter(Boolean);
   let CART = null;
   const cartOf = () => (CART && CART.lines) ? CART.lines : [];
@@ -576,12 +590,12 @@ ${jardPaper(false)}
     F.keep = true; window.Extras.flags = null; S().F = F; CART = null;
     A.go('#/doc/new/' + type);
   });
-  A.shAdd = () => { const c = (prompt('كود الرف (مثال: A-1)') || '').trim(); if (!c) return; const m = shfAll(); m[c] = m[c] || { ids: [] }; shfSave(); shelves(); };
-  A.shDel = c => { if (!confirm('تحذف الرف ' + c + '؟')) return; delete shfAll()[c]; shfSave(); shelves(); };
+  A.shAdd = async () => { const c = (prompt('كود الرف (مثال: A-1)') || '').trim(); if (!c) return; const snap = shfSnap(); const m = shfAll(); m[c] = m[c] || { ids: [] }; await shfCommit('اتعمل رف ' + c, snap); shelves(); };
+  A.shDel = async c => { if (!confirm('تحذف الرف ' + c + '؟')) return; const snap = shfSnap(); delete shfAll()[c]; await shfCommit('اتشال الرف ' + c, snap); shelves(); };
   A.shPick = c => { PICK = c; A.go('#/shapes'); };
-  A.shPut = id => { const m = shfAll(), c = PICK; if (!c || !m[c]) return; const a = m[c].ids = m[c].ids || []; if (!a.includes(id)) a.push(id); shfSave(); H().toast('اتضاف للرف ' + c); };
+  A.shPut = async id => { const m = shfAll(), c = PICK; if (!c || !m[c]) return; const snap = shfSnap(); const a = m[c].ids = m[c].ids || []; if (!a.includes(id)) a.push(id); await shfCommit('اتضاف للرف ' + c, snap); };
   A.shDone = () => { PICK = ''; A.go('#/shelves'); };
-  A.shDrop = (c, id) => { const m = shfAll(); if (!m[c]) return; m[c].ids = (m[c].ids || []).filter(x => x !== id); shfSave(); shelf(c); };
+  A.shDrop = async (c, id) => { const m = shfAll(); if (!m[c]) return; const snap = shfSnap(); m[c].ids = (m[c].ids || []).filter(x => x !== id); await shfCommit('', snap); shelf(c); };
   A.shPrintOne = c => printLabels([{ code: c, n: 6 }]);
   A.shPrintAll = () => printLabels(Object.keys(shfAll()).map(c => ({ code: c, n: 2 })));
   async function printLabels(list) {
@@ -610,6 +624,7 @@ ${jardPaper(false)}
     if (!cats.length) return H().toast('مفيش أنواع في الأصناف');
     if (Object.keys(m).length && !confirm('فيه رفوف موجودة. هضيف رفوف بالأنواع من غير ما أمسح الموجود. تمام؟')) return;
     const L = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+    const snapSh = shfSnap();
     cats.forEach((c, k) => {
       const code = (L[k] || 'X') + '-1';
       m[code] = m[code] || { ids: [] };
@@ -617,7 +632,7 @@ ${jardPaper(false)}
       items.filter(i => i.category === c).forEach(i => { if (!ids.includes(i.id)) ids.push(i.id); });
       m[code].name = c;
     });
-    shfSave(); H().toast('اتعمل ' + cats.length + ' رف بالأنواع'); shelves();
+    await shfCommit('اتعمل ' + cats.length + ' رف بالأنواع', snapSh); shelves();
   });
   // ---------- external warehouses (المخازن الخارجية) — independent: own items, own moves ----------
   const EXK = 'sg_ext_moves', EXI = 'sg_ext_items';
@@ -789,16 +804,20 @@ ${jardPaper(false)}
         if (!silent) H().toast('اتنقل ' + n + ' من ' + todo.length);
       }
       // الأعداد الأولية كحركة دخول
+      let mvBad = 0;
       for (const o of todo) {
         const q = +o.x.qty || 0;
         if (q >= 1) {
           const mv = { id: DB.uid(), item_id: o.newId, name: o.x.name, type: 'entry', qty: q, moved_on: U.today(), ts: Date.now(), note: 'رصيد ابتدائي' };
-          try { await DB.save('ext_moves', mv); } catch (x) { }
+          try { await DB.save('ext_moves', mv); }
+          catch (x) { mvBad++; try { DB.queueSave('ext_moves', mv); } catch (e2) { } }
         }
       }
-      const st = S().settings || {}; st.seedMigrated = 1;
-      try { DB.saveSettings(st).catch(() => { }); } catch (x) { }
-      H().toast('خلص النقل: ' + todo.length + ' معدة بقت في الداتابيز ✓', 5000);
+      const st = S().settings || {};
+      // الفلاج بيتسجّل بس لو كل الأعداد نجحت — لو فيه فشل بيفضل مفتوح ويترجع في الفتحة الجاية
+      if (!mvBad) st.seedMigrated = 1;
+      try { await DB.saveSettings(st); } catch (x) { }
+      H().toast(mvBad ? ('اتنقل ' + todo.length + ' معدة، بس ' + mvBad + ' عدد ما اتسجلش — هيتحاول تاني') : ('خلص النقل: ' + todo.length + ' معدة بقت في الداتابيز ✓'), mvBad ? 8000 : 5000);
       try { await exLoadItems(); } catch (x) { }
       try { extPage(); } catch (x) { }
     } catch (e) {
@@ -1370,14 +1389,16 @@ ${jardPaper(false)}
     document.body.appendChild(o);
     setTimeout(() => { const i2 = o.querySelector('#exsname'); if (i2) { try { i2.focus(); } catch (x) { } } }, 120);
   };
-  A.exSiteSave = o => {
+  A.exSiteSave = async o => {
     const el = o.querySelector('#exsname');
     const v = String((el && el.value) || '').replace(/\s+/g, ' ').trim();
     if (!v) return H().toast('اكتب اسم الموقع');
     const st = S().settings || {};
     st.extSites = st.extSites || [];
+    const snap = st.extSites.slice();
     if (exSiteNames().indexOf(v) < 0) st.extSites.push(v);
-    try { DB.saveSettings(st).catch(() => { }); } catch (x) { }
+    try { await DB.saveSettings(st); }
+    catch (e) { st.extSites = snap; return H().toast('مش قادر يحفظ الموقع: ' + String((e && e.message) || e), 8000); }
     o.remove();
     H().toast('اتضاف الموقع: ' + v);
     if ((location.hash || '').indexOf('#/ext/new') === 0) {

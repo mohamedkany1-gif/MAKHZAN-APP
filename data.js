@@ -487,6 +487,26 @@
       return row;
     }
   };
+  // تحديث أعمدة معيّنة بس من غير ما نلمس باقي الصف.
+  // مش بنستخدم upsert هنا عشان الصف الناقص بيمسح حقول تانية في الداتابيز.
+  DB.patch = async function (t, id, patchObj) {
+    const p = Object.assign({}, patchObj || {});
+    if (!cloud || !id) return { ok: false, err: 'off' };
+    if (DB.offline()) return { ok: false, err: 'offline' };
+    try {
+      for (let a = 0; a < 4; a++) {
+        if (!Object.keys(p).length) return { ok: false, nocol: true };
+        const r = await sb.from(t).update(p).eq('id', id).select().single();
+        if (!r.error) return { ok: true, row: r.data };
+        // العمود لسه مش موجود في الداتابيز: نشيله ونكمّل زي دلوقتي من غير ما نقع
+        if (stripCol(t, p, missCol(r.error))) continue;
+        return { ok: false, err: (r.error && (r.error.message || r.error.details)) || 'err' };
+      }
+      return { ok: false, err: 'retry' };
+    } catch (e) {
+      return { ok: false, err: String((e && e.message) || e || '') };
+    }
+  };
   DB.saveMany = async function (t, rows) {
     if (!rows.length) return [];
     rows = rows.map(r => { const o = Object.assign({}, r, { id: r.id || uid(), workspace_id: DB.ws, updated_at: now() }); if (o.deleted_at == null) delete o.deleted_at; return o; });
