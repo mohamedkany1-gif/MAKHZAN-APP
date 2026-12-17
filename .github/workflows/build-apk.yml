@@ -39,6 +39,16 @@ jobs:
           npm i @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6 @capacitor/filesystem@6 @capacitor/share@6 @capacitor/app@6
           npx cap add android
           npx cap sync android
+      - name: Notification icons (K logo)
+        run: |
+          set -euo pipefail
+          R=android/app/src/main/res/drawable-nodpi
+          mkdir -p "$R"
+          [ -f notif_logo.png ] || { echo "::error::notif_logo.png missing in repo"; exit 1; }
+          [ -f notif_logo_stat.png ] || { echo "::error::notif_logo_stat.png missing in repo"; exit 1; }
+          cp notif_logo.png "$R/ic_notif_logo.png"
+          cp notif_logo_stat.png "$R/ic_stat_logo.png"
+          ls -l "$R/ic_notif_logo.png" "$R/ic_stat_logo.png"
       - run: |
           C=$(jq -r '.versionCode // 1' apk-version.json)
           R=$((100 + GITHUB_RUN_NUMBER)); [ "$R" -gt "$C" ] && C=$R
@@ -82,6 +92,12 @@ jobs:
               @Override
               public void onCreate(Bundle savedInstanceState) {
                   super.onCreate(savedInstanceState);
+                  try {
+                      if (android.os.Build.VERSION.SDK_INT >= 33
+                              && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                          requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 71);
+                      }
+                  } catch (Throwable t) { }
                   try {
             final android.webkit.WebView wv = getBridge() == null ? null : getBridge().getWebView();
             if (wv != null) {
@@ -173,7 +189,8 @@ jobs:
           grep -q 'android.permission.CAMERA' "$M" || sed -i 's#<uses-permission android:name="android.permission.INTERNET" />#&\n    <uses-permission android:name="android.permission.CAMERA" />\n    <uses-feature android:name="android.hardware.camera" android:required="false" />\n    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />#' "$M"
           grep -q 'android.permission.CAMERA' "$M" || { echo "::error::camera permission not added"; exit 1; }
           grep -q 'android.permission.FOREGROUND_SERVICE' "$M" || sed -i 's#<uses-permission android:name="android.permission.INTERNET" />#&\n    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />\n    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />\n    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />#' "$M"
-          grep -q 'BgUpload$Svc' "$M" || sed -i 's#</application>#    <service android:name=".BgUpload$Svc" android:exported="false" android:foregroundServiceType="dataSync" />\n    </application>#' "$M"
+          grep -q 'android.permission.WAKE_LOCK' "$M" || sed -i 's#<uses-permission android:name="android.permission.INTERNET" />#&\n    <uses-permission android:name="android.permission.WAKE_LOCK" />#' "$M"
+          grep -q 'BgUpload$Svc' "$M" || sed -i 's#</application>#    <service android:name=".BgUpload$Svc" android:exported="false" android:stopWithTask="false" android:foregroundServiceType="dataSync" />\n    </application>#' "$M"
           grep -q 'android.permission.FOREGROUND_SERVICE' "$M" || { echo "::error::foreground service permission not added"; exit 1; }
           grep -q 'BgUpload$Svc' "$M" || { echo "::error::upload service not added"; exit 1; }
           pip install -q pillow
