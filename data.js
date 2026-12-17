@@ -28,6 +28,41 @@
       get(k) { return open().then(db => new Promise(res => { try { const q = db.transaction('kv').objectStore('kv').get(k); q.onsuccess = () => res(q.result); q.onerror = () => res(null); } catch (e) { res(null); } })).catch(() => null); }
     };
   })();
+  // data: URL → ملف، بالكود من غير أي طلب شبكة.
+  // مهم: CSP في index.html مش سامح fetch على data:، فكان بيرجع «Failed to fetch» على الموبايل.
+  DB.dataBlob = function (url) {
+    try {
+      const s = String(url || '');
+      const m = s.match(/^data:([^;,]*)(;base64)?,([\s\S]*)$/);
+      if (!m) return null;
+      const mime = m[1] || 'application/octet-stream';
+      let bytes = null;
+      if (m[2]) {
+        const bin = atob(m[3].replace(/\s+/g, ''));
+        bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      } else {
+        const txt = decodeURIComponent(m[3]);
+        bytes = new Uint8Array(txt.length);
+        for (let i = 0; i < txt.length; i++) bytes[i] = txt.charCodeAt(i);
+      }
+      return new Blob([bytes], { type: mime });
+    } catch (x) { return null; }
+  };
+  // أي رابط صورة → ملف: data: بالكود، وأي رابط تاني (نسبي أو remote) بـfetch عادي
+  DB.urlBlob = async function (url) {
+    const s = String(url || '');
+    if (/^data:/i.test(s)) {
+      const b = DB.dataBlob(s);
+      if (!b) throw new Error('data URL مش مقروء');
+      if (!b.size) throw new Error('data URL فاضي');
+      return b;
+    }
+    const r = await fetch(s);
+    if (!r || !r.ok) throw new Error('fetch فشل: ' + ((r && r.status) || ''));
+    return r.blob();
+  };
+
   // ترحيل مرة واحدة: النسخ القديمة من الصور كانت بتتكتب في localStorage وتملّي المساحة،
   // فلما تتملي كل العلامات (متحمّل/فشل/خلص) بتبوظ، فالزرار يرجع يعيد التحميل كل فتحة.
   // مهم: بننقل النسخة الأول لـ IndexedDB ونتأكد إنها اتسجلت، وبعدها بس نمسحها من localStorage.
@@ -53,7 +88,7 @@
           try { have = await KV.get('pb2:' + path); } catch (e) { have = null; }
           if (!have) {
             let bl = null;
-            try { bl = await (await fetch(val)).blob(); } catch (e) { bl = null; }
+            try { bl = await DB.urlBlob(val); } catch (e) { bl = null; }
             if (bl && bl.size) { try { await KV.put('pb2:' + path, bl); } catch (e) { } }
             try { have = await KV.get('pb2:' + path); } catch (e) { have = null; }
           }
@@ -309,7 +344,7 @@
         else if (op.op === 'delwhere') r = await sb.from(op.t).update({ deleted_at: now() }).eq(op.col, op.val).eq('workspace_id', DB.ws).is('deleted_at', null);
         else if (op.op === 'settings') r = await sb.from('settings').upsert({ workspace_id: DB.ws, data: op.data, updated_at: now() });
         else if (op.op === 'photo') {
-          const src = op.data || (await phGetOne(op.name)); const bl = await (await fetch(src)).blob();
+          const src = op.data || (await phGetOne(op.name)); const bl = await DB.urlBlob(src);
           // فشل الرفع لازم يتسجل كخطأ: قبل كده كان بيتبلع والعملية بتتشال من الطابور كأنها نجحت
           try { await upRaw(op.name, bl); try { KV.put('ph:' + op.name, ''); } catch (e) { } }
           catch (e) { err = String((e && e.message) || e || 'الرفع فشل'); }
@@ -1059,8 +1094,9 @@
       const k = row.id || row.image_path;
       const had = DB.phIdGet(k, row.image_path); if (had) return had;
       const u = await DB.photoUrl(row.image_path); if (!u) return '';
-      const r = await fetch(u); if (!r || !r.ok) return '';
-      const bl = await r.blob(); if (!bl || !bl.size) return '';
+      let bl = null;
+      try { bl = await DB.urlBlob(u); } catch (x) { bl = null; }
+      if (!bl || !bl.size) return '';
       // الصورة بتتحفظ في IndexedDB بس: النسخة التانية في localStorage كانت بتملي مساحة الموبايل
       try { await KV.put('pb2:' + row.image_path, bl); } catch (x) { }
       try { DB.phOkSet(k); } catch (x) { }

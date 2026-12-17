@@ -456,7 +456,8 @@
         const url = catSrc(r);
         if (!url) { bad++; note('مفيش صورة كتالوج للصنف ' + (r.seed_key || r.id)); continue; }
         try {
-          const bl = await (await fetch(url)).blob();
+          // data: URL بتتحول بالكود (fetch عليها بيترفض بسبب CSP)، وأي رابط تاني بـfetch
+          const bl = DB.urlBlob ? await DB.urlBlob(url) : await (await fetch(url)).blob();
           if (!bl || !bl.size) { bad++; note('ملف صورة فاضي للصنف ' + r.seed_key); continue; }
           // اسم ثابت لكل معدة: مفيش تكرار لو اتعاد الترحيل
           const name = 'ph/' + DB.ws + '/seed-' + r.seed_key + '.webp';
