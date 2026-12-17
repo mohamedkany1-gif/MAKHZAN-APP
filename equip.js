@@ -357,9 +357,11 @@
   // 3) مفيش صورة. العلامات والكاش المحلي بيتقروا هنا بس، فمفيش مكان تاني بيقرر صورة المعدة.
   Q.photoOf = r => {
     if (!r) return { kind: 'none', path: '', url: '' };
+    // الأولوية الأولى: الصنف متعلّم «صورته اتشالت» → مفيش صورة خالص،
+    // حتى لو فيه image_path قديم (الترحيل ممكن يكون كتبه قبل ما المستخدم يشيل الصورة)
+    if (NOPH_R(r)) return { kind: 'none', path: '', url: '' };
     const p = PH(r)[0] || (r.photo_path ? String(r.photo_path) : '');
-    // مسار قديم على صف متعلّم إن صورته اتشالت: المسار بيتحسب لاغي
-    if (p && r.no_photo !== true) return { kind: 'own', path: p, url: pubUrl(p) };
+    if (p) return { kind: 'own', path: p, url: pubUrl(p) };
     if (NOPH_R(r)) return { kind: 'none', path: '', url: '' };
     const cat = r.img_full || r.img_inline || r.img_thumb || '';
     if (cat) return { kind: 'cat', path: '', url: cat };
@@ -426,7 +428,7 @@
     else if (s.why === 'already') line = 'خلص قبل كده — العلامة متسجلة في الإعدادات.';
     else if (s.why === 'error') line = 'وقف بخطأ: ' + (s.err || 'خطأ غير معروف');
     else if (s.why === 'nothing') line = 'مفيش معدات محتاجة ربط.';
-    else if (s.done) line = 'خلص: اتربطت ' + (s.ok || 0) + ' معدة.';
+    else if (s.done) line = 'خلص: اتربطت ' + (s.ok || 0) + ' معدة' + (s.bad ? '، و' + s.bad + ' مالهمش صورة كتالوج' : '') + (s.skipped ? ' (اتخطّى ' + s.skipped + ' صنف مشيل)' : '') + '.';
     else line = 'اتربطت ' + (s.ok || 0) + ' من ' + (s.total || 0) + ' — فشل ' + (s.bad || 0) + (s.err ? '. آخر خطأ: ' + s.err : '');
     return t ? (line + ' (' + t + ')') : line;
   };
@@ -439,6 +441,11 @@
     PHMIG = true;
     let firstErr = '';
     const note = m => { if (!firstErr) firstErr = String(m || '').slice(0, 160); };
+    // حالة الصف دلوقتي — مش وقت بناء القايمة: المستخدم ممكن يشيل صورة الصنف في نص الترحيل
+    const liveRow = r => {
+      try { const cur = ((S().equip || []).find(x => x && x.id === r.id)); return cur || r; } catch (x) { return r; }
+    };
+    const gone = r => { try { return NOPH_R(liveRow(r)) || PH(liveRow(r)).length > 0; } catch (x) { return false; } };
     try {
       // لو الصفوف لسه ما اتحمّلتش (نداء بدري)، نقراها من جديد بدل ما نعدّي على قايمة فاضية
       try { if (!(S().equip || []).length) Q.invalidate(); } catch (x) { }
@@ -451,29 +458,40 @@
       const secs = [];
       rows.forEach(r => { const k = IMG_SECS.indexOf(r.category); if (k >= 0 && !IMG_P[k] && secs.indexOf(k) < 0) secs.push(k); });
       for (const k of secs) { try { await Q.loadImg(k, true, true); } catch (x) { note('قسم صور ما نزلش: ' + String((x && x.message) || x)); } }
-      let ok = 0, bad = 0;
+      let ok = 0, badCat = 0, badOther = 0, skipped = 0;
       for (const r of rows) {
+        // (أ) قبل أي شغل: الصنف اتشال أو بقى ليه صورة في النص؟ نتخطاه
+        if (gone(r)) { skipped++; continue; }
         const url = catSrc(r);
-        if (!url) { bad++; note('مفيش صورة كتالوج للصنف ' + (r.seed_key || r.id)); continue; }
+        if (!url) { badCat++; note('مفيش صورة كتالوج للصنف ' + (r.seed_key || r.id)); continue; }
+        let name = '';
         try {
-          // data: URL بتتحول بالكود (fetch عليها بيترفض بسبب CSP)، وأي رابط تاني بـfetch
           const bl = DB.urlBlob ? await DB.urlBlob(url) : await (await fetch(url)).blob();
-          if (!bl || !bl.size) { bad++; note('ملف صورة فاضي للصنف ' + r.seed_key); continue; }
+          if (!bl || !bl.size) { badOther++; note('ملف صورة فاضي للصنف ' + r.seed_key); continue; }
           // اسم ثابت لكل معدة: مفيش تكرار لو اتعاد الترحيل
-          const name = 'ph/' + DB.ws + '/seed-' + r.seed_key + '.webp';
+          name = 'ph/' + DB.ws + '/seed-' + r.seed_key + '.webp';
           const up = await DB.uploadPhotoBg(bl, name, '');
           // المسار ما يتكتبش غير بعد رفع حقيقي — الطابور مش نجاح
-          if (!up || !up.ok) { bad++; note('رفع صورة ' + r.seed_key + ' فشل: ' + String((up && up.err) || (up && up.queued ? 'اتحطت في الطابور بس' : 'بدون سبب'))); continue; }
+          if (!up || !up.ok) { badOther++; note('رفع صورة ' + r.seed_key + ' فشل: ' + String((up && up.err) || (up && up.queued ? 'اتحطت في الطابور بس' : 'بدون سبب'))); continue; }
+          // (ب) بعد الرفع وقبل الكتابة: نراجع تاني — لو المستخدم شال الصورة في اللحظة دي ما نكتبش مسار
+          if (gone(r)) {
+            skipped++;
+            try { if (DB.delFile) await DB.delFile('equip-img', name); } catch (x) { }
+            continue;
+          }
           const pr = await DB.patch(TB, r.id, { image_path: name });
-          if (!pr || !pr.ok) { bad++; note('كتابة المسار للصنف ' + r.seed_key + ' فشلت: ' + String((pr && pr.err) || 'الرفض بدون سبب')); continue; }
+          if (!pr || !pr.ok) { badOther++; note('كتابة المسار للصنف ' + r.seed_key + ' فشلت: ' + String((pr && pr.err) || 'الرفض بدون سبب')); continue; }
           r.image_path = name; r._phv = name; ok++;
           try { DB.phIdSave && DB.phIdSave(r.id, '', name); } catch (x) { }
-        } catch (x) { bad++; note('خطأ في الصنف ' + r.seed_key + ': ' + String((x && x.message) || x)); }
+        } catch (x) { badOther++; note('خطأ في الصنف ' + r.seed_key + ': ' + String((x && x.message) || x)); }
       }
-      if (!bad) await PHMIG_FLAG();
-      PHMIG_STATE({ done: !bad, ok: ok, bad: bad, total: rows.length, err: firstErr });
-      if (!silent) H().toast(bad ? ('اتربطت صور ' + ok + ' معدة، و' + bad + ' لسه — هيكمّل لوحده') : ('اتربطت صور ' + ok + ' معدة بالداتابيز ✓'), bad ? 7000 : 4000);
-      return { done: !bad, ok: ok, bad: bad, total: rows.length, err: firstErr };
+      // الفشل الوحيد اللي مينفعش يتصلح هو «مفيش صورة كتالوج» — ساعتها نعلّم الترحيل خلص
+      // عشان ما يفضلش يحاول كل فتحة. أي فشل تاني (شبكة/رفع/كتابة) يخلي العلامة مفتوحة.
+      if (!badOther) await PHMIG_FLAG();
+      const bad = badCat + badOther;
+      PHMIG_STATE({ done: !badOther, ok: ok, bad: bad, badCat: badCat, skipped: skipped, total: rows.length, err: firstErr });
+      if (!silent) H().toast(badOther ? ('اتربطت صور ' + ok + ' معدة، و' + badOther + ' فشلوا — هيكمّل لوحده') : ('اتربطت صور ' + ok + ' معدة بالداتابيز ✓'), badOther ? 7000 : 4000);
+      return { done: !badOther, ok: ok, bad: bad, badCat: badCat, badOther: badOther, skipped: skipped, total: rows.length, err: firstErr };
     } catch (e) {
       const m = String((e && e.message) || e || '');
       PHMIG_STATE({ why: 'error', err: m });
