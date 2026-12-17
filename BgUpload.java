@@ -3,12 +3,18 @@ package PKGPLACEHOLDER;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
+import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.os.Build;
+import android.os.Handler;
 import android.os.IBinder;
+import android.os.Looper;
+import android.os.PowerManager;
 import android.util.Base64;
 import android.webkit.JavascriptInterface;
 
@@ -48,6 +54,7 @@ public class BgUpload {
                     .putString("q" + n, o.toString())
                     .putInt("n", n)
                     .putInt("pending", sp.getInt("pending", 0) + 1)
+                    .putLong("pause", 0)
                     .apply();
             Intent i = new Intent(ctx, Svc.class);
             if (Build.VERSION.SDK_INT >= 26) ctx.startForegroundService(i);
@@ -58,6 +65,19 @@ public class BgUpload {
     /** إصدار الجسر. الصفحة بتستخدمه عشان تعرف إن النسخة دي بتاخد توكن الجلسة (6 باراميترات). */
     @JavascriptInterface
     public int ver() { return 2; }
+
+    /** لو فيه صور مستنية من مرة فاتت، بنشغّل الخدمة تكمّلها أول ما التطبيق يفتح. */
+    @JavascriptInterface
+    public void kick() {
+        try {
+            SharedPreferences sp = ctx.getSharedPreferences("upq", Context.MODE_PRIVATE);
+            if (sp.getInt("pending", 0) <= 0) return;
+            sp.edit().putLong("pause", 0).apply();
+            Intent i = new Intent(ctx, Svc.class);
+            if (Build.VERSION.SDK_INT >= 26) ctx.startForegroundService(i);
+            else ctx.startService(i);
+        } catch (Throwable t) { }
+    }
 
     @JavascriptInterface
     public String status() {
@@ -93,6 +113,7 @@ public class BgUpload {
             SharedPreferences sp = c.getSharedPreferences("upq", Context.MODE_PRIVATE);
             sp.edit().putInt("pct", Math.max(0, Math.min(100, v))).apply();
         } catch (Throwable t) { }
+        Nof.progress(c, v);
     }
 
     static void drop(Context c, int idx) {
@@ -132,94 +153,305 @@ public class BgUpload {
         return w;
     }
 
+    /** إشعار السيستم: بينزل أول ما الرفع يبدأ، بيشيل نفسه لوحده بعد ~ثانيتين،
+     *  ولو سحبه بصباعه (يمين أو شمال) بيتشال فورًا — وفي الحالتين الرفع مكمّل في الخلفية.
+     *  مفيش أي حاجة بتتعرض جوه التطبيق نفسه. */
+    public static class Nof {
+
+        static final int ID = 4411;
+        static final String CH = "makhzan_up2";   // قناة جديدة: القناة القديمة كانت هادية ومش بتطلع فوق الشاشة
+        static final long SHOW_MS = 2000L;        // قد إيه الإشعار بيفضل ظاهر قبل ما يشيل نفسه
+
+        private static volatile long until = 0L;
+        private static volatile int idx = 1, tot = 1;
+        private static Bitmap large = null;
+        private static int lastPct = -1;
+
+        public static void setIdx(int i, int n) {
+            idx = Math.max(1, i);
+            tot = Math.max(idx, n);
+        }
+
+        static int res(Context c, String name) {
+            try { return c.getResources().getIdentifier(name, "drawable", c.getPackageName()); } catch (Throwable t) { return 0; }
+        }
+
+        static NotificationManager nm(Context c) {
+            try { return (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE); } catch (Throwable t) { return null; }
+        }
+
+        static void chan(Context c) {
+            if (Build.VERSION.SDK_INT < 26) return;
+            try {
+                NotificationManager m = nm(c);
+                if (m == null || m.getNotificationChannel(CH) != null) return;
+                NotificationChannel ch = new NotificationChannel(CH, "رفع الصور في الخلفية", NotificationManager.IMPORTANCE_HIGH);
+                ch.setDescription("إشعار بيبان لحظة رفع الصور وبعدها بيشيل نفسه");
+                ch.setSound(null, null);
+                ch.enableVibration(false);
+                ch.setShowBadge(false);
+                ch.setLockscreenVisibility(Notification.VISIBILITY_PRIVATE);
+                m.createNotificationChannel(ch);
+            } catch (Throwable t) { }
+        }
+
+        /** "فاضل صورتين" — بصيغة عربية سليمة حسب العدد الباقي. */
+        static String left(int n) {
+            if (n <= 0) return "آخر صورة";
+            if (n == 1) return "فاضل صورة واحدة";
+            if (n == 2) return "فاضل صورتين";
+            if (n <= 10) return "فاضل " + n + " صور";
+            return "فاضل " + n + " صورة";
+        }
+
+        public static Notification build(Context c, int i, int n, int pct) {
+            chan(c);
+            Notification.Builder b = Build.VERSION.SDK_INT >= 26
+                    ? new Notification.Builder(c, CH) : new Notification.Builder(c);
+            int sm = res(c, "ic_stat_logo");
+            b.setSmallIcon(sm != 0 ? sm : android.R.drawable.stat_sys_upload);
+            try {
+                if (large == null) {
+                    int lg = res(c, "ic_notif_logo");
+                    if (lg != 0) large = BitmapFactory.decodeResource(c.getResources(), lg);
+                }
+                if (large != null) b.setLargeIcon(large);
+            } catch (Throwable t) { }
+            int done = Math.max(0, i - 1);
+            int all = Math.max(1, n);
+            String main = "بيتم الرفع في الخلفية · " + Math.max(1, i) + " من " + all;
+            String sub = left(all - done - 1);
+            // «فاضل صورتين» على نفس السطر وبخط أصغر شوية
+            String line = main + " · " + sub;
+            android.text.SpannableString sp = new android.text.SpannableString(line);
+            try {
+                sp.setSpan(new android.text.style.RelativeSizeSpan(0.82f),
+                        line.length() - sub.length(), line.length(),
+                        android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            } catch (Throwable t) { }
+            b.setContentTitle("MAKHZAN")
+                    .setContentText(sp)
+                    .setStyle(new Notification.BigTextStyle().bigText(sp))
+                    .setProgress(100, Math.max(0, Math.min(100, pct)), false)
+                    .setOngoing(false)
+                    .setAutoCancel(true)
+                    .setOnlyAlertOnce(true)
+                    .setShowWhen(false)
+                    .setCategory(Notification.CATEGORY_PROGRESS)
+                    .setVisibility(Notification.VISIBILITY_PRIVATE)
+                    .setPriority(Notification.PRIORITY_HIGH)
+                    .setColor(0xFFF59E0B);
+            // الإشعار يطلع فورًا مش بعد ١٠ ثواني (أندرويد ١٢ بيأخّره افتراضيًا)
+            if (Build.VERSION.SDK_INT >= 31) {
+                try { b.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE); } catch (Throwable t) { }
+            }
+            // فتح التطبيق
+            try {
+                Intent o = c.getPackageManager().getLaunchIntentForPackage(c.getPackageName());
+                if (o != null) {
+                    o.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+                    PendingIntent pa = PendingIntent.getActivity(c, 11, o,
+                            PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+                    b.setContentIntent(pa);
+                    b.addAction(0, "فتح التطبيق", pa);
+                }
+            } catch (Throwable t) { }
+            // إيقاف
+            try {
+                Intent s = new Intent(c, Svc.class);
+                s.setAction(Svc.ACT_STOP);
+                b.addAction(0, "إيقاف", PendingIntent.getService(c, 12, s,
+                        PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE));
+            } catch (Throwable t) { }
+            // السحب = الإشعار بيتشال، والرفع مكمّل
+            try {
+                Intent d = new Intent(c, Svc.class);
+                d.setAction(Svc.ACT_SWIPE);
+                b.setDeleteIntent(PendingIntent.getService(c, 13, d,
+                        PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE));
+            } catch (Throwable t) { }
+            return b.build();
+        }
+
+        /** يظهر (أو يحدّث) الإشعار، ويعلّم إنه لازم يشيل نفسه بعد ثانيتين. */
+        static void show(Context c, int i, int n, int pct) {
+            setIdx(i, n);
+            lastPct = -1;
+            until = System.currentTimeMillis() + SHOW_MS;
+            try { NotificationManager m = nm(c); if (m != null) m.notify(ID, build(c, idx, tot, pct)); } catch (Throwable t) { }
+        }
+
+        /** تحديث شريط التقدّم — بس لو الإشعار لسه ظاهر (بعد ما يشيل نفسه مبنرجّعوش). */
+        static void progress(Context c, int pct) {
+            if (System.currentTimeMillis() > until) return;
+            int q = (pct / 5) * 5;
+            if (q == lastPct && pct != 100) return;
+            lastPct = q;
+            try { NotificationManager m = nm(c); if (m != null) m.notify(ID, build(c, idx, tot, pct)); } catch (Throwable t) { }
+        }
+
+        static void hide(Context c) {
+            until = 0L;
+            try { NotificationManager m = nm(c); if (m != null) m.cancel(ID); } catch (Throwable t) { }
+        }
+    }
+
     public static class Svc extends Service {
+
+        static final String ACT_STOP = "mz.stop";
+        static final String ACT_SWIPE = "mz.swipe";
+
+        private static volatile boolean running = false;
+        private Handler H;
+        private Runnable hideTask;
+        private PowerManager.WakeLock wl;
 
         @Override
         public IBinder onBind(Intent i) { return null; }
 
         @Override
         public int onStartCommand(Intent intent, int flags, int startId) {
-            try { startFg(); } catch (Throwable t) { }
-            Thread th = new Thread(new Runnable() {
-                @Override
-                public void run() {
-                    try { drain(); } catch (Throwable t) { }
-                    try { stopSelf(); } catch (Throwable t) { }
-                }
-            });
-            th.setPriority(Thread.MIN_PRIORITY);
-            th.start();
+            String act = intent == null ? null : intent.getAction();
+            if (ACT_STOP.equals(act)) {
+                // زرار «إيقاف»: الرفع يقف، والصور تفضل في الطابور ترفع بعدين — مفيش صورة بتضيع
+                try { pause(this); } catch (Throwable t) { }
+                hideNof();
+                try { stopSelf(); } catch (Throwable t) { }
+                return START_NOT_STICKY;
+            }
+            if (ACT_SWIPE.equals(act)) {
+                // سحب الإشعار: بيتشال، والخدمة والرفع مكمّلين
+                Nof.hide(this);
+                return START_STICKY;
+            }
+            startFg();
+            if (!running) {
+                running = true;
+                Thread th = new Thread(new Runnable() {
+                    @Override
+                    public void run() {
+                        try { drain(); } catch (Throwable t) { }
+                        running = false;
+                        try { hideNof(); } catch (Throwable t) { }
+                        try { stopSelf(); } catch (Throwable t) { }
+                    }
+                });
+                th.setPriority(Thread.MIN_PRIORITY);
+                th.start();
+            }
             return START_STICKY;
         }
 
+        /** الإشعار بينزل مع بداية الرفع، وبعد ثانيتين بيشيل نفسه والخدمة تكمّل كخدمة عادية. */
         private void startFg() {
-            String ch = "makhzan_up";
-            if (Build.VERSION.SDK_INT >= 26) {
-                NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
-                if (nm != null && nm.getNotificationChannel(ch) == null) {
-                    NotificationChannel c = new NotificationChannel(ch, "رفع الصور", NotificationManager.IMPORTANCE_LOW);
-                    c.setShowBadge(false);
-                    nm.createNotificationChannel(c);
-                }
-            }
-            Notification.Builder b = Build.VERSION.SDK_INT >= 26
-                    ? new Notification.Builder(this, ch)
-                    : new Notification.Builder(this);
-            b.setContentTitle("MAKHZAN")
-                    .setContentText("بيترفع الصور في الخلفية…")
-                    .setSmallIcon(android.R.drawable.stat_sys_upload)
-                    .setOngoing(true);
-            startForeground(4411, b.build());
+            try {
+                Nof.chan(this);
+                try {
+                    SharedPreferences sp = getSharedPreferences("upq", Context.MODE_PRIVATE);
+                    Nof.setIdx(1, Math.max(1, sp.getInt("pending", 1)));
+                } catch (Throwable t) { }
+                startForeground(Nof.ID, Nof.build(this, Nof.idx, Nof.tot, 0));
+                Nof.until = System.currentTimeMillis() + Nof.SHOW_MS;
+            } catch (Throwable t) { }
+            try {
+                if (H == null) H = new Handler(Looper.getMainLooper());
+                if (hideTask != null) H.removeCallbacks(hideTask);
+                hideTask = new Runnable() {
+                    @Override
+                    public void run() {
+                        Nof.hide(Svc.this);
+                        try {
+                            if (Build.VERSION.SDK_INT >= 24) stopForeground(STOP_FOREGROUND_REMOVE);
+                            else stopForeground(true);
+                        } catch (Throwable t) { }
+                    }
+                };
+                H.postDelayed(hideTask, Nof.SHOW_MS);
+            } catch (Throwable t) { }
+        }
+
+        private void hideNof() {
+            try { if (H != null && hideTask != null) H.removeCallbacks(hideTask); } catch (Throwable t) { }
+            Nof.hide(this);
+            try {
+                if (Build.VERSION.SDK_INT >= 24) stopForeground(STOP_FOREGROUND_REMOVE);
+                else stopForeground(true);
+            } catch (Throwable t) { }
+        }
+
+        static void pause(Context c) {
+            try { c.getSharedPreferences("upq", Context.MODE_PRIVATE).edit().putLong("pause", System.currentTimeMillis()).apply(); } catch (Throwable t) { }
+        }
+
+        static boolean paused(SharedPreferences sp) {
+            try { return sp.getLong("pause", 0) > 0; } catch (Throwable t) { return false; }
         }
 
         private void drain() {
             Context c = getApplicationContext();
-            for (int guard = 0; guard < 200; guard++) {
-                SharedPreferences sp = c.getSharedPreferences("upq", Context.MODE_PRIVATE);
-                int n = sp.getInt("n", 0);
-                int idx = -1;
-                String raw = null;
-                long now = System.currentTimeMillis();
-                long soonest = -1;
-                for (int i = 1; i <= n; i++) {
-                    String v = sp.getString("q" + i, null);
-                    if (v == null) continue;
-                    long at = 0;
-                    try { at = new JSONObject(v).optLong("at", 0); } catch (Throwable t) { at = 0; }
-                    if (at <= now) { idx = i; raw = v; break; }   // جاهز دلوقتي — ياخد دوره
-                    if (soonest < 0 || at < soonest) soonest = at;
+            int done = 0;
+            // الشاشة ممكن تكون مقفولة: بنخلي المعالج صاحي لحد ما الطابور يخلص
+            try {
+                PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+                if (pm != null) {
+                    wl = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "makhzan:upload");
+                    wl.setReferenceCounted(false);
+                    wl.acquire(30 * 60 * 1000L);
                 }
-                if (idx < 0 || raw == null) {
-                    // مفيش عنصر جاهز دلوقتي: لو الطابور فاضي نخرج،
-                    // ولو فيه عناصر مستنية دورها بننام لحد أقرب ميعاد (بحد أقصى ساعة).
-                    if (soonest < 0) return;
-                    long sl = soonest - now;
-                    if (sl < 1000L) sl = 1000L;
-                    if (sl > 3600000L) sl = 3600000L;
-                    try { Thread.sleep(sl); } catch (Throwable t) { }
-                    continue;
-                }
-                int code = UP_NET;
-                JSONObject o = null;
-                try {
-                    o = new JSONObject(raw);
-                    code = send(c, o);
-                } catch (Throwable t) { code = UP_NET; }
-                if (o == null || code == UP_OK) {
-                    BgUpload.drop(c, idx);   // نجح، أو عنصر تالف مش مقروء
-                } else {
-                    // فشل: العنصر بيفضل في الطابور للأبد — مفيش إسقاط خالص.
-                    // بياخد ميعاد (at) بعيد، فباقي العناصر بتاخد دورها وهو مش بيعطلها،
-                    // ولما كله يستنى بننام لحد أقرب ميعاد بدل ما نلف على الفاضي.
-                    int tries = 0;
-                    try { tries = o.optInt("try", 0) + 1; } catch (Throwable t) { }
-                    int w = waitSec(tries, code == UP_AUTH);
+            } catch (Throwable t) { }
+            try {
+                for (int guard = 0; guard < 200; guard++) {
+                    SharedPreferences sp = c.getSharedPreferences("upq", Context.MODE_PRIVATE);
+                    if (paused(sp)) return;   // اتوقف من الإشعار — الصور مستنية في الطابور
+                    int n = sp.getInt("n", 0);
+                    int idx = -1;
+                    String raw = null;
+                    long now = System.currentTimeMillis();
+                    long soonest = -1;
+                    for (int i = 1; i <= n; i++) {
+                        String v = sp.getString("q" + i, null);
+                        if (v == null) continue;
+                        long at = 0;
+                        try { at = new JSONObject(v).optLong("at", 0); } catch (Throwable t) { at = 0; }
+                        if (at <= now) { idx = i; raw = v; break; }   // جاهز دلوقتي — ياخد دوره
+                        if (soonest < 0 || at < soonest) soonest = at;
+                    }
+                    if (idx < 0 || raw == null) {
+                        // مفيش عنصر جاهز دلوقتي: لو الطابور فاضي نخرج،
+                        // ولو فيه عناصر مستنية دورها بننام لحد أقرب ميعاد (بحد أقصى ساعة).
+                        if (soonest < 0) return;
+                        long sl = soonest - now;
+                        if (sl < 1000L) sl = 1000L;
+                        if (sl > 3600000L) sl = 3600000L;
+                        try { Thread.sleep(sl); } catch (Throwable t) { }
+                        continue;
+                    }
+                    Nof.setIdx(done + 1, done + Math.max(1, sp.getInt("pending", 0)));
+                    int code = UP_NET;
+                    JSONObject o = null;
                     try {
-                        o.put("try", tries);
-                        o.put("at", System.currentTimeMillis() + w * 1000L);
-                        sp.edit().putString("q" + idx, o.toString()).apply();
-                    } catch (Throwable t) { }
+                        o = new JSONObject(raw);
+                        code = send(c, o);
+                    } catch (Throwable t) { code = UP_NET; }
+                    if (o == null || code == UP_OK) {
+                        BgUpload.drop(c, idx);   // نجح، أو عنصر تالف مش مقروء
+                        done = done + 1;
+                    } else {
+                        // فشل: العنصر بيفضل في الطابور للأبد — مفيش إسقاط خالص.
+                        // بياخد ميعاد (at) بعيد، فباقي العناصر بتاخد دورها وهو مش بيعطلها،
+                        // ولما كله يستنى بننام لحد أقرب ميعاد بدل ما نلف على الفاضي.
+                        int tries = 0;
+                        try { tries = o.optInt("try", 0) + 1; } catch (Throwable t) { }
+                        int w = waitSec(tries, code == UP_AUTH);
+                        try {
+                            o.put("try", tries);
+                            o.put("at", System.currentTimeMillis() + w * 1000L);
+                            sp.edit().putString("q" + idx, o.toString()).apply();
+                        } catch (Throwable t) { }
+                    }
                 }
+            } finally {
+                try { if (wl != null && wl.isHeld()) wl.release(); } catch (Throwable t) { }
             }
         }
 

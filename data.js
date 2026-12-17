@@ -490,11 +490,55 @@
     if (!at || Date.now() - at > 86400000) { delete DROPPED[t]; delete NCT[t]; droppedSave(); return; }
     d.forEach(c => { try { delete row[c]; } catch (x) { } });
   };
-  DB.save = async function (t, row) {
+  // مفتاح ثابت لكل إذن: نفس النوع + السنة + الرقم + المراجعة = نفس المفتاح.
+  // لو الحفظ اتعاد (رفع متكرر، أو النت قطع والرد ضاع والسيرفر كان حفظ)، السيرفر بيرفض
+  // التكرار بدل ما يتعمل إذن تاني.
+  DB.docKey = function (row) {
+    try {
+      const r = row || {};
+      const no = String(r.doc_no == null ? '' : r.doc_no).trim().toUpperCase();
+      if (!no) return '';
+      return [String(r.doc_type || ''), String(r.doc_year == null ? '' : r.doc_year),
+        no, String(r.revision == null ? 1 : r.revision)].join('|');
+    } catch (x) { return ''; }
+  };
+  // مفتاح ثابت لصنف المخزن: رقم القطعة لو موجود، وإلا الاسم + الموديل + المقاس.
+  // عشان نفس الصنف ما يتكررش لو اتحفظ مرتين (رفع متكرر أو من جهازين).
+  DB.itemKey = function (row) {
+    try {
+      const r = row || {};
+      const pn = String(r.part_no == null ? '' : r.part_no).trim().toUpperCase();
+      if (pn) return 'pn:' + pn;
+      const nm = String(r.name == null ? '' : r.name).trim().toUpperCase();
+      if (!nm) return '';
+      return 'nm:' + nm + '|' + String(r.model == null ? '' : r.model).trim().toUpperCase()
+        + '|' + String(r.size == null ? '' : r.size).trim().toUpperCase();
+    } catch (x) { return ''; }
+  };
+  const isDupErr = e => {
+    const m = String((e && (e.message || e.details)) || '');
+    const c = String((e && e.code) || '');
+    return (c === '23505' || /duplicate key/i.test(m)) && /doc_key|ux_documents_dockey/i.test(m);
+  };
+  async function dupError(row) {
+    let found = null;
+    try {
+      const r = await sb.from('documents').select('id,doc_no,doc_year,doc_date,doc_type')
+        .eq('workspace_id', DB.ws).eq('doc_key', row.doc_key).limit(1);
+      found = (r && r.data && r.data[0]) || null;
+    } catch (x) { }
+    const er = new Error('الإذن ده مسجل بالفعل' + (found && found.doc_no ? ' برقم ' + found.doc_no : ''));
+    er.dup = { key: row.doc_key, found: found };
+    return er;
+  }
+  DB.save = async function (t, row, opts) {
     row = Object.assign({}, row);
     row.id = row.id || uid();
     row.workspace_id = DB.ws;
     row.updated_at = now();
+    if (t === 'documents' && !!(opts && opts.isNew) && !row.doc_key) {
+      const k = DB.docKey(row); if (k) row.doc_key = k;
+    }
     // مش بنبعت deleted_at فاضي: الحفظ المتأخر من نسخة قديمة كان بيرجّع الإذن الممسوح تاني
     if (row.deleted_at == null) delete row.deleted_at;
     if (!cloud) {
@@ -508,6 +552,7 @@
       for (let attempt = 0; attempt < 6; attempt++) {
         const r = await sb.from(t).upsert(row).select().single();
         if (!r.error) return r.data;
+        if (isDupErr(r.error)) { cRow(t, row); throw await dupError(row); }
         if (stripCol(t, row, missCol(r.error))) continue;
         return chk(r);
       }
@@ -704,24 +749,10 @@
       return (ss && ss.refresh_token) ? String(ss.refresh_token) : '';
     } catch (e) { return ''; }
   };
-  let UPW = 0;
-  function upBadge() {
-    try {
-      if (!window.MakhzanUp || !window.MakhzanUp.status) return;
-      if (UPW) return;
-      UPW = setInterval(() => {
-        let st = { pending: 0, pct: 0 };
-        try { st = JSON.parse(window.MakhzanUp.status() || '{}') || st; } catch (e) { }
-        let el = document.getElementById('upbadge');
-        if (!st.pending) { if (el) el.remove(); clearInterval(UPW); UPW = 0; return; }
-        if (!el) {
-          el = document.createElement('div'); el.id = 'upbadge';
-          el.style.cssText = 'position:fixed;z-index:2147483000;left:50%;transform:translateX(-50%);bottom:calc(120px + var(--nbh,0px));background:#0F1B2D;color:#fff;font:800 12.5px/1 system-ui;padding:11px 16px;border-radius:14px;box-shadow:0 8px 22px rgba(0,0,0,.3);direction:rtl';
-          document.body.appendChild(el);
-        }
-        el.textContent = 'بيترفع ' + st.pending + ' صورة · ' + (st.pct || 0) + '%';
-      }, 800);
-    } catch (e) { }
+  // الرفع في الخلفية: الإشعار بيجي من السيستم بس — مفيش أي كارت أو شريط جوه التطبيق.
+  // لو فيه صور مستنية من مرة فاتت، بنخلّي الجزء الـnative يكمّلها أول ما التطبيق يفتح.
+  function upKick() {
+    try { if (window.MakhzanUp && typeof window.MakhzanUp.kick === 'function') window.MakhzanUp.kick(); } catch (e) { }
   }
   // حد أقصى 10 ميجا، ولازم يكون صورة فعلاً — رسالة عربية واضحة بدل ما يترفع أي حاجة
   const MAX_UP = 10 * 1024 * 1024;
@@ -748,7 +779,6 @@
         const b64 = await new Promise((res, rej) => { const f = new FileReader(); f.onload = () => res(String(f.result || '').split(',')[1] || ''); f.onerror = rej; f.readAsDataURL(blob); });
         if (b64) {
           window.MakhzanUp.queue(clean, b64, C.SUPABASE_URL, C.SUPABASE_ANON_KEY, tok, await DB.refreshToken());
-          upBadge();
           return path;
         }
       }
@@ -770,6 +800,57 @@
 
   // نفس مسار الرفع متاح لباقي الملفات (صور المخزن الخارجي)
   DB.upRaw = upRaw;
+
+  // ---------- سجل الأخطاء (جدول app_errors) ----------
+  // كل خطأ بيتحفظ على الموبايل فورًا في طابور صغير، وبيتبعت للسيرفر في أول فرصة.
+  // أي فشل هنا مش بيوقف التطبيق ولا بيطلع رسالة للمستخدم — السجل للصيانة بس.
+  const ERRT = 'app_errors', ERRK = 'sg_errbox', ERRMISS = 'app_errors:';
+  let ERR_BUSY = false, ERR_LAST_TRY = 0, ERR_TABLE_MISSING = false;
+  const errBox = {
+    get() { try { const a = JSON.parse(localStorage.getItem(ERRK) || '[]'); return Array.isArray(a) ? a : []; } catch (x) { return []; } },
+    set(a) { try { localStorage.setItem(ERRK, JSON.stringify(a.slice(-60))); } catch (x) { } }
+  };
+  DB.logError = function (row) {
+    try {
+      const r = {
+        id: uid(),
+        kind: String((row && row.kind) || 'error').slice(0, 40),
+        where_at: String((row && row.where) || '').slice(0, 200),
+        message: String((row && row.t) || '').slice(0, 500),
+        detail: String((row && row.detail) || '').slice(0, 2000),
+        app_ver: String(window.APP_VER || ''),
+        device: String((navigator && navigator.userAgent) || '').slice(0, 200),
+        created_at: (row && row.at) || now()
+      };
+      const a = errBox.get(); a.push(r); errBox.set(a);
+      DB.flushErrors();
+      return r.id;
+    } catch (x) { return ''; }
+  };
+  // بيبعت اللي في الطابور. بيتنده بعد كل خطأ، وبعد ما التطبيق يفتح، وبعد الرجوع أونلاين.
+  DB.flushErrors = async function () {
+    if (!cloud || ERR_BUSY || ERR_TABLE_MISSING) return 0;
+    const a = errBox.get();
+    if (!a.length) return 0;
+    if (!DB.ws) return 0;
+    if (Date.now() - ERR_LAST_TRY < 60000) return 0;
+    ERR_BUSY = true; ERR_LAST_TRY = Date.now();
+    let sent = 0;
+    try {
+      const rows = a.map(r => Object.assign({}, r, { workspace_id: DB.ws }));
+      const res = await sb.from(ERRT).insert(rows);
+      if (!res || !res.error) {
+        errBox.set([]); sent = rows.length;
+      } else {
+        const m = String(res.error.message || '');
+        // الجدول لسه ما اتعملش: منحاولش تاني كل شوية وبنكمل شغل عادي
+        if (/relation .*app_errors.* does not exist|schema cache/i.test(m)) ERR_TABLE_MISSING = true;
+        else if (/column .* does not exist/i.test(m)) ERR_TABLE_MISSING = true;
+      }
+    } catch (x) { }
+    ERR_BUSY = false;
+    return sent;
+  };
 
   // ---------- photos ----------
   DB.newPhotoName = function () { return 'ph/' + DB.ws + '/' + uid() + '.webp'; };
@@ -1113,4 +1194,7 @@
     DB[k] = function () { const a = arguments, g = DB._gate; return g ? g.then(() => f.apply(DB, a), () => f.apply(DB, a)) : f.apply(DB, a); };
   });
   window.DB = DB;
+  setTimeout(upKick, 1200);
+  // الرجوع أونلاين: بنبعت سجل الأخطاء اللي اتجمّع والنت مقطوع
+  try { window.addEventListener('online', () => { try { DB.flushErrors(); } catch (x) { } }); } catch (x) { }
 })();

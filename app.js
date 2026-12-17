@@ -1,5 +1,5 @@
 (function () {
-  window.APP_VER = 'v423';
+  window.APP_VER = 'v424';
   const e = U.e, app = document.getElementById('app');
   const S = { items: [], ids: [], docs: [], lines: [], settings: {}, F: null, filter: 'all', q: '', iq: '', itype: '', sq: '', tplOpen: false };
   const A = window.A = window.A || {};
@@ -408,6 +408,8 @@
       a.unshift(row);
       localStorage.setItem('sg_errlog', JSON.stringify(a.slice(0, 10)));
     } catch (x) { }
+    // نفس الخطأ بيتبعت لسجل السيرفر (جدول app_errors) عشان نعرف سببه من غير تخمين
+    try { if (window.DB && DB.logError) DB.logError(row); } catch (x) { }
   };
   const errBar = msg => {
     try {
@@ -1714,7 +1716,7 @@ ${qtyRow(l, i)}
     const dSend = Object.assign({}, d);
     const writeAll = async () => {
       await Promise.all([
-        DB.save('documents', dSend),
+        DB.save('documents', dSend, { isNew: isNew }),
         DB.saveMany('document_lines', rows),
         Promise.all(gone.map(oid => DB.remove('document_lines', oid)))
       ]);
@@ -1734,6 +1736,26 @@ ${qtyRow(l, i)}
         } else throw e1;
       }
     } catch (e2) {
+      // الإذن مسجل بالفعل على السيرفر: مش بندمج ومش بنكتب فوق حد — بنوقّف ونقول للمستخدم
+      if (e2 && e2.dup) {
+        saveBtnBusy(false);
+        const f = (e2.dup && e2.dup.found) || null;
+        const num = f && f.doc_no ? (' برقم ' + f.doc_no + (f.doc_year ? '/' + f.doc_year : '')) : '';
+        const dt = f && f.doc_date ? (' بتاريخ ' + U.fmtDate(f.doc_date)) : '';
+        const msg = 'الإذن ده مسجل بالفعل' + num + dt + '.\n\nموافق = افتح الإذن الموجود\nإلغاء = غيّر رقم المستند';
+        if (f && f.id && confirm(msg)) {
+          S.F = null; Extras.flags = null;
+          try { Draft.clear(dk); } catch (x) { }
+          A.go('#/doc/' + f.id);
+          return;
+        }
+        toast('الإذن مسجل بالفعل' + num + dt + ' — غيّر رقم المستند واحفظ تاني', 9000);
+        try {
+          const el = document.querySelector('input[oninput*="doc_no"]');
+          if (el) { el.focus(); if (el.select) el.select(); }
+        } catch (x) { }
+        return;
+      }
       const m2 = String((e2 && e2.message) || '');
       const serverSaid = /عمود|column|صلاحية|الجلسة|تكرار|خانة|قيمة|مش موجود|صنف/.test(m2);
       if (serverSaid) {
@@ -2244,6 +2266,14 @@ ${dev ? '' : '<div class=lgl><span onclick="A.forgot()">كلم مدير المخ
     const sync = async () => {
       if (SYNC_TRY) DB._gate = new Promise(r => { done = r; });
       let bad = '';
+      // لو السيرفر ما ردّش في ثانيتين: الشاشة تفضل على الكاش اللي متعرض بالفعل،
+      // والمؤشر يبقى «مفيش نت» بدل ما يفضل معلق من غير ما نعرف.
+      let SLOW = false;
+      const wd = setTimeout(() => {
+        SLOW = true;
+        try { netSet(false); } catch (x) { }
+        try { toast('مفيش نت — بتشوف آخر نسخة محفوظة على الموبايل', 5000); } catch (x) { }
+      }, 2000);
       try {
         let r = await DB.init().catch(() => null);
         if (!r || r.needLogin || r.noAccess) {
@@ -2252,6 +2282,7 @@ ${dev ? '' : '<div class=lgl><span onclick="A.forgot()">كلم مدير المخ
         }
         if (r && r.ok) {
           netSet(true);
+          if (SLOW) { try { toast('النت رجع ✓', 1800); } catch (x) { } }
           try { localStorage.removeItem('sg_out'); } catch (x) { }
           sessionStorage.setItem('sg_ok', '1');
           const sig = dataSig();
@@ -2263,6 +2294,7 @@ ${dev ? '' : '<div class=lgl><span onclick="A.forgot()">كلم مدير المخ
         // مفيش رسائل: الحرف بيتحول أحمر لوحده، وبنحاول تاني في صمت
         else if (!(r && r.ok)) { SYNC_TRY++; netSet(false); if (SYNC_TRY <= 12) setTimeout(sync, Math.min(60000, 5000 * Math.pow(2, Math.min(SYNC_TRY - 1, 4)))); }
       } catch (x) { console.warn('background sync', x); }
+      clearTimeout(wd);
       done(); DB._gate = null;
     };
     sync();
