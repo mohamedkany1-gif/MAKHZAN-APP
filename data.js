@@ -248,6 +248,29 @@
   // admin only (the server checks the role again; these are not hidden-button security)
   DB.adminAdd = async function (name) { return chk(await sb.rpc('admin_add_member', { p_email: DB.nameToEmail(name) })); };
   DB.adminReset = async function (name, pw) { return chk(await sb.rpc('admin_reset_password', { p_email: DB.nameToEmail(name), p_new: pw })); };
+  // التحقق من كود المدير على السيرفر (مش على الجهاز).
+  // بيرجع: true = السيرفر وافق، false = الكود غلط، null = مش قادر يتأكد
+  // (مفيش نت أو الدالة مش موجودة). في حالة null الحذف ما بيتمش خالص.
+  DB.verifyManagerCode = async function (code) {
+    if (!cloud) return null;
+    const c = String(code == null ? '' : code).trim();
+    if (!c) return false;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return null;
+    let r = null;
+    try {
+      r = await Promise.race([
+        sb.rpc('verify_manager_code', { p_code: c }),
+        new Promise(res => setTimeout(() => res({ error: { message: 'timeout' } }), 8000))
+      ]);
+    } catch (x) { return null; }
+    if (!r || r.error) {
+      const m = String((r && r.error && r.error.message) || '');
+      if (/timeout|fetch|network|aborted|abort/i.test(m)) return null;
+      if (/could not find the function|does not exist|schema cache|pgrst202/i.test(m)) return null;
+      return false;
+    }
+    return r.data === true;
+  };
   DB.logout = async function () { if (cloud) await sb.auth.signOut(); };
 
   async function cloudAll(t, withDeleted) {
@@ -411,18 +434,20 @@
   };
   let OFF_PROBE = 0;
   // رجوع هادي من الأوفلاين: محاولة مرة كل ٣٠ ثانية؛ لو السيرفر رد بأي حاجة (حتى خطأ) يبقى النت رجع
-  async function offlineRecover(t) {
-    if (Date.now() - OFF_PROBE < 30000) return;
+  async function offlineRecover(t, force) {
+    // السحب من فوق بيسأل السيرفر فورًا بدل ما يستنى الـ٣٠ ثانية
+    if (!force && Date.now() - OFF_PROBE < 30000) return;
     OFF_PROBE = Date.now();
     try {
       const r = await sb.from(t).select('id').limit(1);
       if (r && (r.data || r.error) && !DB.offManual()) DB.setOffline(false);
     } catch (e) { }
   }
-  DB.list = async function (t) {
+  DB.list = async function (t, force) {
     if (!cloud) return D.t[t].filter(r => !r.deleted_at);
     if (DB.offline()) {
-      await offlineRecover(t);
+      await offlineRecover(t, force);
+      // لو الفحص شال علم الأوفلاين، بنكمّل للقراءة الحقيقية في نفس النداء
       if (DB.offline()) return (cGet()[t] || []).filter(r => !r.deleted_at);
     }
     let rows;

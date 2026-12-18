@@ -295,7 +295,7 @@ input,select,textarea{background:var(--bg2)}
 .tli b{display:block;font-size:14px}.tli span{display:block;font-size:12px;color:var(--mut);margin-top:2px}
 .lgd{display:flex;gap:16px;flex-wrap:wrap;font-size:13px;font-weight:700}.lgd i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-left:6px}
 .chart{width:100%;direction:ltr;margin:8px 0}.chart text{text-anchor:middle;font-size:11px;fill:var(--mut)}.chart text.v{fill:var(--tx);font-weight:700;font-size:10px}
-.qrv{position:relative;border-radius:18px;overflow:hidden;background:#0F1B2D;aspect-ratio:1}.qrv video{width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .12s}.qrv.live video{opacity:1}.qrv video::-webkit-media-controls,.qrv video::-webkit-media-controls-start-playback-button,.qrv video::-webkit-media-controls-overlay-play-button{display:none!important;-webkit-appearance:none;opacity:0}.qrf{position:absolute;inset:18%;border:3px solid #6ee7a8;border-radius:18px;box-shadow:0 0 0 999px rgba(0,0,0,.45),0 0 18px #6ee7a8;opacity:0;transition:opacity .15s}.qrv.live .qrf{opacity:1}
+.qrv{position:relative;border-radius:18px;overflow:hidden;background:#0F1B2D;aspect-ratio:1}.qrv video{width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .12s}.qrv.live video{opacity:1}.qrv video::-webkit-media-controls,.qrv video::-webkit-media-controls-start-playback-button,.qrv video::-webkit-media-controls-overlay-play-button{display:none!important;-webkit-appearance:none;opacity:0}.qrf{position:absolute;left:8%;right:8%;top:28%;height:44%;border:3px solid #6ee7a8;border-radius:14px;box-shadow:0 0 0 999px rgba(0,0,0,.45),0 0 18px #6ee7a8;opacity:0;transition:opacity .15s}.qrv.live .qrf{opacity:1}
 .lbls1{display:flex;justify-content:center;margin-bottom:12px}
 .lbl{width:60mm;height:34mm;background:#fff;color:#111;border:1px solid #bbb;display:flex;align-items:center;gap:3mm;padding:2mm;direction:rtl;overflow:hidden;font-family:'Noto Sans Arabic',Arial,sans-serif}
 .lbl .lq{flex:none;width:26mm;height:26mm}.lbl .lq img{width:100%;height:100%;image-rendering:pixelated}
@@ -418,7 +418,7 @@ input,select,textarea{background:#fff;color:var(--tx);border:1px solid #CBD3DF;b
 .acr .aci{width:36px;height:36px;border-radius:11px;background:#FEF3C7;color:#B45309;display:flex;align-items:center;justify-content:center;flex:none}
 .acr .aci svg{width:20px;height:20px}
 .acr .acl{flex:1;font-size:15px;font-weight:600;color:var(--tx)}
-.acr .acc{color:var(--mut);display:flex}.acr .acc svg{width:18px;height:18px;transition:transform .2s}
+.acr .acc{color:var(--mut);display:flex}.acr .acc svg{width:18px;height:18px;transition:transform .24s ease-out}
 .acr.on .acc svg{transform:rotate(-90deg)}
 .acb{border-top:1px solid var(--line);background:var(--bg)}.acb[hidden]{display:none}
 .acb .card{margin:10px 10px}
@@ -581,8 +581,8 @@ input,textarea,select,[contenteditable="true"]{-webkit-user-select:text;user-sel
 
 /* connection state on the home avatar: green letter online, red dot offline (spins between them only when the state changes) */
 .hv-av{position:relative}
-.hv-av .av-k{display:inline-block;transition:transform .6s ease-in-out,opacity .6s ease-in-out}
-.hv-av .av-d{position:absolute;left:50%;top:50%;width:14px;height:14px;margin:-7px 0 0 -7px;border-radius:50%;background:#EF4444;opacity:0;transform:rotate(0deg) scale(0);transition:transform .6s ease-in-out,opacity .6s ease-in-out,background-color .3s}
+.hv-av .av-k{display:inline-block;transition:transform .24s ease-out,opacity .24s ease-out}
+.hv-av .av-d{position:absolute;left:50%;top:50%;width:14px;height:14px;margin:-7px 0 0 -7px;border-radius:50%;background:#EF4444;opacity:0;transform:rotate(0deg) scale(0);transition:transform .24s ease-out,opacity .24s ease-out,background-color .28s ease-out}
 .hv-av.off .av-k{transform:rotate(360deg) scale(.1);opacity:0}
 .hv-av.off .av-d{transform:rotate(360deg) scale(1);opacity:1}
 .hv-av.avok .av-d{background:#22C55E}
@@ -610,7 +610,7 @@ input,textarea,select,[contenteditable="true"]{-webkit-user-select:text;user-sel
 /* الزرار الدايري (تحميل الصور) في الهيدر: نحجزله مكانه عشان الكلام ما يعديش تحته */
 /*pad-off*/
 
-.eqc{touch-action:manipulation;-webkit-tap-highlight-color:transparent;transition:transform .08s}
+.eqc{touch-action:manipulation;-webkit-tap-highlight-color:transparent;transition:transform .08s ease-out}
 .eqc.eqp{transform:scale(.97);background:#F3F5F8}
 
 /* external warehouse: balance row + quantity sheet */
@@ -641,7 +641,7 @@ input,textarea,select,[contenteditable="true"]{-webkit-user-select:text;user-sel
 .qsh .btn{width:100%;margin:16px 0 0}
 
 /* زر تفاعلي: أي ضغطة على زر بتدي إحساس ضغط فوري */
-.btn,.chip,.tab,button{transition:transform .09s ease, filter .09s ease, box-shadow .09s ease;-webkit-tap-highlight-color:transparent}
+.btn,.chip,.tab,button{transition:transform .09s ease-out, filter .09s ease-out, box-shadow .09s ease-out;-webkit-tap-highlight-color:transparent}
 .btn:active,button:active,.chip:active,.tab:active{transform:scale(.965);filter:brightness(.94);box-shadow:0 1px 6px rgba(15,27,45,.18)}
 .btn:active{box-shadow:inset 0 2px 8px rgba(0,0,0,.18)}
 .btn[disabled],.btn.off{opacity:.55;transform:none}
@@ -701,7 +701,7 @@ input,textarea,select,[contenteditable="true"]{-webkit-user-select:text;user-sel
 
 /* توست نضيف: أيقونة + شريط وقت بيروح لوحده */
 .toast{display:flex;align-items:center;gap:10px;min-width:230px;max-width:88vw;padding:12px 14px 15px;border-radius:18px;border:1px solid var(--line);background:#fff;color:var(--tx);font-size:13.5px;font-weight:800;box-shadow:0 14px 34px rgba(15,27,45,.18);overflow:hidden;animation:tin .26s cubic-bezier(.2,.8,.2,1)}
-.toast.tout{animation:tout .24s ease forwards}
+.toast.tout{animation:tout .24s ease-out forwards}
 .toast .tic{width:28px;height:28px;border-radius:10px;display:flex;align-items:center;justify-content:center;flex:none}
 .toast .tic svg{width:17px;height:17px}
 .toast .ttx{flex:1;line-height:1.45;text-align:right}
@@ -724,7 +724,7 @@ input,textarea,select,[contenteditable="true"]{-webkit-user-select:text;user-sel
 .hv-av.off{background:#0F1B2D}
 
 /* نقطة الحالة على الدايرة: خضرا متصلة / حمرا لما النت يقطع — والحرف K يفضل ظاهر */
-.hv-av .av-d{left:auto;right:-3px;bottom:-3px;top:auto;margin:0;width:12px;height:12px;border-radius:50%;border:2px solid #fff;background:#22C55E;opacity:1;transform:none;transition:background-color .3s ease,transform .3s ease}
+.hv-av .av-d{left:auto;right:-3px;bottom:-3px;top:auto;margin:0;width:12px;height:12px;border-radius:50%;border:2px solid #fff;background:#22C55E;opacity:1;transform:none;transition:background-color .26s ease-out,transform .26s ease-out}
 .hv-av.off .av-k{transform:none;opacity:1}
 .hv-av.off .av-d{background:#EF4444;transform:none;opacity:1}
 .hv-av.avok .av-d{background:#22C55E}
@@ -739,15 +739,15 @@ img[data-miss]{animation:none}
 
 /* الكروت بتظهر واحدة ورا التانية — أول 8 بس عشان القوايم الطويلة ما تستناش */
 @keyframes cardIn{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
-.grid>*:nth-child(-n+8),.eqg>*:nth-child(-n+8){animation:cardIn .26s cubic-bezier(.2,.8,.2,1) both}
+.grid>*:nth-child(-n+8),.eqg>*:nth-child(-n+8){animation:cardIn .2s cubic-bezier(.2,.8,.2,1) both}
 .grid>*:nth-child(1),.eqg>*:nth-child(1){animation-delay:0ms}
-.grid>*:nth-child(2),.eqg>*:nth-child(2){animation-delay:35ms}
-.grid>*:nth-child(3),.eqg>*:nth-child(3){animation-delay:70ms}
-.grid>*:nth-child(4),.eqg>*:nth-child(4){animation-delay:105ms}
-.grid>*:nth-child(5),.eqg>*:nth-child(5){animation-delay:140ms}
-.grid>*:nth-child(6),.eqg>*:nth-child(6){animation-delay:175ms}
-.grid>*:nth-child(7),.eqg>*:nth-child(7){animation-delay:210ms}
-.grid>*:nth-child(8),.eqg>*:nth-child(8){animation-delay:245ms}
+.grid>*:nth-child(2),.eqg>*:nth-child(2){animation-delay:45ms}
+.grid>*:nth-child(3),.eqg>*:nth-child(3){animation-delay:90ms}
+.grid>*:nth-child(4),.eqg>*:nth-child(4){animation-delay:135ms}
+.grid>*:nth-child(5),.eqg>*:nth-child(5){animation-delay:180ms}
+.grid>*:nth-child(6),.eqg>*:nth-child(6){animation-delay:225ms}
+.grid>*:nth-child(7),.eqg>*:nth-child(7){animation-delay:270ms}
+.grid>*:nth-child(8),.eqg>*:nth-child(8){animation-delay:315ms}
 @media (prefers-reduced-motion: reduce){.grid>*,.eqg>*{animation:none}}
 
 /* أيقونة الهيدر: تاخد وضعها مع الاسم الكبير مش طالعة لفوق، ومسافة فوقها تبيّن حوافها */
@@ -809,3 +809,14 @@ img[data-miss]{animation:none}
 .eqrl span{display:block;font-size:12px;color:#556070;margin-top:2px}
 .eqids{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
 .eqids .chip{margin:0;font-size:11px;padding:4px 10px}
+
+/* ===== v430: حركة الفتح والنجاح (transform + opacity بس — مفيش blur ومفيش تغيير في الشكل) ===== */
+/* الشيت/النافذة بتطلع من ناحية الزرار اللي اتداس: نقطة الأصل بتتحدد بالكود (popFrom) */
+.popin{animation:popIn .22s cubic-bezier(.2,.8,.2,1) both}
+.popfade{animation:popFade .18s ease-out both}
+@keyframes popIn{from{opacity:0;transform:scale(.92)}to{opacity:1;transform:none}}
+@keyframes popFade{from{opacity:0}to{opacity:1}}
+/* نجاح الحفظ: التوست بينط نطة خفيفة (spring) — نفس المكان ونفس الألوان */
+.toast.t-ok{animation:tinOk .28s cubic-bezier(.2,1.25,.35,1)}
+@keyframes tinOk{from{opacity:0;transform:translate(-50%,-10px) scale(.9)}to{opacity:1;transform:translate(-50%,0) scale(1)}}
+@media (prefers-reduced-motion: reduce){.popin,.popfade,.toast.t-ok{animation:none}}

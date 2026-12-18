@@ -2,7 +2,7 @@
 // Cache v258: بيفتح من الكاش فورًا وبيحدّث نفسه في الخلفية، وصور الكتالوج ليها كاش مستقل
 // عشان تحديث التطبيق ما يمسحش الصور، وتحديث الصورة ما يستناش تحديث التطبيق.
 
-const V = 'sigma-store-v424';
+const V = 'sigma-store-v432';
 
 const FILES = [
   'index.html','app.css','config.js','logo.png','iso.png',
@@ -15,7 +15,7 @@ const FILES = [
 
 const HEAVY = [
   'supabase.js','exceljs.js','jszip.js','qrcode.js',
-  'jsqr.js','html2canvas.js','equip_data.js'
+  'jsqr.js','html2canvas.js','equip_data.js','zxing.min.js'
 ];
 
 const MEDIA_RE = /\/equip-img\/(cat_img_\d+|equip_thumb|equip_media)\.js$/;

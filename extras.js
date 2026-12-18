@@ -156,7 +156,7 @@ ${reportTable()}`, 'home');
 
   // ---------- QR labels ----------
   const qrSvg = (txt, size) => { const q = qrcode(0, 'M'); q.addData(txt); q.make(); return q.createImgTag(size || 4, 0); };
-  X.qrBtn = () => `<div class=qrb onclick="try{Extras.qrWarm()}catch(e){};A.go('#/qr')"><i>${ic(ICON.qr)}</i><span>مسح QR بالكاميرا</span></div>`;
+  X.qrBtn = () => `<div class=qrb onclick="try{Extras.qrWarm()}catch(e){};A.go('#/qr')"><i>${ic(ICON.qr)}</i><span>مسح كود بالكاميرا</span></div>`;
   X.labelBtn = id => `<button class="btn sec" onclick="A.go('#/label/${id}')">طباعة ملصق QR</button>`;
   function labelHTML(i) {
     const s = S(), ids = s.ids.filter(x => x.item_id === i.id && x.kind !== 'SHELF' && x.kind !== 'SECTION').slice(0, 2).map(x => x.kind + ' ' + x.value).join(' · ');
@@ -173,11 +173,103 @@ ${reportTable()}`, 'home');
   A.lnSet = (v, id) => { LN = +v; };
   A.lnPrint = id => { const i = anyItem(id); document.getElementById('printRoot').innerHTML = `<div class=lbls>${Array(LN).fill(labelHTML(i)).join('')}</div>`; G(async () => { try { await U.pdf('labels.pdf', document.getElementById('printRoot').innerHTML); } catch (z) { U.pdfFail(z); } }); };
 
-  // ---------- QR scan (camera + file) ----------
-  let stream = null, raf = 0, pre = null;
+  // ---------- scan: QR + barcode (camera + file) ----------
+  let stream = null, raf = 0, pre = null, bcd, zxR = null, busy = false, fn = 0, lastTxt = '', lastAt = 0, pick = null;
   const stopCam = () => { cancelAnimationFrame(raf); if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; } if (pre) { pre.then(s => { try { s.getTracks().forEach(t => t.stop()); } catch (e) { } }).catch(() => { }); pre = null; } };
-  X.qrWarm = function () { try { if (pre || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return; pre = navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false }); pre.catch(() => { pre = null; }); } catch (e) { } };
+  X.qrWarm = function () { try { if (pre || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return; pre = navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false }); pre.catch(() => { pre = null; }); } catch (e) { } };
   window.addEventListener('hashchange', stopCam);
+
+  // الماسح بيقرا QR والباركود الخطي من نفس الكاميرا.
+  // بنسأل الجهاز عن BarcodeDetector وقت التشغيل (مش بنفترضه)، ولو مش موجود أو رفض الشغل بنروح على ZXing.
+  const BD_WANT = ['qr_code', 'ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'code_39', 'code_93', 'itf', 'codabar'];
+  const bdGet = async () => {
+    if (bcd !== undefined) return bcd;
+    bcd = null;
+    try {
+      if (typeof window.BarcodeDetector !== 'function') return bcd;
+      let sup = [];
+      try { sup = await window.BarcodeDetector.getSupportedFormats(); } catch (e) { sup = []; }
+      const use = sup && sup.length ? BD_WANT.filter(f => sup.indexOf(f) >= 0) : BD_WANT.slice();
+      if (!use.length) return bcd;
+      const t = new window.BarcodeDetector({ formats: use });
+      if (t && typeof t.detect === 'function') bcd = t;
+    } catch (e) { bcd = null; }
+    return bcd;
+  };
+  const zxInit = () => {
+    const Z = window.ZXing;
+    if (zxR || !Z) return;
+    try {
+      const h = new Map();
+      h.set(Z.DecodeHintType.POSSIBLE_FORMATS, [Z.BarcodeFormat.QR_CODE, Z.BarcodeFormat.EAN_13, Z.BarcodeFormat.EAN_8, Z.BarcodeFormat.UPC_A, Z.BarcodeFormat.UPC_E, Z.BarcodeFormat.CODE_128, Z.BarcodeFormat.CODE_39, Z.BarcodeFormat.CODE_93, Z.BarcodeFormat.ITF, Z.BarcodeFormat.CODABAR]);
+      h.set(Z.DecodeHintType.TRY_HARDER, true);
+      zxR = new Z.MultiFormatReader(); zxR.setHints(h);
+    } catch (e) { zxR = null; }
+  };
+  const zxRead = cv => {
+    const Z = window.ZXing; if (!Z || !zxR) return null;
+    try {
+      const r = zxR.decode(new Z.BinaryBitmap(new Z.HybridBinarizer(new Z.HTMLCanvasElementLuminanceSource(cv))));
+      return r ? { text: r.getText(), format: String(r.getBarcodeFormat()) } : null;
+    } catch (e) { return null; }
+  };
+// v431: بترجع كل الأكواد اللي في الفريم (QR + باركود خطي)، مش أول واحد بس
+const readCv = async cv => {
+  const bd = await bdGet(), out = [];
+  if (bd) {
+    try {
+      const a = await bd.detect(cv);
+      if (a && a.length) a.forEach(x => { const t = x && x.rawValue ? String(x.rawValue).trim() : ''; if (t) out.push({ text: t, format: String((x && x.format) || '') }); });
+    } catch (e) { bcd = null; }
+  }
+  if (!out.length) { const z = zxRead(cv); if (z && z.text) out.push(z); }
+  return out;
+};
+  const mkCv = () => { const c = document.createElement('canvas'); return { c: c, x: c.getContext('2d', { willReadFrequently: true }) }; };
+  const CV1 = mkCv(), CV2 = mkCv();
+  // بناخد شريط التوجيه بس من الفريم (مش الفريم كله) عشان القراءة تبقى سريعة والبكسل يبقى كفاية للباركود الصغير
+  const grab = (o, v, x0, y0, w0, h0, maxW) => {
+    const W = v.videoWidth, Hh = v.videoHeight; if (!W || !Hh) return null;
+    const sx = Math.round(W * x0), sy = Math.round(Hh * y0), sw = Math.max(1, Math.round(W * w0)), sh = Math.max(1, Math.round(Hh * h0));
+    const sc = Math.min(1, maxW / sw);
+    o.c.width = Math.max(1, Math.round(sw * sc)); o.c.height = Math.max(1, Math.round(sh * sc));
+    o.x.drawImage(v, sx, sy, sw, sh, 0, 0, o.c.width, o.c.height);
+    return o.c;
+  };
+const scanOne = async (v, full) => {
+  const strip = grab(CV1, v, 0.18, 0.28, 0.64, 0.44, 1280);
+  let r = strip ? await readCv(strip) : [];
+  if (!r.length && strip) { const rot = rotCv(CV1, CV2); if (rot) r = await readCv(rot); }
+  if (!r.length && full) { const whole = grab(CV2, v, 0, 0, 1, 1, 900); if (whole) r = await readCv(whole); }
+  return r;
+};
+  const rotCv = (from, to) => {
+    if (!from.c.width) return null;
+    to.c.width = from.c.height; to.c.height = from.c.width;
+    to.x.save(); to.x.translate(to.c.width, 0); to.x.rotate(Math.PI / 2); to.x.drawImage(from.c, 0, 0); to.x.restore();
+    return to.c;
+  };
+  // شاشة «إذن بالسريال» بتقرا الاسم والبارت من لقطة الفريم، فبنحتفظ بيها قبل ما نسلّم الكود
+  const snap = v => { try { const c = grab(CV2, v, 0, 0, 1, 1, 1100); if (c) window.__snFrame = c.toDataURL('image/jpeg', 0.72); } catch (e) { } };
+  const got = txt => {
+    const now = Date.now();
+    if (txt === lastTxt && now - lastAt < 1600) return;
+    lastTxt = txt; lastAt = now;
+    handleCode(txt);
+  };
+  const tick = () => {
+    if (!stream) return;
+    const v = document.getElementById('qv');
+    if (v && v.videoWidth && !busy) {
+      fn++;
+      if (fn % 3 === 0) {
+        const full = fn % 12 === 0;
+        busy = true;
+        scanOne(v, full).then(r => { busy = false; const t = bestCode(r); if (t) { if (typeof window.__snBack === 'function') snap(v); got(t); } }).catch(() => { busy = false; });
+      }
+    }
+    raf = requestAnimationFrame(tick);
+  };
   // ملصقات المخزن فيها كذا سطر: ZONE (2) / S13-B2 / CAT FUEL FILTER / PN: 1R-0749
   // فبنفكها لأجزاء ونطابق بالـPN الأول بدل ما ندوّر بالنص كله
   const QRn = v => String(v || '').toUpperCase().replace(/[^0-9A-Z\u0600-\u06FF]/g, '');
@@ -220,45 +312,155 @@ ${reportTable()}`, 'home');
     return res;
   };
   try { window.QRtools = { parse: QRparse, find: QRfind }; } catch (e) { }
-  function handleQR(txt) {
+  const nmOf = r => (r && (r.name_ar || r.name || r.name_en || '')) || '';
+  // تطابق أكيد: رقم القطعة أو أي رقم مربوط بالصنف في item_ids
+  const exactHits = (s, C) => {
+    const out = [], add = (kind, r) => { if (r && !out.some(x => x.id === r.id)) out.push({ kind: kind, id: r.id, r: r }); };
+    (s.items || []).forEach(i => { if (QRn(i.part_no) === C) add('it', i); });
+    (s.ids || []).forEach(x => { if (QRn(x.value) === C) add('it', (s.items || []).find(i => i.id === x.item_id)); });
+    (s.equip || []).forEach(r => { if (QRn(r.part_no) === C) add('eq', r); });
+    return out;
+  };
+  // قرابة: الكود جزء من رقم القطعة أو العكس (باركود المصنّع غالبًا فيه جزء من رقم القطعة)
+  const nearHits = (s, C) => {
+    const out = [], add = (kind, r) => { if (r && !out.some(x => x.id === r.id)) out.push({ kind: kind, id: r.id, r: r }); };
+    if (C && C.length >= 4) {
+      (s.items || []).forEach(i => { const p = QRn(i.part_no); if (p && (p.indexOf(C) >= 0 || C.indexOf(p) >= 0)) add('it', i); });
+      (s.equip || []).forEach(r => { const p = QRn(r.part_no); if (p && (p.indexOf(C) >= 0 || C.indexOf(p) >= 0)) add('eq', r); });
+    }
+    return out;
+  };
+  // فلترة الأصناف بالاسم أو رقم القطعة (للربط اليدوي من الكارت)
+// v431: ترتيب المسحة: QR، وبعده الباركود الخطي، وأول كود بيلاقي صنف هو اللي يكسب.
+// لو مفيش أي كود بيلاقي حاجة، بنرجع أول كود عشان الشاشة تقرا الملصق وتفتح صنف جديد.
+const bestCode = list => {
+  if (!list || !list.length) return '';
+  const rank = f => /qr/i.test(String(f || '')) ? 0 : 1;
+  const arr = list.slice().sort((a, b) => rank(a.format) - rank(b.format));
+  const s = S();
+  for (const c of arr) { const C = QRn(c.text); if (C && exactHits(s, C).length) return c.text; }
+  for (const c of arr) {
+    const C = QRn(c.text);
+    if (C && nearHits(s, C).length) return c.text;
+    const q = QRparse(c.text);
+    if ((q.pn || q.name) && QRfind(q).length) return c.text;
+  }
+  return String(arr[0].text || '').trim();
+};
+  const bcFilter = (s, q) => {
+    const Q = QRn(q), QN = U.norm(String(q || ''));
+    const out = [];
+    if (!Q && !QN) return out;
+    (s.items || []).forEach(i => {
+      if (out.length >= 5) return;
+      const nm = U.norm(String(i.name || '')), pn = QRn(i.part_no);
+      if ((nm && QN && nm.indexOf(QN) >= 0) || (pn && Q && pn.indexOf(Q) >= 0)) out.push(i);
+    });
+    return out;
+  };
+  // آخر ٥ أصناف اتحرّكت — نقطة بداية قبل ما يكتب
+  const bcRecent = s => (s.items || []).slice(0).sort((a, b) => String(b.updated_at || b.created_at || '').localeCompare(String(a.updated_at || a.created_at || ''))).slice(0, 5);
+  const bcRow = it => `<div onclick="A.bcPick('${e(it.id)}')" style="display:flex;justify-content:space-between;gap:10px;align-items:baseline;padding:9px 0;border-bottom:1px solid var(--line);cursor:pointer"><b style="font-size:15px">${e(nmOf(it))}</b><span class=sm dir=ltr>${e(it.part_no || '')}</span></div>`;
+  const bcList = list => list.length ? list.map(bcRow).join('') : `<div class=sm style="padding:6px 0">مفيش صنف بالاسم ده.</div>`;
+  const drawPick = () => {
+    const box = document.getElementById('qcard'); if (!box) return;
+    if (!pick) { box.innerHTML = ''; return; }
+    const head = `<div class=sm>الكود اللي اتقرا</div><div dir=ltr style="font-weight:800;font-size:16px;word-break:break-all;margin:2px 0 8px">${e(pick.code)}</div>`;
+    if (!pick.hits.length) {
+      // مفيش صنف قريب: يختار الصنف بنفسه والكود يتحفظ على طول
+      box.innerHTML = `<div style="margin-top:12px;border-top:1px solid var(--line);padding-top:10px">${head}<button class=btn style="margin:0 0 10px" onclick="A.bcNew()">سجّله كصنف جديد</button><input id=bcq autocomplete=off placeholder="دوّر باسم الصنف أو رقم القطعة" oninput="A.bcFind(this.value)" style="width:100%;height:44px;border:1px solid var(--line);border-radius:12px;padding:0 12px;font:inherit;background:var(--card);color:var(--tx);margin:0 0 4px"><div id=bcres>${bcList(bcRecent(S()))}</div><div class=row style="margin-top:10px"><button class="btn sec" onclick="A.bcNo()">مش ده</button></div><div class=sm style="margin-top:10px;text-align:center;cursor:pointer" onclick="A.bcFull()">مفيش حاجة؟ دوّر في كل الأصناف</div></div>`;
+      return;
+    }
+    const h = pick.hits[pick.i];
+    const line = `<div style="display:flex;justify-content:space-between;gap:10px;align-items:baseline;padding:8px 0;border-bottom:1px solid var(--line)"><b style="font-size:15px">${e(nmOf(h.r))}</b><span class=sm dir=ltr>${e(h.r.part_no || '')}</span></div>`;
+    const more = pick.hits.length > 1 ? `<div class=sm style="margin-top:6px">${pick.i + 1} من ${pick.hits.length}</div>` : '';
+    box.innerHTML = `<div style="margin-top:12px;border-top:1px solid var(--line);padding-top:10px">${head}${line}${more}<div class=row style="margin-top:10px"><button class=btn onclick="A.bcYes()">ده هو</button><button class="btn sec" onclick="A.bcNo()">مش ده</button></div><div class=sm style="margin-top:8px">«ده هو» بيربط الكود بالصنف — بعد كده أي مسح لنفس الكود يفتحه على طول.</div></div>`;
+  };
+  A.bcNew = () => {
+    const p = pick; if (!p) return;
+    pick = null;
+    try { if (window.A && window.A.snFromCode) return window.A.snFromCode(p.code); } catch (x) { }
+    H().toast('مش متاح دلوقتي — افتح «إذن بالسريال»');
+  };
+  A.bcFind = v => { if (!pick) return; const el = document.getElementById('bcres'); if (el) el.innerHTML = bcList(bcFilter(S(), v)); };
+  A.bcFull = () => { const p = pick; if (!p) return; S().sq = p.code; pick = null; A.go('#/search'); };
+  const bindBC = async (itemId, code) => {
+    const row = { id: DB.uid(), item_id: itemId, kind: 'BC', value: code };
+    await DB.saveMany('item_ids', [row]);
+    try { const s = S(); s.ids = (s.ids || []).concat([row]); } catch (x) { }
+    return row;
+  };
+  A.bcPick = id => G(async () => {
+    const p = pick; if (!p) return;
+    const it = (S().items || []).find(i => i.id === id);
+    if (!it) return;
+    await bindBC(id, p.code);
+    pick = null;
+    H().toast('الكود اتحفظ على: ' + nmOf(it), 3000);
+    A.go('#/item/' + id);
+  });
+  A.bcYes = () => G(async () => {
+    const p = pick; if (!p) return;
+    const h = p.hits[p.i];
+    if (!h) return A.bcFull();
+    if (h.kind === 'it') await bindBC(h.id, p.code);
+    pick = null;
+    H().toast('الكود اتحفظ على: ' + nmOf(h.r), 3000);
+    A.go(h.kind === 'eq' ? '#/equip/' + h.id : '#/item/' + h.id);
+  });
+  A.bcNo = () => { const p = pick; if (!p) return; if (p.i + 1 < p.hits.length) { p.i++; drawPick(); } else { pick = null; qr(); } };
+  function handleCode(txt) {
     const s = S(); txt = String(txt || '').trim(); stopCam();
     const q = QRparse(txt);
     // جاي من شاشة «إذن بالسريال»؟ نرجّع له الأجزاء المفكوكة عشان يعبّي الخانات
     try { if (typeof window.__snBack === 'function') { const f = window.__snBack; window.__snBack = null; f(q); return; } } catch (x) { }
     if (txt.startsWith('ERPITEM:')) { const id = txt.slice(8); if ((s.items || []).find(x => x.id === id)) return A.go('#/item/' + id); if ((s.equip || []).find(x => x.id === id)) return A.go('#/equip/' + id); H().toast('الصنف ده مش موجود في المخزن'); return A.go('#/items'); }
     if (txt.startsWith('ERPSHELF:')) { const c = decodeURIComponent(txt.slice(9)); if ((S().settings.shelves || {})[c]) return A.go('#/shelf/' + encodeURIComponent(c)); H().toast('الرف ده مش موجود'); return A.go('#/shelves'); }
-    const hits = QRfind(q);
-    if (hits.length === 1) {
-      const h = hits[0], r = h.r;
-      const nm = (r.name_ar || r.name || r.name_en || '');
-      H().toast('لقيت: ' + nm + (q.pn ? ' · ' + q.pn : ''), 3500);
-      return A.go(h.kind === 'eq' ? '#/equip/' + h.id : '#/item/' + h.id);
+    const C = QRn(txt);
+    const ex = C ? exactHits(s, C) : [];
+    if (ex.length === 1) { H().toast('لقيت: ' + nmOf(ex[0].r), 3500); return A.go(ex[0].kind === 'eq' ? '#/equip/' + ex[0].id : '#/item/' + ex[0].id); }
+    let cands = ex.slice(0);
+    if (!cands.length) {
+      const seen = {};
+      const push = h => { if (h && h.id && !seen[h.id]) { seen[h.id] = 1; cands.push(h); } };
+      (C ? nearHits(s, C) : []).forEach(push);
+      QRfind(q).forEach(push);
+      cands = cands.slice(0, 6);
     }
-    s.sq = q.pn || q.name || txt;
-    if (!hits.length && (q.pn || q.name)) H().toast('مفيش صنف مطابق — بتدوّر بـ' + (q.pn ? 'PN ' + q.pn : q.name), 3500);
-    A.go('#/search');
+    pick = { code: txt, hits: cands, i: 0 };
+    drawPick();
   }
   async function qr() {
     let pending, perr;
-    try { pending = pre || navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false }); pre = null; } catch (x) { perr = x; }
-    const jsqrP = Promise.resolve().then(() => window.Lib.load('jsqr')).catch(() => { });
-    page('مسح QR', 'وجّه الكاميرا على الملصق', `<div class=card><div class=qrv id=qvv><video id=qv playsinline muted autoplay disablepictureinpicture></video><div class=qrf></div></div><div class=sm id=qmsg style="margin-top:8px"></div><label style="margin-top:10px">أو صورة فيها QR</label><label class="btn sec" style="margin:6px 0 0;width:100%;display:block;text-align:center;font-size:15px">اختيار صورة<input type=file accept="image/*" hidden onchange="A.qrFile(this)"></label></div><button class="btn sec" onclick="history.back()">رجوع</button>`, 'search');
+    try { pending = pre || navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false }); pre = null; } catch (x) { perr = x; }
+    const libP = Promise.resolve().then(() => window.Lib.load('zxing')).catch(() => { });
+    page('مسح كود', 'وجّه الكاميرا على الملصق', `<div class=card><div class=qrv id=qvv><video id=qv playsinline muted autoplay disablepictureinpicture></video><div class=qrf></div></div><div class=sm id=qmsg style="margin-top:8px"></div><div id=qcard></div><label style="margin-top:10px">أو صورة فيها كود</label><label class="btn sec" style="margin:6px 0 0;width:100%;display:block;text-align:center;font-size:15px">اختيار صورة<input type=file accept="image/*" hidden onchange="A.qrFile(this)"></label></div><button class="btn sec" onclick="history.back()">رجوع</button>`, 'search');
+    pick = null;
     try {
       if (perr) throw perr;
+      await libP; zxInit();
+      if (!zxR) { const bd0 = await bdGet(); if (!bd0) { const m0 = document.getElementById('qmsg'); if (m0) m0.textContent = 'ماسح الأكواد مش متاح على الجهاز ده.'; } }
       stream = await pending;
       const v = document.getElementById('qv'); if (!v) { stopCam(); return; }
       v.srcObject = stream; v.muted = true; v.playsInline = true;
       const box = document.getElementById('qvv'); if (box) box.classList.add('live');
       try { await v.play(); } catch (e) { }
-      const msg = document.getElementById('qmsg'); if (msg) msg.textContent = 'بيدور على QR...';
-      const cv = document.createElement('canvas'), cx = cv.getContext('2d', { willReadFrequently: true });
-      const tick = () => { if (!stream) return; if (v.videoWidth) { cv.width = v.videoWidth; cv.height = v.videoHeight; cx.drawImage(v, 0, 0); const d = cx.getImageData(0, 0, cv.width, cv.height), r = window.jsQR && jsQR(d.data, d.width, d.height); if (r && r.data) { try { if (typeof window.__snBack === 'function') { const sc = Math.min(1, 1100 / Math.max(cv.width, cv.height)); const c2 = document.createElement('canvas'); c2.width = Math.round(cv.width * sc); c2.height = Math.round(cv.height * sc); c2.getContext('2d').drawImage(cv, 0, 0, c2.width, c2.height); window.__snFrame = c2.toDataURL('image/jpeg', 0.72); } } catch (e) { } return handleQR(r.data); } } raf = requestAnimationFrame(tick); };
+      const msg = document.getElementById('qmsg'); if (msg) msg.textContent = 'بيقرا QR والباركود...';
+      fn = 0; busy = false; lastTxt = ''; lastAt = 0;
       tick();
     } catch (x) { const m = document.getElementById('qmsg'); if (m) m.textContent = 'الكاميرا مش متاحة (' + (x.name || 'خطأ') + '). استخدم الصورة من تحت.'; }
   }
   A.qrFile = inp => G(async () => {
-    const f = inp.files[0]; if (!f) return; const bmp = await createImageBitmap(f); const sc = Math.min(1, 1400 / Math.max(bmp.width, bmp.height)); const cv = document.createElement('canvas'); cv.width = Math.round(bmp.width * sc); cv.height = Math.round(bmp.height * sc); const cx = cv.getContext('2d'); cx.drawImage(bmp, 0, 0, cv.width, cv.height); const d = cx.getImageData(0, 0, cv.width, cv.height); const r = jsQR(d.data, d.width, d.height);
-    if (r && r.data) handleQR(r.data); else H().toast('مقدرتش أقرا QR في الصورة');
+    const f = inp.files[0]; if (!f) return;
+    await Promise.resolve().then(() => window.Lib.load('zxing')).catch(() => { }); zxInit();
+    const bmp = await createImageBitmap(f);
+    const sc = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+    const w = Math.round(bmp.width * sc), h = Math.round(bmp.height * sc);
+    const put = ang => { CV2.c.width = ang ? h : w; CV2.c.height = ang ? w : h; const cx = CV2.x; cx.save(); if (ang) { cx.translate(h, 0); cx.rotate(Math.PI / 2); } cx.drawImage(bmp, 0, 0, w, h); cx.restore(); return CV2.c; };
+    let r = await readCv(put(0));
+    if (!r.length) r = await readCv(put(1));
+    const t = bestCode(r);
+    if (t) handleCode(t); else H().toast('مقدرتش أقرا كود في الصورة');
   });
 
   // ---------- scan a paper permit (prefill only, never saved) ----------
@@ -417,7 +619,7 @@ ${jardPaper(false)}
   }
   const shBody = () => { const L = shList(); return L.length ? L.map(shCard).join('') : '<div class="sm" style="padding:20px;text-align:center;grid-column:1/-1">مفيش قطع بالوصف ده.</div>'; };
   function shapes() {
-    page(PICK ? ('ضيف أصناف على رف ' + PICK) : 'دوّر بالشكل', PICK ? 'دوس على القطعة تضيفها للرف' : 'اعرف القطعة من صورتها', `${PICK ? `<div class=card style="background:#FFF7E6;border-color:#F5C97A"><b>انت بتضيف على رف ${e(PICK)}</b><div class=sm style="margin-top:4px">دوس على أي قطعة تضيفها، ولما تخلص دوس خلص.</div><button class=btn style="margin-top:8px" onclick="A.shDone()">خلص</button></div>` : ''}<div class=card style="padding:12px 14px"><b style="font-size:14px">صوّر القطعة</b><div class=sm style="margin:2px 0 8px">صوّر القطعة، والبرنامج يدوّر في أصنافك على الموبايل. كل مرة تأكد، الدقة تزيد.</div><label class="btn sec" style="display:block;text-align:center;margin:0">صوّر أو اختار صورة<input type=file accept="image/*" capture=environment hidden onchange="A.shoot(this)"></label></div><div id=shr></div><div class=card onclick="A.go('#/ident')" style="cursor:pointer;display:flex;align-items:center;gap:10px"><b style="flex:1;font-size:14px">دوّر بالذكاء (أدق)</b><span class=sm>›</span></div><div class=card><input placeholder="اكتب اسم القطعة أو جزء منه" value="${e(SH_Q)}" oninput="A.shQ(this.value)" style="width:100%;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--tx);font-family:inherit"><div class=fscroll style="padding:10px 0 0">${shCats().map(c => `<span class="fc ${SH_CAT === c ? 'on' : ''}" onclick="A.shCat('${e(c)}')">${e(c)}</span>`).join('')}</div></div><div id=shg style="display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:0 14px 100px">${shBody()}</div>`, 'items');
+    page(PICK ? ('ضيف أصناف على رف ' + PICK) : 'دوّر بالشكل', PICK ? 'دوس على القطعة تضيفها للرف' : 'اعرف القطعة من صورتها', `${PICK ? `<div class=card style="background:#FFF7E6;border-color:#F5C97A"><b>انت بتضيف على رف ${e(PICK)}</b><div class=sm style="margin-top:4px">دوس على أي قطعة تضيفها، ولما تخلص دوس خلص.</div><button class=btn style="margin-top:8px" onclick="A.shDone()">خلص</button></div>` : ''}<div class=card style="padding:12px 14px"><b style="font-size:14px">صوّر القطعة</b><div class=sm style="margin:2px 0 8px">صوّر القطعة، والبرنامج يدوّر في أصنافك على الموبايل. كل مرة تأكد، الدقة تزيد.</div><label class="btn sec" style="display:block;text-align:center;margin:0">صوّر أو اختار صورة<input type=file accept="image/*" capture=environment hidden onchange="A.shoot(this)"></label></div><div id=shr></div><div class=card onclick="A.go('#/ident')" style="cursor:pointer;display:flex;align-items:center;gap:10px"><b style="flex:1;font-size:14px">دوّر بالذكاء (أدق)</b><span class=sm>›</span></div><div class=card><input placeholder="اكتب اسم القطعة أو جزء منه" value="${e(SH_Q)}" oninput="A.shQ(this.value)" style="width:100%;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--tx);font-family:inherit"><div class=fscroll style="padding:10px 0 0">${shCats().map(c => `<span class="fc ${SH_CAT === c ? 'on' : ''}" data-cat="${e(c)}" onclick="A.shCat(this.dataset.cat)">${e(c)}</span>`).join('')}</div></div><div id=shg style="display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:0 14px 100px">${shBody()}</div>`, 'items');
     setTimeout(() => { try { Q.patchImgs(); } catch (x) { } }, 80);
   }
   A.shCat = c => { SH_CAT = c; shapes(); };
@@ -506,7 +708,7 @@ ${jardPaper(false)}
     if (!m.length) return '<div class=card><div class=sm>مفيش أصناف متجهزة. دوس «جهّز الأصناف» الأول.</div></div>';
     const mf = m.filter(x => !(ID.rej || []).includes(x.id));
     if (!mf.length) return '<div class=card><div class=sm>مفيش أصناف مطابقة. دوس «مش موجود» ونضيفه صنف جديد.</div></div>';
-    return `<div class=card><div class=hd><b>أقرب أصناف لصورتك</b><span class=sm>دوس «مقارنة» وشوف الصورتين</span></div>${mf.slice(0, 5).map((x, k) => `<div class=ln style="display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line)"><img src="${e(imgOf(x.row))}" style="width:56px;height:56px;object-fit:contain;background:#fff;border-radius:10px;border:1px solid var(--line)"><div style="flex:1;min-width:0"><b style="font-size:14px">${e(x.row.name_ar || x.row.name_en || '')}</b><div class=sm style="font-size:11px">ثقة ${x.conf}% · ${e(x.why)}</div></div><button class="btn ${k === 0 ? '' : 'sec'} sm" style="margin:0;padding:8px 12px" onclick="A.idCmp('${x.id}',${x.conf},'${e(String(x.why || '').replace(/'/g, ' '))}')">مقارنة</button></div>`).join('')}<div class=sm style="margin-top:8px">لو مفيش حاجة صح، دوس «مش موجود» ونضيفه صنف جديد.</div><button class="btn sec" style="margin-top:8px" onclick="A.go('#/equip')">مش موجود</button>${ID.ms ? '<div class="sm" style="margin-top:8px">الحساب خد ' + ID.ms + ' ثانية على الموبايل</div>' : ''}</div>`;
+    return `<div class=card><div class=hd><b>أقرب أصناف لصورتك</b><span class=sm>دوس «مقارنة» وشوف الصورتين</span></div>${mf.slice(0, 5).map((x, k) => `<div class=ln style="display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line)"><img src="${e(imgOf(x.row))}" style="width:56px;height:56px;object-fit:contain;background:#fff;border-radius:10px;border:1px solid var(--line)"><div style="flex:1;min-width:0"><b style="font-size:14px">${e(x.row.name_ar || x.row.name_en || '')}</b><div class=sm style="font-size:11px">ثقة ${x.conf}% · ${e(x.why)}</div></div><button class="btn ${k === 0 ? '' : 'sec'} sm" style="margin:0;padding:8px 12px" data-id="${e(x.id)}" data-why="${e(String(x.why || ''))}" onclick="A.idCmp(this.dataset.id,${x.conf},this.dataset.why)">مقارنة</button></div>`).join('')}<div class=sm style="margin-top:8px">لو مفيش حاجة صح، دوس «مش موجود» ونضيفه صنف جديد.</div><button class="btn sec" style="margin-top:8px" onclick="A.go('#/equip')">مش موجود</button>${ID.ms ? '<div class="sm" style="margin-top:8px">الحساب خد ' + ID.ms + ' ثانية على الموبايل</div>' : ''}</div>`;
   }
   function ident() {
     const L = window.Local; if (L) L.ns('main');
@@ -606,11 +808,11 @@ ${jardPaper(false)}
   }
   function shelfRows(c) {
     const L = shfItems(c), cart = cartOf(), qOf = id => { const x = cart.find(l => l.item_id === id); return x ? x.qty : 0; };
-    return L.length ? L.map(i => { const q = qOf(i.id); return `<div class=ln style="display:flex;align-items:center;gap:8px;padding:10px 0;border-bottom:1px solid var(--line)"><div style="flex:1;min-width:0"><b dir=auto style="font-size:14px">${e(i.name_ar || i.name_en || '')}</b>${i.name_en && i.name_ar ? `<div class=sm dir=ltr style="font-size:11px;opacity:.7">${e(i.name_en)}</div>` : ''}</div>${q ? `<span class=tg style="background:#EAF9F0;color:#15803d;font-weight:700">${q}</span>` : ''}<button class="btn sm" style="margin:0;padding:6px 10px" onclick="event.stopPropagation();A.shQty('${e(c)}','${i.id}')">كمية</button><button class="btn sec sm" style="margin:0;padding:6px 10px" onclick="event.stopPropagation();A.shDrop('${e(c)}','${i.id}')">شيل</button></div>`; }).join('') : '<div class=sm>الرف فاضي. دوس «ضيف أصناف».</div>';
+    return L.length ? L.map(i => { const q = qOf(i.id); return `<div class=ln style="display:flex;align-items:center;gap:8px;padding:10px 0;border-bottom:1px solid var(--line)"><div style="flex:1;min-width:0"><b dir=auto style="font-size:14px">${e(i.name_ar || i.name_en || '')}</b>${i.name_en && i.name_ar ? `<div class=sm dir=ltr style="font-size:11px;opacity:.7">${e(i.name_en)}</div>` : ''}</div>${q ? `<span class=tg style="background:#EAF9F0;color:#15803d;font-weight:700">${q}</span>` : ''}<button class="btn sm" style="margin:0;padding:6px 10px" data-c="${e(c)}" data-id="${e(i.id)}" onclick="event.stopPropagation();A.shQty(this.dataset.c,this.dataset.id)">كمية</button><button class="btn sec sm" style="margin:0;padding:6px 10px" data-c="${e(c)}" data-id="${e(i.id)}" onclick="event.stopPropagation();A.shDrop(this.dataset.c,this.dataset.id)">شيل</button></div>`; }).join('') : '<div class=sm>الرف فاضي. دوس «ضيف أصناف».</div>';
   }
   function shelf(c) {
     const n = cartOf().length;
-    page('رف ' + c, shfItems(c).length + ' صنف', `<div class=card>${shelfRows(c)}</div><div class=row style="margin:0 14px 8px"><button class=btn onclick="A.shGo('delivery')">صرف من الرف${n ? ' (' + n + ')' : ''}</button><button class="btn sec" onclick="A.shGo('entry')">استلام للرف</button></div><div class=row style="margin:0 14px 8px"><button class=btn onclick="A.shPick('${e(c)}')">ضيف أصناف</button><button class="btn sec" onclick="A.shPrintOne('${e(c)}')">طبع ملصقات الرف</button></div><div class=card><div class=sm>دوس «كمية» على القطعة اللي بتطلعها، وبعدها «صرف من الرف»: الإذن يفتح مليان بالأصناف والكميات، وانت تدوس حفظ.</div></div>`, 'items');
+    page('رف ' + c, shfItems(c).length + ' صنف', `<div class=card>${shelfRows(c)}</div><div class=row style="margin:0 14px 8px"><button class=btn onclick="A.shGo('delivery')">صرف من الرف${n ? ' (' + n + ')' : ''}</button><button class="btn sec" onclick="A.shGo('entry')">استلام للرف</button></div><div class=row style="margin:0 14px 8px"><button class=btn data-c="${e(c)}" onclick="A.shPick(this.dataset.c)">ضيف أصناف</button><button class="btn sec" data-c="${e(c)}" onclick="A.shPrintOne(this.dataset.c)">طبع ملصقات الرف</button></div><div class=card><div class=sm>دوس «كمية» على القطعة اللي بتطلعها، وبعدها «صرف من الرف»: الإذن يفتح مليان بالأصناف والكميات، وانت تدوس حفظ.</div></div>`, 'items');
   }
   function shelves() {
     const m = shfAll(), codes = Object.keys(m);
@@ -923,6 +1125,7 @@ ${jardPaper(false)}
     inp.oninput = () => { const v = +String(inp.value).replace(/[^\d.]/g, ''); QS.q = isFinite(v) ? v : 0; };
     ok.onclick = () => { const i2 = QS.id, t2 = QS.type, q2 = QS.q; o.remove(); G(() => exSaveQty(i2, t2, q2)); };
     document.body.appendChild(o);
+    if (window.popFrom) window.popFrom(o);
     try { o.querySelectorAll('img[data-p]').forEach(i => { try { Promise.resolve(DB.photoLocal(i.dataset.p)).then(u => { if (u && i.isConnected) i.src = u; }).catch(() => { }); } catch (x) { } }); } catch (x) { }
     setTimeout(() => { try { inp.focus(); inp.select(); } catch (x) { } }, 80);
   }
@@ -1170,6 +1373,7 @@ ${jardPaper(false)}
       o.remove(); H().toast('اتحفظ التعديل'); exSeedPage(key);
     };
     document.body.appendChild(o);
+    if (window.popFrom) window.popFrom(o);
   };
   // العدد اللي في شاشة التعديل = كمية الشيت المحفوظة في الداتابيز (مفيش حركة افتتاحية)
   const qOpen = it => {
@@ -1228,6 +1432,7 @@ ${jardPaper(false)}
       exItemPage(row.id);
     });
     document.body.appendChild(o);
+    if (window.popFrom) window.popFrom(o);
   };
   A.exSeedPhoto = (inp, encKey) => G(async () => {
     const key = decodeURIComponent(encKey);
@@ -1387,6 +1592,7 @@ ${jardPaper(false)}
     o.querySelector('.qx').onclick = () => o.remove();
     o.querySelector('#exsok').onclick = () => A.exSiteSave(o);
     document.body.appendChild(o);
+    if (window.popFrom) window.popFrom(o);
     setTimeout(() => { const i2 = o.querySelector('#exsname'); if (i2) { try { i2.focus(); } catch (x) { } } }, 120);
   };
   A.exSiteSave = async o => {

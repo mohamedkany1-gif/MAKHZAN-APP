@@ -1326,11 +1326,11 @@
       + '<div style="width:42px;height:5px;border-radius:3px;background:#D7DCE6;margin:4px auto 14px"></div>'
       + '<div onclick="A.addPick(1)" style="display:flex;align-items:center;gap:12px;padding:14px;border:1.5px solid #E6EAF1;border-radius:16px;margin-bottom:10px;cursor:pointer">'
       + '<div style="width:40px;height:40px;border-radius:12px;background:#0F1B2D;display:flex;align-items:center;justify-content:center;flex:none"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#F5B942" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></div>'
-      + '<div style="flex:1"><div style="font:800 14.5px/1.4 system-ui;color:#0F1B2D">معدة جديدة</div><div style="font:500 12px/1.5 system-ui;color:#6B7790">بصورة واسم وقسم</div></div>'
+      + '<div style="flex:1"><div style="font:800 14.5px/1.4 Cairo,sans-serif;color:#0F1B2D">معدة جديدة</div><div style="font:500 12px/1.5 Cairo,sans-serif;color:#6B7790">بصورة واسم وقسم</div></div>'
       + '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#9AA6B2" stroke-width="2.2" stroke-linecap="round"><path d="M15 6l-6 6 6 6"/></svg></div>'
       + '<div onclick="A.addPick(2)" style="display:flex;align-items:center;gap:12px;padding:14px;border:1.5px solid #E6EAF1;border-radius:16px;cursor:pointer">'
       + '<div style="width:40px;height:40px;border-radius:12px;background:#F2F5FA;display:flex;align-items:center;justify-content:center;flex:none"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#0F1B2D" stroke-width="2.4" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h10"/></svg></div>'
-      + '<div style="flex:1"><div style="font:800 14.5px/1.4 system-ui;color:#0F1B2D">صنف مخزون (بـ SN/PN)</div><div style="font:500 12px/1.5 system-ui;color:#6B7790">من غير صورة، بالرصيد والرقم</div></div>'
+      + '<div style="flex:1"><div style="font:800 14.5px/1.4 Cairo,sans-serif;color:#0F1B2D">صنف مخزون (بـ SN/PN)</div><div style="font:500 12px/1.5 Cairo,sans-serif;color:#6B7790">من غير صورة، بالرصيد والرقم</div></div>'
       + '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#9AA6B2" stroke-width="2.2" stroke-linecap="round"><path d="M15 6l-6 6 6 6"/></svg></div></div>';
     o.onclick = ev => { if (ev.target === o) o.remove(); };
     document.body.appendChild(o);

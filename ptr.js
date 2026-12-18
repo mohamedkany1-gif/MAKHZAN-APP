@@ -13,10 +13,9 @@
   ind.innerHTML = '<div class="ptrb">' +
     '<svg class="ptra" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4.6v13"/><path d="M6.2 12.4L12 18.2l5.8-5.8"/></svg>' +
     '<svg class="ptrs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><circle cx="12" cy="12" r="8.6" stroke-opacity=".22"/><path d="M12 3.4a8.6 8.6 0 0 1 8.6 8.6"/></svg>' +
-    '</div><div class="ptrt">اسحب لتحت للتحديث</div>';
+    '</div>';
   document.body.appendChild(ind);
   var arw = ind.querySelector('.ptra');
-  var txt = ind.querySelector('.ptrt');
 
   var on = false, busy = false, y0 = 0, x0 = 0, dist = 0, raf = 0, pend = 0;
 
@@ -27,7 +26,6 @@
     ind.style.opacity = d ? Math.min(1, d / (TH * 0.55)) : 0;
     var pass = d >= TH;
     arw.style.transform = 'rotate(' + (pass ? 180 : Math.max(0, Math.min(180, d / TH * 170))) + 'deg)';
-    txt.textContent = pass ? 'سيب عشان يحدّث' : 'اسحب لتحت للتحديث';
     ind.classList.toggle('pass', pass);
   }
   function release(anim) {
@@ -40,7 +38,6 @@
     ind.classList.add('run');
     ind.style.transform = 'translate3d(0,' + TH + 'px)';
     ind.style.opacity = 1;
-    txt.textContent = 'بيحدّث…';
     arw.style.transform = '';
     var done = false;
     // المؤشر بيتشال بعد ٢.٥ ثانية على الأكثر — ميقعدش يلف دقيقة والمستخدم مستني
@@ -53,7 +50,7 @@
     };
     var hard = setTimeout(function () { fin('خد وقت — جرّب تاني بعد شوية'); }, 15000);
     Promise.resolve()
-      .then(function () { return APP.reload(true); })
+      .then(function () { return APP.reload(true, true); })
       // لو مفيش حاجة اتغيرت على السيرفر، مفيش إعادة رسم: الشاشة تفضل زي ما هي
       .then(function (changed) {
         if (changed === false) return 'مفيش جديد — البيانات زي ما هي';

@@ -1,5 +1,5 @@
 (function () {
-  window.APP_VER = 'v424';
+  window.APP_VER = 'v433';
   const e = U.e, app = document.getElementById('app');
   const S = { items: [], ids: [], docs: [], lines: [], settings: {}, F: null, filter: 'all', q: '', iq: '', itype: '', sq: '', tplOpen: false };
   const A = window.A = window.A || {};
@@ -100,6 +100,7 @@
     for (const l of S.lines) { let a = PERF.lineMap.get(l.document_id); if (!a) PERF.lineMap.set(l.document_id, a = []); a.push(l); }
     for (const a of PERF.lineMap.values()) a.sort((x, y) => (x.line_no || 0) - (y.line_no || 0));
     for (const x of S.ids) { let a = PERF.idMap.get(x.item_id); if (!a) PERF.idMap.set(x.item_id, a = []); a.push(x); }
+    try { Draft.prune(S.docs); } catch (x) { }
   }
   // last good copy of the data on this phone, so the next open shows it at once
   let BC_T = 0;
@@ -115,17 +116,26 @@
   const mergeRows = (arr, rows) => { const m = new Map(rows.map(r => [r.id, r])); const seen = new Set(); const out = arr.map(r => { if (m.has(r.id)) { seen.add(r.id); return Object.assign({}, r, m.get(r.id)); } return r; }); rows.forEach(r => { if (!seen.has(r.id)) out.push(r); }); return out; };
   const quickApply = (p) => { try { applyData([p.items || S.items, p.ids || S.ids, p.docs || S.docs, p.lines || S.lines, S.settings]); saveBootCache(); } catch (x) { } setTimeout(() => { reload().catch(() => { }); }, 400); };
   let _reloadP = null, _reloadAt = 0;
-  async function reload(bg) {
+  async function reload(bg, force) {
     // فيديو «50 طلب والسيرفر»: لو نفس السحب شغال منرجعش نبعته تاني، ولو لسه سحبنا من ثانية منسحبش تاني
-    if (_reloadP) return _reloadP;
-    if (bg && Date.now() - _reloadAt < 1200) return false;
-    _reloadP = _reloadNow(bg);
-    try { return await _reloadP; } finally { _reloadP = null; _reloadAt = Date.now(); }
+    if (!force) {
+      if (_reloadP) return _reloadP;
+      if (bg && Date.now() - _reloadAt < 1200) return false;
+    } else if (_reloadP) {
+      // السحب من فوق بيفرض قراءة جديدة: بنستنى اللي شغال وبنبدأ قراءة بعدها،
+      // مش بناخد نتيجة طلب بدأ قبل السحب
+      const prev = _reloadP;
+      try { await prev; } catch (x) { }
+      if (_reloadP === prev) _reloadP = null;
+    }
+    const p = _reloadNow(bg, force);
+    _reloadP = p;
+    try { return await p; } finally { if (_reloadP === p) _reloadP = null; _reloadAt = Date.now(); }
   }
-  async function _reloadNow(bg) {
+  async function _reloadNow(bg, force) {
     const L = bg && DB.raw ? DB.raw : DB;
     const before = dataSig();
-    const r = await Promise.all([L.list('items'), L.list('item_ids'), L.list('documents'), L.list('document_lines'), L.getSettings()]);
+    const r = await Promise.all([L.list('items', force), L.list('item_ids', force), L.list('documents', force), L.list('document_lines', force), L.getSettings()]);
     const after = sigOf(r[0], r[1], r[2], r[3], r[4]);
     // مفيش أي تغيير على السيرفر: منلمسش الشاشة ولا نعيد رسم الكروت والصور
     if (before === after && S.items) { saveBootCache(); return false; }
@@ -677,7 +687,37 @@
       this.write(all); this._sig = sig;
     },
     touch() { try { this.save(); } catch (x) { } clearTimeout(this._t); this._t = setTimeout(() => { try { this.save(); } catch (x) { } }, 600); },
-    clear(k) { if (!k) return; const all = this.all(); if (all[k]) { delete all[k]; this.write(all); } },
+    // v432: المسودة تتمسح نهائي — من الذاكرة المحلية ومن نسخة الـIndexedDB.
+    // قبل كده لو المفتاح مش موجود في localStorage (مساحة مليانة) كانت بترجع من غير ما تعمل حاجة،
+    // والنسخة اللي في IndexedDB كانت ترجع تاني أول ما البرنامج يفتح (Draft.sync).
+    clear(k) {
+      if (!k) return;
+      const all = this.all(); const had = all[k] ? (all[k].ts || 0) : 0;
+      if (all[k]) delete all[k];
+      this._sig = '';
+      try { localStorage.setItem(DKEY, JSON.stringify(all)); } catch (x) { }
+      // نسخة الـIndexedDB: نشيل المفتاح منها بس، من غير ما نمسح أي مسودة تانية
+      try {
+        Promise.resolve(DB.kvGet(DKEY)).then(raw => {
+          let o = {}; try { o = raw ? (JSON.parse(raw) || {}) : {}; } catch (x) { o = {}; }
+          if (!o[k]) return;
+          if (had && (o[k].ts || 0) > had) return;   // فيه مسودة أحدث اتحفظت بعد كده — مش بنلمسها
+          delete o[k];
+          try { DB.kvPut(DKEY, JSON.stringify(o)); } catch (x) { }
+        }).catch(() => { });
+      } catch (x) { }
+    },
+    // v432: أي مسودة لإذن جديد اتسجل خلاص في الداتابيز تتشال — شبكة أمان لو الحفظ اتقطع في النص
+    prune(docs) {
+      try {
+        if (!docs || !docs.length) return;
+        const ids = new Set(docs.map(d => d && d.id).filter(Boolean));
+        if (!ids.size) return;
+        const all = this.all(); let ch = false;
+        Object.keys(all).forEach(k => { const d = ((all[k] || {}).F || {}).doc || {}; if (d.isNew && d.id && ids.has(d.id)) { delete all[k]; ch = true; } });
+        if (ch) { this._sig = ''; this.write(all); }
+      } catch (x) { }
+    },
     clearAll() { this.write({}); },
     list() { const all = this.all(); return Object.keys(all).map(k => all[k]).filter(x => x && x.F && x.F.doc).sort((a, b) => b.ts - a.ts); },
     take(k) { const all = this.all(); return all[k] || null; },
@@ -712,6 +752,34 @@
     const h = String(k).indexOf('edit.') === 0 ? '#/doc/' + d.id + '/edit' : '#/doc/new/' + d.doc_type + (d.wo_type ? '.' + d.wo_type : '');
     if (location.hash === h) route(); else location.hash = h;
   };
+  // ---- v430: الشيت/النافذة بتطلع من ناحية الزرار اللي اتداس عليه ----
+  // بنسجل آخر نقطة لمس، وأي شيت/نافذة بتتفتح بتاخد نقطة أصلها من المكان ده (مش من نص الشاشة).
+  // transform + opacity بس — مفيش blur ومفيش أي تغيير في الشكل أو الألوان.
+  const POPPT = { x: 0, y: 0, t: 0 };
+  try { window.addEventListener('pointerdown', ev => { POPPT.x = ev.clientX || 0; POPPT.y = ev.clientY || 0; POPPT.t = Date.now(); }, { capture: true, passive: true }); } catch (x) { }
+  const popFrom = el => {
+    try {
+      if (!el) return;
+      const box = (el.classList && el.classList.contains('qsh')) ? el.querySelector('.qbox') : (el.firstElementChild || el);
+      if (!box) return;
+      if (Date.now() - POPPT.t < 1500) {
+        const r = box.getBoundingClientRect();
+        if (r.width && r.height) {
+          const ox = Math.max(0, Math.min(r.width, POPPT.x - r.left));
+          const oy = Math.max(0, Math.min(r.height, POPPT.y - r.top));
+          box.style.transformOrigin = Math.round(ox) + 'px ' + Math.round(oy) + 'px';
+        }
+      }
+      box.classList.add('popin');
+      if (box !== el) el.classList.add('popfade');
+      // بعد ما الحركة تخلص بنشيل الكلاس: عشان العنصر ما يفضلش على طبقة رسم لوحده (نفس شكل النص بالظبط)
+      const clear = ev => { try { if (ev.target === ev.currentTarget) ev.currentTarget.classList.remove('popin', 'popfade'); } catch (x) { } };
+      box.addEventListener('animationend', clear);
+      if (box !== el) el.addEventListener('animationend', clear);
+    } catch (x) { }
+  };
+  window.popFrom = popFrom;
+
   // shared two-step delete dialog (buttons stacked: تأكيد on top, إلغاء under it)
   function askOnce(t1, m1, onYes) {
     const wrap = document.createElement('div');
@@ -722,6 +790,7 @@
       + '<button id=dc1 style="width:100%;border:0;border-radius:12px;background:#d92d3a;color:#fff;font-weight:800;font-size:16px;padding:13px;margin-bottom:8px">تأكيد</button>'
       + '<button id=dc2 style="width:100%;border:1px solid #cbd5e1;border-radius:12px;background:#fff;color:#0F1B2D;font-weight:700;font-size:16px;padding:12px">إلغاء</button></div>';
     document.body.appendChild(wrap);
+    popFrom(wrap);
     const q = id => wrap.querySelector('#' + id);
     q('dct').textContent = t1; q('dcm').innerHTML = m1;
     const close = () => { if (wrap.parentNode) wrap.parentNode.removeChild(wrap); };
@@ -729,28 +798,39 @@
     q('dc1').onclick = () => { close(); onYes(); };
   }
   A.askOnce = askOnce;
-  // تأكيد بالكود: الحذف مش بيتم غير لما يكتب 00001
-  const DEL_CODE = '00001';
+  // تأكيد بالكود: الكود بيتأكد على السيرفر مش على الجهاز.
+  // الحذف ما بيتمش غير لما السيرفر يرجع موافقة، ولو مفيش نت الحذف يتأجل.
   function askCode(t1, m1, onYes, onNo) {
     const wrap = document.createElement('div');
     wrap.style.cssText = 'position:fixed;inset:0;z-index:2147483600;background:rgba(15,27,45,.55);display:flex;align-items:center;justify-content:center;padding:22px';
     wrap.innerHTML = '<div style="background:#fff;border-radius:18px;max-width:340px;width:100%;padding:18px 16px 14px;text-align:center;box-shadow:0 18px 50px rgba(15,27,45,.35)">'
       + '<div id=dct style="font-size:17px;font-weight:800;color:#0F1B2D;margin-bottom:6px"></div>'
       + '<div id=dcm style="font-size:13px;color:#475569;line-height:1.7;margin-bottom:12px"></div>'
-      + '<div style="font-size:12px;font-weight:800;color:#8A5A00;background:#FFF1E0;border-radius:10px;padding:8px;margin-bottom:10px">اكتب الكود 00001 عشان تأكد الحذف</div>'
+      + '<div style="font-size:12px;font-weight:800;color:#8A5A00;background:#FFF1E0;border-radius:10px;padding:8px;margin-bottom:10px">اكتب كود المدير لتأكيد الحذف</div>'
       + '<input id=dcc inputmode=numeric placeholder="الكود" style="width:100%;box-sizing:border-box;border:1.5px solid #cbd5e1;border-radius:12px;padding:13px;font-size:18px;font-weight:800;text-align:center;letter-spacing:3px;font-family:inherit;margin-bottom:10px">'
       + '<div id=dce style="display:none;color:#d92d3a;font-size:12.5px;font-weight:800;margin-bottom:8px">الكود غلط</div>'
       + '<button id=dc1 style="width:100%;border:0;border-radius:12px;background:#d92d3a;color:#fff;font-weight:800;font-size:16px;padding:13px;margin-bottom:8px">تأكيد الحذف</button>'
       + '<button id=dc2 style="width:100%;border:1px solid #cbd5e1;border-radius:12px;background:#fff;color:#0F1B2D;font-weight:700;font-size:16px;padding:12px">إلغاء</button></div>';
     document.body.appendChild(wrap);
+    popFrom(wrap);
     const q = id => wrap.querySelector('#' + id);
     q('dct').textContent = t1; q('dcm').innerHTML = m1;
     const close = () => { if (wrap.parentNode) wrap.parentNode.removeChild(wrap); };
     q('dc2').onclick = () => { close(); try { if (onNo) onNo(); } catch (x) { } };
     const inp = q('dcc'); try { inp.focus(); } catch (x) { }
-    const fire = () => {
-      if (String(inp.value || '').replace(/[^0-9]/g, '') !== DEL_CODE) { q('dce').style.display = 'block'; try { inp.select(); } catch (x) { } return; }
-      close(); onYes();
+    let busy = false;
+    const fire = async () => {
+      if (busy) return;
+      const code = String(inp.value || '').replace(/[^0-9]/g, '');
+      if (!code) { q('dce').style.display = 'block'; try { inp.select(); } catch (x) { } return; }
+      busy = true;
+      let ok = null;
+      try { ok = await DB.verifyManagerCode(code); } catch (x) { ok = null; }
+      busy = false;
+      if (ok === true) { close(); onYes(); return; }
+      const er = q('dce');
+      if (er) { er.textContent = ok === false ? 'الكود غلط' : 'مش قادر يتأكد من الكود — الحذف ما اتعملش'; er.style.display = 'block'; }
+      try { inp.value = ''; inp.select(); } catch (x) { }
     };
     q('dc1').onclick = fire;
     inp.onkeydown = ev => { if (ev.key === 'Enter') fire(); };
@@ -810,6 +890,7 @@
       + APPR_TO.map((t, i) => '<button data-i="' + i + '" style="width:100%;border:1px solid #cbd5e1;border-radius:14px;background:#fff;color:#0F1B2D;font-weight:800;font-size:15px;padding:14px;margin-bottom:8px;font-family:inherit">' + t + '</button>').join('')
       + '<button data-c="1" style="width:100%;border:0;border-radius:14px;background:#F3F5F8;color:#475569;font-weight:700;font-size:15px;padding:13px;font-family:inherit">إلغاء</button></div>';
     document.body.appendChild(wrap);
+    popFrom(wrap);
     const close = () => { if (wrap.parentNode) wrap.parentNode.removeChild(wrap); };
     wrap.addEventListener('click', ev => {
       const b = ev.target.closest('button'); if (!b) return;
@@ -926,6 +1007,8 @@
     // مسودة فاضية (مفيش بنود ولا بيانات) مش بنعرضها — كانت بتطلع كارت «إذن مفتوح · 0 بند» من غير فايدة
     const dr = Draft.list().filter(x => {
       const F = (x && x.F) || {}, L = F.lines || [], d = F.doc || {};
+      // v432: الإذن ده اتسجل خلاص — مش بنعرضه كمسودة حتى لو فضلت نسخة قديمة
+      if (d.isNew && d.id && (S.docs || []).some(s => s && s.id === d.id)) return false;
       return L.some(l => ((l && l.description) || '').trim()) || !!d.doc_no || !!d.customer || !!d.eq_description;
     });
     const draftCard = dr.length ? dr.map(x => {
@@ -957,7 +1040,7 @@
 <div class=hv-sr onclick="A.go('#/search')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><span>دوّر على صنف أو إذن أو SN</span></div>
 <div class=hv-big><div class="hv-row in" onclick="A.psFor('entry')"><div class=hv-ic><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 11l5 5 5-5M5 21h14"/></svg></div><div class=hv-t><b>استلام</b><span>صوّر المعدة وسجّلها في المخزن</span></div><svg class=hv-ch viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg></div><div class="hv-row out" onclick="A.psFor('delivery')"><div class=hv-ic><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21V9M7 13l5-5 5 5M5 3h14"/></svg></div><div class=hv-t><b>تسليم</b><span>صوّر المعدة وسلّمها للعميل</span></div><svg class=hv-ch viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg></div></div>
 <input type=file id=impf accept=".xlsx" hidden onchange="A.importDoc(this)">
-<div class=hv-mini><div onclick="A.go('#/scan')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg> تعرّف بالكاميرا</div><div onclick="try{Extras.qrWarm()}catch(e){};A.go('#/qr')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h3v3h-3zM20 14v6h-3"/></svg> مسح QR</div><div onclick="A.go('#/types')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg> إذن جديد</div><div onclick="A.go('#/sn')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6v12M8 6v12M12 6v12M16 6v12M20 6v12"/></svg> إذن بالسريال</div></div>
+<div class=hv-mini><div onclick="A.go('#/scan')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg> تعرّف بالكاميرا</div><div onclick="try{Extras.qrWarm()}catch(e){};A.go('#/qr')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h3v3h-3zM20 14v6h-3"/></svg> مسح كود</div><div onclick="A.go('#/types')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg> إذن جديد</div><div onclick="A.go('#/sn')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6v12M8 6v12M12 6v12M16 6v12M20 6v12"/></svg> إذن بالسريال</div></div>
 <div class=hv-st><div><b>${S.docs.length}</b><span>إذن</span></div><div><b>${month}</b><span>الشهر ده</span></div><div class=${open ? '' : 'hz'}><b>${open}</b><span>${open ? 'عهدة مفتوحة' : 'مفيش عهدة ✓'}</span></div></div>
 ${Extras.homeCards('alert')}
 <div class=hv-h>آخر العمليات<a onclick="A.go('#/docs')">كل الأذون ›</a></div>
@@ -1356,7 +1439,7 @@ ${qtyRow(l, i)}
     if (wasScan && !res.length && snN(SNS.q)) { A.snNew(true); return; }
     box.innerHTML = !snN(v) ? '' : (res.length
       ? `<div class=card style="padding:8px 10px">${res.map((c, i) => `<div onclick="A.snPick(${i})" style="display:flex;align-items:center;gap:10px;padding:10px 4px;border-bottom:1px solid var(--line);cursor:pointer"><div style="flex:1;min-width:0"><b style="font-size:13.5px">${e(c.name)}</b><div class=sm style="font-size:11px;direction:ltr;text-align:right">${e(c.sn || c.pn || '')}</div></div><span style="font-size:16px;color:#9AA6B2">‹</span></div>`).join('')}</div>`
-      : `<div class=card><div class=sm style="text-align:center;padding:6px 0 10px">مفيش حاجة بالسريال/البارت ده في النظام</div><button class=btn style="margin:0" onclick="A.snNew()">سجّله كصنف جديد بالرقم ده</button></div>`);
+      : `<div class=card><div class=sm style="text-align:center;padding:6px 0 10px">مفيش حاجة بالسريال/البارت ده في النظام</div><button class=btn style="margin:0" onclick="A.snNew(true)">سجّله كصنف جديد بالرقم ده</button></div>`);
   };
   A.snPick = i => { SNS.last = (SNS.multi || [])[i] || null; snPage(); };
   A.snOk = () => {
@@ -1418,6 +1501,7 @@ ${qtyRow(l, i)}
         <input id=sndesc value="${e(SNS.newF.desc)}" oninput="A.snNF('desc',this.value)" style="width:100%;padding:13px;border:1px solid var(--line);border-radius:12px;background:var(--bg2);color:var(--tx);font-family:inherit;font-size:15px;margin-top:6px">
         <label style="font-size:12px;font-weight:800;display:block;margin-top:10px">البارت / السريال</label>
         <input id=snpn value="${e(SNS.newF.pn)}" oninput="A.snNF('pn',this.value)" dir=ltr style="width:100%;padding:13px;border:1px solid var(--line);border-radius:12px;background:var(--bg2);color:var(--tx);font-family:inherit;font-size:15px;margin-top:6px;text-align:left">
+        ${SNS.reading ? '' : '<label class="btn sec" style="margin:12px 0 0;display:flex;align-items:center;justify-content:center;cursor:pointer;position:relative;overflow:hidden">صوّر الملصق واملا الخانات<input type=file accept="image/*" capture="environment" onchange="A.snLabelPhoto(this)" style="position:absolute;inset:0;opacity:0;cursor:pointer"></label>'}
         <div style="display:flex;gap:8px;margin-top:12px"><button class=btn style="margin:0;flex:1" onclick="A.snNewSave()">احفظ وضيف للسلة</button><button class="btn sec" style="margin:0;flex:1" onclick="A.snNewCancel()">إلغاء</button></div>
       </div></div>` : ''}
       <div style="padding:10px 14px 0">${card}${cart}</div>
@@ -1429,13 +1513,70 @@ ${qtyRow(l, i)}
   }
   A.snNo = () => { SNS.last = null; snPage(); };
   // تسجيل صنف جديد بالرقم اللي اتقرا (باركود الشركة أو رقم مكتوب)
+  // v431: الملصق بيرجع الاسم ورقم البارت في سطر واحد. الدالة دي بتفصلهم:
+  // الاسم لوحده والبارت لوحده، من غير ما تلمس أي حاجة تانية.
+  const PREF_RX = /(?:^|\s)(?:P\/?N|PART(?:\s*(?:NO|NUMBER))?|PART#|بارت|رقم\s*القطعة)\s*[:：\-]?\s*([A-Z0-9][A-Z0-9\/\.\-]{2,})/i;
+  const TOKEN_RX = /^[A-Z0-9][A-Z0-9\/\.\-]{4,}$/i;
+  function splitLabel(name, pn) {
+    let nm = String(name == null ? '' : name).replace(/\s+/g, ' ').trim();
+    let p = String(pn == null ? '' : pn).replace(/\s+/g, ' ').trim();
+    if (!p) {
+      const m = PREF_RX.exec(nm);
+      if (m) { p = m[1].trim(); nm = (nm.slice(0, m.index) + ' ' + nm.slice(m.index + m[0].length)).replace(/\s+/g, ' ').trim(); }
+    }
+    if (p) {
+      const esc = p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const rx = new RegExp('(^|\\s)' + esc + '(?=\\s|$)', 'i');
+      const cut = nm.replace(rx, ' ').replace(/\s+/g, ' ').trim();
+      if (cut) nm = cut;
+    }
+    if (!p && nm) {
+      const toks = nm.split(' ');
+      if (toks.length > 1) {
+        let best = -1, bestLen = 0;
+        for (let i = 0; i < toks.length; i++) {
+          const t = toks[i].replace(/[(),;:]$/, '');
+          if (!TOKEN_RX.test(t)) continue;
+          const hasDigit = /\d/.test(t), hasAlpha = /[A-Z]/i.test(t), sep = /[-\/]/.test(t);
+          const pureNum = hasDigit && !hasAlpha && !sep;
+          if (!hasDigit || (!hasAlpha && !sep && t.length < 6)) continue;
+          if (pureNum && t.length < 6) continue;
+          if (t.length > bestLen) { best = i; bestLen = t.length; }
+        }
+        if (best >= 0) {
+          const rest = toks.filter((x, i) => i !== best).join(' ').replace(/\s+/g, ' ').trim();
+          if (rest) { p = toks[best].replace(/[(),;:]$/, ''); nm = rest; }
+        }
+      }
+    }
+    nm = nm.replace(/^(?:P\/?N|PART(?:\s*(?:NO|NUMBER))?|PART#|بارت)\s*[:：\-]?\s*/i, '').trim();
+    return { name: nm, pn: p };
+  }
+  try { window.MZsplitLabel = splitLabel; } catch (x) { }
+
+  // v431: بيملا خانات الصنف الجديد من اللي اتقرا من الملصق.
+  // الاسم الإنجليزي لوحده، البارت في خانته لوحده، والعربي من القاموس لو موجود.
+  function fillNewFromLabel(r) {
+    if (!SNS.newF || !r) return;
+    const sp = splitLabel(r.name, r.part_no);
+    const pn = String(sp.pn || SNS.newF.pn || '').trim();
+    if (pn) SNS.newF.pn = pn;
+    const known = (lnameGet()[snN(pn)]) || '';
+    if (sp.name) SNS.newF.name = sp.name;
+    if (known) SNS.newF.desc = known;
+  }
+
   A.snNew = auto => {
     // لو جاي من مسح ملصق، بناخد الاسم والبارت المفكوكين منه على طول
     const LB = SNS.label || {};
-    const lbName = String(LB.name || '').trim();
-    const lbPn = String(LB.pn || '').trim();
+    // v431: السطر اللي اتقرا بيتقسم، الاسم لوحده والبارت لوحده
+    const sp = splitLabel(LB.name, LB.pn);
+    const lbName = sp.name, lbPn = sp.pn;
     const nm = lbName && !/^(?:PN|P\/N|PART|SN|S\/N|ZONE)\b/i.test(lbName) ? lbName : '';
-    SNS.newF = { name: nm, pn: (SNS.q || lbPn || ''), desc: (lbPn && lnameGet()[snN(lbPn)]) || '' };
+    // البارت: اللي اتقرا من الملصق الأول، وبعده الكود الممسوح لو كان كود فعلاً (من غير مسافات)
+    const rawQ = String(SNS.q || '').trim();
+    const codeLike = rawQ && !/\s/.test(rawQ) ? rawQ : '';
+    SNS.newF = { name: nm, pn: (lbPn || codeLike), desc: (lbPn && lnameGet()[snN(lbPn)]) || '' };
     if (auto) { SNS.reading = true; snPage(); if (window.__snFrame) A.snReadFrame(); else SNS.reading = false; return; }
     snPage();
   };
@@ -1454,19 +1595,44 @@ ${qtyRow(l, i)}
     try {
       const r = await Vision.readLabel(d);
       SNS.read = r;
-      const pn = String(r.part_no || (SNS.newF && SNS.newF.pn) || '').trim();
-      if (SNS.newF) {
-        if (pn) SNS.newF.pn = pn;
-        // لو البارت ده اتسجل قبل كده بالعربي، الاسم العربي هو اللي يتكتب
-        const known = lnameGet()[snN(pn)] || '';
-        // شغلنا إنجليزي: الاسم الإنجليزي فوق، والعربي تحته
-        const en = r.name || (known ? '' : '') || '';
-        const ar = known || '';
-        if (en) SNS.newF.name = en;
-        if (ar) SNS.newF.desc = ar;
-        else if (!SNS.newF.desc && !known) SNS.newF.desc = '';
-      }
+      // v431: نفصل الاسم عن رقم البارت بدل ما السطر كله يتحط في الخانتين
+      fillNewFromLabel(r);
     } catch (x) { try { toast('مقدرتش أقرا الاسم — اكتبه'); } catch (y) { } }
+    SNS.reading = false; try { snPage(); } catch (y) { }
+  });
+  // v431: من شاشة مسح الكود، لو مفيش صنف مطابق: نفتح «صنف جديد» بالكود والملصق المقروء
+  A.snFromCode = code => {
+    SNS.q = String(code || '').trim();
+    SNS.scanOnce = true;
+    try { SNS.label = (window.QRtools && QRtools.parse) ? QRtools.parse(SNS.q) : {}; } catch (x) { SNS.label = {}; }
+    A.go('#/sn');
+    setTimeout(() => {
+      try {
+        const i = document.getElementById('snsn'); if (i) i.value = SNS.q;
+        A.snLive(SNS.q);
+      } catch (x) { }
+    }, 250);
+  };
+  // v431: لو الكود مش متسجل، بيصوّر الملصق ويقراه ويملا الخانات، ومحمد يعدل ويحفظ
+  A.snLabelPhoto = inp => guard(async () => {
+    let url = '';
+    try {
+      const f = inp && inp.files && inp.files[0];
+      if (!f) return;
+      url = await new Promise((res, rej) => { const rd = new FileReader(); rd.onload = () => res(String(rd.result || '')); rd.onerror = rej; rd.readAsDataURL(f); });
+    } catch (x) { toast('مقدرتش أقرا الصورة'); return; }
+    finally { try { if (inp) inp.value = ''; } catch (x) { } }
+    if (!url) return;
+    if (!window.Vision || !Vision.readLabel) { toast('قراءة الملصق مش متاحة على النسخة دي'); return; }
+    if (!Vision.key()) { toast('افتح «حسابي» وحط مفتاح القراءة مرة واحدة', 6000); return; }
+    if (!SNS.newF) SNS.newF = { name: '', pn: '', desc: '' };
+    SNS.reading = true; try { snPage(); } catch (x) { }
+    try {
+      const r = await Vision.readLabel(url);
+      SNS.read = r;
+      fillNewFromLabel(r);
+      toast('اتقرا الملصق — راجعه واحفظ', 4000);
+    } catch (x) { toast('مقدرتش أقرا الملصق — اكتب الخانات بنفسك'); }
     SNS.reading = false; try { snPage(); } catch (y) { }
   });
   A.snNewCancel = () => { SNS.newF = null; snPage(); };
@@ -1723,9 +1889,13 @@ ${qtyRow(l, i)}
     };
     // الحفظ ما بيقولش «اتحفظ» غير بعد ما الكتابة تخلص: يا نجحت على السيرفر، يا استنت في الطابور، يا اترفضت.
     const q0 = DB.queuedCount || 0;
+    // v432: المسودة تتشال قبل ما نستنى السيرفر — لو البرنامج اتقفل أو النت قطع في نص الحفظ،
+    // الإذن يكون اتسجل والمسودة ما ترجعش تظهر تاني. ولو الحفظ ما تمّش بنرجّعها (في finally تحت).
+    try { Draft.clear(dk); } catch (x) { }
+    let settled = false;   // الإذن اتسجل فعلاً (على السيرفر أو في طابور الرفع)
     saveBtnBusy(true);
     try {
-      try { await writeAll(); }
+      try { await writeAll(); settled = true; }
       catch (e1) {
         // الجدول لسه مفيهوش الأعمدة الجديدة: نحفظ من غيرها بدل ما الحفظ يفشل (وبنفتكرها عشان ما نكررهاش كل حفظ)
         const m1 = String((e1 && e1.message) || '');
@@ -1733,6 +1903,7 @@ ${qtyRow(l, i)}
           try { localStorage.setItem('no_audit', '1'); } catch (x) { }
           AUDF.forEach(k => { delete dSend[k]; });
           await writeAll();
+          settled = true;
         } else throw e1;
       }
     } catch (e2) {
@@ -1744,6 +1915,7 @@ ${qtyRow(l, i)}
         const dt = f && f.doc_date ? (' بتاريخ ' + U.fmtDate(f.doc_date)) : '';
         const msg = 'الإذن ده مسجل بالفعل' + num + dt + '.\n\nموافق = افتح الإذن الموجود\nإلغاء = غيّر رقم المستند';
         if (f && f.id && confirm(msg)) {
+          settled = true;
           S.F = null; Extras.flags = null;
           try { Draft.clear(dk); } catch (x) { }
           A.go('#/doc/' + f.id);
@@ -1766,11 +1938,15 @@ ${qtyRow(l, i)}
       }
       // الشبكة قطعت في نص الحفظ: الشغل بيتحفظ على الموبايل ويتحط في الطابور
       try { DB.queueSave('documents', dSend, rows, gone); } catch (x) { }
+      settled = true;
       quickApply({ docs: mergeRows(S.docs, [dRow]), lines: mergeRows(S.lines.filter(l => !gone.includes(l.id)), rows) });
       S.F = null; Extras.flags = null; Draft.clear(dk);
       toast('اتحفظ على الموبايل — هيتسجل لما النت يرجع', 7000);
       A.go('#/doc/' + d.id);
       return;
+    } finally {
+      // السيرفر رفض الحفظ، أو الرقم مكرر واتلغى: المسودة ترجع زي ما كانت
+      if (!settled && S.F) { try { Draft.save(); } catch (x) { } }
     }
     const queued = (DB.queuedCount || 0) > q0;
     quickApply({ docs: mergeRows(S.docs, [dRow]), lines: mergeRows(S.lines.filter(l => !gone.includes(l.id)), rows) });
@@ -1858,7 +2034,7 @@ ${others.length ? `<div class=card><b>نسخ تانية بنفس الرقم</b>$
     const types = Array.from(new Set(S.items.map(i => i.item_type).filter(Boolean)));
     if (S.itype) list = list.filter(i => i.item_type === S.itype);
     if (S.iq) list = list.map(i => [i, U.fuzzy(S.iq, itemText(i))]).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]).map(x => x[0]);
-    setPage(top('جميع المعدات', S.items.length + ' صنف') + `<div style="padding:10px 14px 0"><div class=sm style="margin:0 0 8px;line-height:1.7"><b>الأصناف (الصفحة دي):</b> اللي عندك في المخزن فعلاً، بالـ SN/PN وحركته ومكانه.</div><div style="margin-bottom:8px"><span class=chip onclick="A.go('#/equip')" style="margin:0">مكتبة المعدات ←</span> <span class=sm>شرح وصور للتعريف بالمعدة (مش مخزونك).</span></div>${Extras.qrBtn()}<input placeholder="اسم، موديل، مقاس، SN، PN ..." value="${e(S.iq)}" oninput="A.iq(this.value)"><div style="margin-top:6px"><span class="chip ${!S.itype ? 'on' : ''}" onclick="A.it('')">الكل</span>${types.map(t => `<span class="chip ${S.itype === t ? 'on' : ''}" onclick="A.it('${e(t).replace(/'/g, '')}')">${e(t)}</span>`).join('')}</div></div><div class=grid id=il>${itemCards(list)}</div><button class=btn onclick="A.go('#/item/new')">+ صنف جديد</button>`, 'items');
+    setPage(top('جميع المعدات', S.items.length + ' صنف') + `<div style="padding:10px 14px 0"><div class=sm style="margin:0 0 8px;line-height:1.7"><b>الأصناف (الصفحة دي):</b> اللي عندك في المخزن فعلاً، بالـ SN/PN وحركته ومكانه.</div><div style="margin-bottom:8px"><span class=chip onclick="A.go('#/equip')" style="margin:0">مكتبة المعدات ←</span> <span class=sm>شرح وصور للتعريف بالمعدة (مش مخزونك).</span></div>${Extras.qrBtn()}<input placeholder="اسم، موديل، مقاس، SN، PN ..." value="${e(S.iq)}" oninput="A.iq(this.value)"><div style="margin-top:6px"><span class="chip ${!S.itype ? 'on' : ''}" onclick="A.it('')">الكل</span>${types.map(t => `<span class="chip ${S.itype === t ? 'on' : ''}" data-t="${e(t)}" onclick="A.it(this.dataset.t)">${e(t)}</span>`).join('')}</div></div><div class=grid id=il>${itemCards(list)}</div><button class=btn onclick="A.go('#/item/new')">+ صنف جديد</button>`, 'items');
   }
   const itemText = i => [i.name, i.item_type, i.model, i.size, i.dims, i.part_no, i.description, i.used_for].concat(idsOf(i.id).map(x => x.value)).join(' ');
   function itemCards(list) { return list.map(i => `<div class=big style="padding:0;overflow:hidden;text-align:right" onclick="A.go('#/item/${i.id}')">${i.photo_path ? `<img class=ph data-p="${e(i.photo_path)}" style="height:100px;border-radius:0">` : '<div class=ph style="height:100px;display:flex;align-items:center;justify-content:center;color:#5d6a8a"><svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="5" width="14" height="14" rx="2" width="30"/><path d="M5 10h14M10 5v14"/></svg></div>'}<div style="padding:8px;font-size:12px;line-height:1.5"><b style="font-size:15px;border:0;color:inherit;padding:0">${e(i.name)}</b><br><span class=sm>${e([i.item_type, i.model, i.size].filter(Boolean).join(' · '))}</span>${Extras.stat(i)}</div></div>`).join('') || '<div class=card style="grid-column:1/3"><div class=sm>مفيش أصناف. ضيف أول صنف.</div></div>'; }
