@@ -1,5 +1,5 @@
 (function () {
-  window.APP_VER = 'v443';
+  window.APP_VER = 'v444';
   const e = U.e, app = document.getElementById('app');
   const S = { items: [], ids: [], docs: [], lines: [], settings: {}, F: null, filter: 'all', q: '', iq: '', itype: '', sq: '', tplOpen: false };
   const A = window.A = window.A || {};
@@ -61,11 +61,14 @@
     warn: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 8v6"/><circle cx="12" cy="17.4" r="1.1" fill="currentColor" stroke="none"/><path d="M10.3 4.2L2.6 18a2 2 0 001.7 3h15.4a2 2 0 001.7-3L13.7 4.2a2 2 0 00-3.4 0z"/></svg>',
     info: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v6"/><circle cx="12" cy="7.6" r="1.1" fill="currentColor" stroke="none"/></svg>'
   };
+  // v444: إشعار قصير بيختفي لوحده بسرعة ومن غير زرار إغلاق (للإشعارات اللي مش محتاجة تدخّل)
+  let TOAST_QUICK = false;
+  function toastQuick(m, ms) { TOAST_QUICK = true; try { toast(m, ms); } finally { TOAST_QUICK = false; } }
   function toast(m, ms, actLbl, actFn) {
     // v440: الرسالة العادية تفضل 8 ثواني على الأقل، ورسالة الخطأ تفضل لحد ما المستخدم يقفلها
     const s0 = String(m == null ? '' : m);
-    const isErr = /خطأ|فشل|فشلت|مقدرتش|مش قادر|مفيش نت|مفيش اتصال|مفيش جلسة|مرفوض|اترفض|ممنوع|متحمّل|ما اترفع|ما اتحفظ|ما اتسجل|ما اتحذف|مش اترفع|مش اتحفظ|مش بتتحفظ|مش متسجل|جرب تاني|جرّب تاني|وقف/.test(s0);
-    const dur = isErr ? 0 : Math.max(8000, +ms || 0);
+    const isErr = !TOAST_QUICK && /خطأ|فشل|فشلت|مقدرتش|مش قادر|مفيش نت|مفيش اتصال|مفيش جلسة|مرفوض|اترفض|ممنوع|متحمّل|ما اترفع|ما اتحفظ|ما اتسجل|ما اتحذف|مش اترفع|مش اتحفظ|مش بتتحفظ|مش متسجل|جرب تاني|جرّب تاني|وقف/.test(s0);
+    const dur = TOAST_QUICK ? Math.max(1800, +ms || 0) : (isErr ? 0 : Math.max(8000, +ms || 0));
     try {
       const kind = /✓|اتحفظ|اتسجل|اتضاف|جاهز|خلص|تم |تمت/.test(s0) ? 'ok'
         : (/مفيش|مش |خطأ|مقدرتش|متحمّل|مرفوض|ممنوع|لسه/.test(s0) ? 'warn' : 'info');
@@ -629,7 +632,8 @@
     SRV_BUSY = true;
     try {
       const ctl = new AbortController(); const tm = setTimeout(() => { try { ctl.abort(); } catch (x) { } }, 2000);
-      const r = await fetch(window.ERP_CONFIG.SUPABASE_URL + '/storage/v1/object/public/equip-img/_probe.jpg', { method: 'HEAD', cache: 'no-store', signal: ctl.signal });
+      // v444: الفحص على نقطة موجودة دايمًا في المشروع (/rest/v1/) بدل ملف ممكن يتمسح من التخزين
+      const r = await fetch(window.ERP_CONFIG.SUPABASE_URL + '/rest/v1/', { method: 'HEAD', cache: 'no-store', signal: ctl.signal });
       clearTimeout(tm);
       // أي رد = النت شغال (حتى لو 404). النجاح بيتقبل دايمًا
       if (r) srvAlive();
@@ -2602,7 +2606,7 @@ ${dev ? '' : '<div class=lgl><span onclick="A.forgot()">كلم مدير المخ
       const wd = setTimeout(() => {
         SLOW = true;
         try { netSet(false); } catch (x) { }
-        try { toast('مفيش نت — بتشوف آخر نسخة محفوظة على الموبايل', 5000); } catch (x) { }
+        try { toastQuick('مفيش نت — بتشوف آخر نسخة محفوظة', 2500); } catch (x) { }
       }, 2000);
       try {
         let r = await DB.init().catch(() => null);

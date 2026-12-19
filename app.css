@@ -398,6 +398,9 @@ input,select,textarea{background:#fff;color:var(--tx);border:1px solid #CBD3DF;b
 .eqd .eqi{height:210px;border:1px solid var(--line);margin-bottom:10px}.eqd h3{margin:6px 0}.eqd h3 small{color:#6b7790;font-size:13px;direction:ltr;display:inline-block}.eqd p{line-height:1.7;margin:4px 0 10px}
 .eqcr{font-size:11px;color:#6b7790;margin:-4px 0 8px}.eqcr a{color:#0F1B2D}
 .eqi{object-fit:contain}
+/* v444: صورة الصنف في الكارت تملأ الإطار للطرفين، من غير شرايط فاضية على الجناب */
+.eqc .eqi{object-fit:cover;object-position:center;background:#fff}
+.eqc .eqn{background:#fff}
 
 .eqd .eqi{height:auto;max-height:340px;min-height:200px}.eqz{position:relative}.eqh{position:absolute;bottom:18px;left:8px;background:rgba(15,27,45,.75);color:#fff;font-size:11px;padding:3px 9px;border-radius:999px}
 .eqo{position:fixed;inset:0;background:#fff;z-index:9999;display:flex;flex-direction:column}

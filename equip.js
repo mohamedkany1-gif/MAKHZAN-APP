@@ -367,7 +367,7 @@
       if (L) return `<img class="eqi ph" src="${e(L)}">`;
       // v442: الصورة بقت رابط على السيرفر — بتتعرض على طول من غير ما تتنزّل الأول
       const U = o.url || pubUrl(mp);
-      if (U) return `<img class="eqi ph" src="${e(U)}" data-p="${e(mp)}" onerror="A.phFail(this)">`;
+      if (U) return `<img class="eqi ph" src="${e(U)}" data-p="${e(mp)}" data-loaded="1" onerror="A.phFail(this)">`;
       return `<img class="eqi ph" data-p="${e(mp)}" data-ci="0" data-id="${e(r.id)}" data-fb="${e(PHFB)}" onerror="A.phFail(this)">`;
     }
     // الصنف اللي صورته اتشالت: نص صريح («لا توجد صورة») مش أيقونة تحميل
