@@ -1105,11 +1105,11 @@
       const last = +(localStorage.getItem('sg_cat_try') || 0);
       if (last && Date.now() - last < 6 * 3600 * 1000) return;
       localStorage.setItem('sg_cat_try', String(Date.now()));
-      const r = await Q.catalogMigrate(null);
+      const r = await Q.catalogMigrate(p => { try { if (window.A && A.catBar) A.catBar('run', p.done, p.total); } catch (e) { } });
       try {
-        if (r.ok) H().toast('صور الكتالوج اترفعت للسيرفر ✓', 4000);
+        if (r.ok) { try { if (window.A && A.catBar) A.catBar('done', r.total, r.total); } catch (e) { } H().toast('خلص رفع صور الكتالوج ✓', 8000); }
         else if (r.blocked) H().toast('الصلاحية رفضت رفع الصور — الصور شغالة من نسخة التطبيق', 8000);
-        else if (r.paused && window.A && A.catBar) A.catBar('paused');
+        else if (r.paused && window.A && A.catBar) A.catBar('paused', r.done, r.total);
       } catch (e) { }
     } catch (e) { }
   };

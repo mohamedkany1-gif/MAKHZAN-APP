@@ -1252,7 +1252,7 @@ ${jardPaper(false)}
       const todo = [];
       EXT_SEED.forEach((x, i) => { const k = x.site + '#' + i; if (!have.has(k)) todo.push({ k: k, x: x }); });
       if (!todo.length) { const st0 = S().settings || {}; st0.seedMigrated = 1; try { DB.saveSettings(st0).catch(() => { }); } catch (x) { } return; }
-      if (!silent) H().toast('بننقل ' + todo.length + ' معدة للداتابيز…');
+      if (!silent) H().toast('جارٍ نقل ' + todo.length + ' معدة لقاعدة البيانات…');
       let n = 0;
       for (let i = 0; i < todo.length; i += 25) {
         const batch = todo.slice(i, i + 25).map(o => ({
@@ -1696,7 +1696,7 @@ ${jardPaper(false)}
   A.exSeedPhoto = (inp, encKey) => G(async () => {
     const key = decodeURIComponent(encKey);
     const f = inp.files && inp.files[0]; if (!f) return;
-    H().toast('بنرفع الصورة…');
+    H().toast('جارٍ رفع الصورة…');
     try {
       const b = await U.resizeImage(f, 900);
       const url = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(b); });
@@ -2083,7 +2083,7 @@ ${jardPaper(false)}
   let EXDL = false;
   // الزرار المدوّر في «أصناف الخارجي»: بيسحب القايمة من جديد ويعرضها، وبعدها يزامن الصور
   A.exRefresh = () => G(async () => {
-    try { H().toast('بنحدّث…'); } catch (x) { }
+    try { H().toast('جارٍ تحديث قايمة أصناف الخارجي…'); } catch (x) { }
     try { await exLoadItems(); } catch (x) { }
     try { exListPage(); } catch (x) { }
     try { await A.exPhotos(); } catch (x) { }

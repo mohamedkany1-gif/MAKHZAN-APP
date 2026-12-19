@@ -1,5 +1,5 @@
 (function () {
-  window.APP_VER = 'v439';
+  window.APP_VER = 'v440';
   const e = U.e, app = document.getElementById('app');
   const S = { items: [], ids: [], docs: [], lines: [], settings: {}, F: null, filter: 'all', q: '', iq: '', itype: '', sq: '', tplOpen: false };
   const A = window.A = window.A || {};
@@ -58,12 +58,14 @@
     info: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v6"/><circle cx="12" cy="7.6" r="1.1" fill="currentColor" stroke="none"/></svg>'
   };
   function toast(m, ms, actLbl, actFn) {
-    const dur = ms || 2400;
+    // v440: الرسالة العادية تفضل 8 ثواني على الأقل، ورسالة الخطأ تفضل لحد ما المستخدم يقفلها
+    const s0 = String(m == null ? '' : m);
+    const isErr = /خطأ|فشل|فشلت|مقدرتش|مش قادر|مفيش نت|مفيش اتصال|مفيش جلسة|مرفوض|اترفض|ممنوع|متحمّل|ما اترفع|ما اتحفظ|ما اتسجل|ما اتحذف|مش اترفع|مش اتحفظ|مش بتتحفظ|مش متسجل|جرب تاني|جرّب تاني|وقف/.test(s0);
+    const dur = isErr ? 0 : Math.max(8000, +ms || 0);
     try {
-      const s0 = String(m == null ? '' : m);
       const kind = /✓|اتحفظ|اتسجل|اتضاف|جاهز|خلص|تم |تمت/.test(s0) ? 'ok'
         : (/مفيش|مش |خطأ|مقدرتش|متحمّل|مرفوض|ممنوع|لسه/.test(s0) ? 'warn' : 'info');
-      const old = document.querySelectorAll('.toast'); for (const o of old) { try { o.remove(); } catch (x) { } }
+      const old = document.querySelectorAll('.toast'); for (const o of old) { if (o.id === 'catbar') continue; try { o.remove(); } catch (x) { } }
       const t = document.createElement('div'); t.className = 'toast t-' + kind;
       t.innerHTML = '<span class=tic>' + (TICON[kind] || TICON.info) + '</span><span class=ttx></span><i class=tbar><b></b></i>';
       t.querySelector('.ttx').textContent = s0;
@@ -72,15 +74,24 @@
         b.onclick = ev => { try { ev.stopPropagation(); actFn(); } catch (x) { } kill(); };
         t.appendChild(b);
       }
-      const bar = t.querySelector('.tbar b'); if (bar) bar.style.animationDuration = dur + 'ms';
+      const bar = t.querySelector('.tbar b');
+      if (bar) { if (dur) bar.style.animationDuration = dur + 'ms'; else bar.style.display = 'none'; }
       let done = false;
       const kill = () => { if (done) return; done = true; clearTimeout(tm); try { t.classList.add('tout'); } catch (x) { } setTimeout(() => { try { t.remove(); } catch (x) { } }, 240); };
       document.body.appendChild(t);
-      const tm = setTimeout(kill, dur);
+      // رسالة الخطأ: زرار × صغير (نفس ستايل الإشعار، من غير أي تغيير في الشكل)
+      if (isErr) {
+        const x2 = document.createElement('button');
+        x2.type = 'button'; x2.textContent = '×'; x2.setAttribute('aria-label', 'إغلاق');
+        x2.style.cssText = 'margin-inline-start:8px;border:0;background:transparent;color:#9AA6B2;font:800 18px/1 system-ui;padding:0 4px;cursor:pointer;flex:none';
+        x2.onclick = ev => { try { ev.stopPropagation(); } catch (x) { } kill(); };
+        t.appendChild(x2);
+      }
+      const tm = dur ? setTimeout(kill, dur) : 0;
       t.addEventListener('click', kill);
     } catch (x) {
       const t = document.createElement('div'); t.className = 'toast'; t.textContent = String(m || '');
-      document.body.appendChild(t); setTimeout(() => t.remove(), dur);
+      document.body.appendChild(t); if (dur) setTimeout(() => t.remove(), dur);
     }
   }
   // أي عملية بتاخد وقت: بعد ثانية ونص بنطلّع شارة «بيشتغل…» عشان الشاشة ما تبانش واقفة
@@ -592,7 +603,7 @@
   // أول ما البرنامج يفتح وهو مسجّل: بنرفع أي حاجة قديمة معلّقة لوحدنا من غير ما يدوس حاجة
   setTimeout(() => { try { if (window.DB && DB.flush && DB.user && !DB.offline()) DB.flush(true).catch(() => { }); } catch (x) { } }, 5000);
   window.addEventListener('offflush', e => {
-    try { const d = (e && e.detail) || {}; if (d.done) toast('اترفع ' + d.done + ' حاجة على السيرفر ✓', 4500); if (d.left) toast('فاضل ' + d.left + ' مستنيين الرفع' + (d.err ? ' · ' + String(d.err).slice(0, 70) : ''), 8000); } catch (x) { }
+    try { const d = (e && e.detail) || {}; if (d.done) toast('اترفع ' + d.done + ' حاجة على السيرفر ✓', 4500); if (d.left) toast('فاضل ' + d.left + ' حاجة مستنية الرفع' + (d.err ? ' · ' + String(d.err).slice(0, 70) : ''), 8000); } catch (x) { }
   });
   // مش بنحول أحمر غير لما السيرفر يفشل مرتين ورا بعض، عشان أول فحص على نت بطيء ميعملش وميض أوفلاين
   let SRV_FAIL = 0, SRV_BUSY = false, SRV_OK_AT = 0;
@@ -2283,7 +2294,7 @@ ${DB.mode === 'cloud' ? '<div class=card><button class="btn sm sec" onclick="A.c
   // زرار ترحيل صور المعدات: بينادي نفس دالة الترحيل التلقائي وبيعرض النتيجة الحقيقية
   A.phMig = () => guard(async () => {
     if (!(window.Equip && Equip.photoMigrate)) return toast('الترحيل مش متاح في النسخة دي', 5000);
-    toast('بيرحّل صور المعدات…', 3000);
+    toast('جارٍ ترحيل صور المعدات للسيرفر…', 8000);
     let r = null;
     try { r = await Equip.photoMigrate(false); } catch (e) { r = { done: false, why: 'error', err: String((e && e.message) || e) }; }
     const txt = (window.Equip && Equip.phMigText) ? Equip.phMigText() : 'ما قدرتش أقرا النتيجة';
@@ -2292,7 +2303,7 @@ ${DB.mode === 'cloud' ? '<div class=card><button class="btn sm sec" onclick="A.c
     return r;
   });
   A.syncNow = () => guard(async () => {
-    toast('بيرفع...', 2000);
+    toast('جارٍ رفع اللي مستني على السيرفر…', 8000);
     let n = 0;
     try { n = await DB.flush(true); } catch (x) { }
     const l = DB.pending ? DB.pending() : 0;
@@ -2369,7 +2380,7 @@ ${DB.mode === 'cloud' ? '<div class=card><button class="btn sm sec" onclick="A.c
     if (!n || !confirm(`هيضيف ${n} صنف. تكمل؟`)) return; await DB.saveMany('items', rows); await DB.saveMany('item_ids', idr); await reload(); toast(n + ' صنف اتضافوا'); items();
   });
   A.fullExport = () => guard(async () => {
-    toast('بجهز التصدير...', 4000); await Lib.load('jszip'); const z = new JSZip(); const snap = await DB.snapshot(); z.file('data.json', JSON.stringify(snap));
+    toast('جارٍ تجهيز ملف التصدير…', 8000); await Lib.load('jszip'); const z = new JSZip(); const snap = await DB.snapshot(); z.file('data.json', JSON.stringify(snap));
     z.file('items.xlsx', await flatXlsx(['الاسم', 'النوع', 'الموديل', 'المقاس', 'الأبعاد', 'Part No', 'SN / PN', 'الوصف', 'بيتستخدم في'], S.items.map(i => [i.name, i.item_type, i.model, i.size, i.dims, i.part_no, idsOf(i.id).filter(x => x.kind !== 'SECTION').map(x => x.kind + ':' + x.value).join(' | '), i.description, i.used_for]), 'Items'));
     z.file('all_lines.xlsx', await flatXlsx(['النوع', 'NO', 'السنة', 'مراجعة', 'التاريخ', 'العميل', 'بيان المعدة', 'بند', 'P.R', 'الوصف', 'عدد', 'متر', 'ك/طن', 'SN', 'PN'], S.docs.flatMap(d => linesOf(d.id).map(l => [(U.DOC_TYPES[d.doc_type] || {}).ar, d.doc_no, d.doc_year, d.revision, d.doc_date, d.customer, d.eq_description, l.line_no, l.pr, l.description, l.qty, l.meters, l.tons, l.sn, l.pn])), 'Lines'));
     // عدّ اللي ما اتحطش في الملف: التصدير ما يقولش «جاهز» وهو ناقص صور أو أذون
@@ -2486,29 +2497,30 @@ ${dev ? '' : '<div class=lgl><span onclick="A.forgot()">كلم مدير المخ
     try {
       let el = document.getElementById('catbar');
       if (!el) {
-        el = document.createElement('div'); el.id = 'catbar';
-        el.style.cssText = 'position:fixed;z-index:2147483500;left:10px;right:10px;top:calc(8px + var(--sbh,0px));background:#0F1B2D;color:#fff;border-radius:14px;padding:10px 12px;box-shadow:0 10px 26px rgba(15,27,45,.32);direction:rtl;font:600 12.5px/1.5 system-ui';
-        el.innerHTML = '<div style="display:flex;align-items:center;gap:8px"><span id=catbar-t style="flex:1"></span><button id=catbar-b style="border:0;border-radius:10px;background:#F5B942;color:#0F1B2D;font:800 12px system-ui;padding:7px 10px;display:none">كمّل</button><span id=catbar-x style="cursor:pointer;color:#9AA6B2;font:800 14px system-ui;padding:0 4px">×</span></div><i style="display:block;height:4px;background:#26364d;border-radius:3px;margin-top:7px;overflow:hidden"><b id=catbar-p style="display:block;height:4px;background:#F5B942;width:0%"></b></i>';
+        // v440: نفس شكل الإشعار الأبيض المستدير بالظبط (أيقونة + نص + شريط رفيع)، من غير أي شريط غامق
+        el = document.createElement('div'); el.id = 'catbar'; el.className = 'toast t-info';
+        el.style.zIndex = '2147483500';
+        el.innerHTML = '<span class=tic>' + (TICON.info || '') + '</span><span class=ttx></span><button class=tact type=button style="display:none">كمّل</button><i class=tbar><b style="animation:none;width:0%"></b></i>';
         document.body.appendChild(el);
-        el.querySelector('#catbar-x').onclick = () => { try { el.remove(); } catch (e) { } };
+        el.addEventListener('click', ev => { if (ev.target && ev.target.className === 'tact') return; try { el.remove(); } catch (x) { } });
       }
-      const t = el.querySelector('#catbar-t'), bar = el.querySelector('#catbar-p'), btn = el.querySelector('#catbar-b');
+      const t = el.querySelector('.ttx'), bar = el.querySelector('.tbar b'), btn = el.querySelector('.tact');
       const pct = total ? Math.max(0, Math.min(100, Math.round((done || 0) / total * 100))) : 0;
-      if (mode === 'run') t.textContent = 'بيرفع صور الكتالوج… ' + (done || 0) + ' من ' + (total || '…');
-      else if (mode === 'paused') { t.textContent = 'الترحيل وقف مؤقتًا — ' + (done || 0) + ' من ' + (total || 0); btn.style.display = 'inline-block'; }
-      else if (mode === 'fail') { t.textContent = (msg || 'الترحيل ما كملش') + ' — ' + (done || 0) + ' من ' + (total || 0); btn.style.display = 'inline-block'; }
-      else if (mode === 'done') { t.textContent = 'صور الكتالوج اترفعت للسيرفر ✓ (' + (total || 0) + ')'; }
+      if (mode === 'run') t.textContent = 'بيرفع صور الكتالوج — ' + (done || 0) + ' من ' + (total || '…');
+      else if (mode === 'paused') { t.textContent = 'اتوقف — دوس كمّل'; btn.style.display = 'inline-block'; }
+      else if (mode === 'fail') { t.textContent = (msg || 'الترحيل ما كملش') + ' — دوس كمّل'; btn.style.display = 'inline-block'; }
+      else if (mode === 'done') { t.textContent = 'خلص رفع صور الكتالوج ✓'; el.classList.remove('t-info'); el.classList.add('t-ok'); try { const ic = el.querySelector('.tic'); if (ic) ic.innerHTML = TICON.ok || ''; } catch (x) { } }
       if (mode === 'run' || mode === 'done') btn.style.display = 'none';
-      bar.style.width = pct + '%';
+      btn.onclick = ev => { try { ev.stopPropagation(); } catch (x) { } A.catResume(); };
+      if (bar) bar.style.width = pct + '%';
       if (mode === 'done') setTimeout(() => { try { el.remove(); } catch (e) { } }, 4000);
     } catch (e) { }
   };
   A.catResume = () => { try { A.catBar('run', 0, 0); window.Equip.catalogResume(); } catch (e) { } };
-  try { document.addEventListener('click', ev => { if (ev.target && ev.target.id === 'catbar-b') { try { ev.preventDefault(); A.catResume(); } catch (e) { } } }, true); } catch (e) { }
 
   // v438: إعادة محاولة رفع صور الكتالوج — بتكمّل من اللي اترفع (resumable)
   A.catMigrate = () => guard(async () => {
-    if (!window.Equip || !Equip.catalogMigrate) return toast('مش متاح دلوقتي');
+    if (!window.Equip || !Equip.catalogMigrate) return toast('الترحيل مش متاح في النسخة دي', 8000);
     try { localStorage.removeItem('sg_cat_try'); } catch (x) { }
     A.catBar('run', 0, 0);
     const r = await Equip.catalogMigrate(p => A.catBar('run', p.done, p.total));
