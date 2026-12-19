@@ -1,5 +1,5 @@
 (function () {
-  window.APP_VER = 'v437';
+  window.APP_VER = 'v439';
   const e = U.e, app = document.getElementById('app');
   const S = { items: [], ids: [], docs: [], lines: [], settings: {}, F: null, filter: 'all', q: '', iq: '', itype: '', sq: '', tplOpen: false };
   const A = window.A = window.A || {};
@@ -2275,7 +2275,7 @@ ${window.Vision ? Vision.settingsCard() : ''}
 <div class=card><b>السلة</b><div class=sm style="margin:4px 0 6px">${dd.length + di.length + de.length + Draft.trashAll().length} عنصر محذوف — يمكن استعادته</div>
 <input id=trq placeholder="ابحث برقم الإذن أو النوع أو العميل" oninput="A.trq(this.value)" style="margin-bottom:8px">
 <div id=trlist style="max-height:52vh;overflow:auto;-webkit-overflow-scrolling:touch;border:1px solid #eef1f6;border-radius:12px;padding:2px 6px">${trashList(dd, di, de, S.trq || '', S.trN || 300)}</div></div>
-<div class=card><b>صور الكتالوج على السيرفر</b><div class=sm style="margin:4px 0 8px">${(function(){try{return (window.Equip&&Equip.catalogOn&&Equip.catalogOn())?'اترفعت ✓':'لسه على نسخة التطبيق';}catch(x){return '';}})()}</div><button class="btn sec" onclick="A.catMigrate()">إعادة محاولة الترحيل</button></div>
+<div class=card><b>صور الكتالوج على السيرفر</b><div class=sm style="margin:4px 0 8px">${(function(){try{if(window.Equip&&Equip.catalogOn&&Equip.catalogOn())return 'اترفعت ✓';var p=JSON.parse(localStorage.getItem('sg_cat_prog')||'null');if(p&&p.total)return 'اترفع '+(Object.keys(p.done||{}).length)+' من '+p.total;return 'لسه على نسخة التطبيق';}catch(x){return '';}})()}</div><div class=sm style="margin:0 0 8px">الرفع في الخلفية: ${(function(){try{return (window.Equip&&Equip.nativeUp&&Equip.nativeUp())?'متاح ✓':'مش متاح (خلي التطبيق مفتوح)'}catch(x){return ''}})()}</div><button class="btn sec" onclick="A.catMigrate()">إعادة محاولة الترحيل</button></div>
 <div class=card style="text-align:center"><b>عن البرنامج</b><div class=sm style="margin:6px 0">MAKHZAN ERP · الإصدار 75 · بناء ${e(window.APP_VER || '')}</div><img src="sig.png" alt="توقيع" style="width:200px;max-width:72%;height:auto;display:block;margin:10px auto 2px"><div class=sm>توقيع المسؤول</div><div class=sm style="margin-top:8px;color:#8a94a6">برنامج المخزن · نسخة الموبايل · 2026</div>${(function(){try{const a=JSON.parse(localStorage.getItem('sg_errlog')||'[]');if(!a.length)return '';const e0=a[0]||{};return `<div class=sm dir=auto style="margin-top:10px;font-size:11px;color:#9AA6B2;word-break:break-all">آخر خطأ: ${e0.where?e0.where+' — ':''}${String(e0.t||'').slice(0,120)}</div>`;}catch(x){return '';}})()}</div>
 <div class=card><b>الحفظ التلقائي للمسودات</b><div class=sm style="margin:4px 0">أي إذن جديد بيتحفظ لوحده على الموبايل وانت بتكتب، من غير نت. لو البرنامج اتقفل أو النت قطع، تفتحه تاني وتلاقي زرار يرجّعك لنفس النقطة.</div><div class=ln>الحالة: <b>${Draft.on() ? 'شغال' : 'متوقف'}</b><button class="btn sm ${Draft.on() ? 'sec' : ''}" style="float:left;margin:0" onclick="A.draftToggle()">${Draft.on() ? 'إيقاف' : 'تشغيل'}</button></div>${Draft.list().length ? `<div class=sm style="margin-top:6px">مسودات محفوظة دلوقتي: ${Draft.list().length}</div>` : '<div class=sm style="margin-top:6px">مفيش مسودات محفوظة دلوقتي.</div>'}</div>
 ${DB.mode === 'cloud' ? '<div class=card><button class="btn sm sec" onclick="A.chgPw()">تغيير كلمة السر</button></div>' : ''}`; setPage(A.acctPage(cards), 'settings');
@@ -2480,19 +2480,42 @@ ${dev ? '' : '<div class=lgl><span onclick="A.forgot()">كلم مدير المخ
     } else toast('اتحفظ الـ PIN');
     route();
   });
-  // v437: إعادة محاولة رفع صور الكتالوج (لو الصلاحية كانت مرفوضة واتظبطت بعدين)
+  // ---------- v438: شريط تقدّم ثابت لترحيل صور الكتالوج ----------
+  // بيفضل ظاهر لحد ما يخلص أو محمد يقفله، وفيه «كمّل» لو وقف.
+  A.catBar = (mode, done, total, msg) => {
+    try {
+      let el = document.getElementById('catbar');
+      if (!el) {
+        el = document.createElement('div'); el.id = 'catbar';
+        el.style.cssText = 'position:fixed;z-index:2147483500;left:10px;right:10px;top:calc(8px + var(--sbh,0px));background:#0F1B2D;color:#fff;border-radius:14px;padding:10px 12px;box-shadow:0 10px 26px rgba(15,27,45,.32);direction:rtl;font:600 12.5px/1.5 system-ui';
+        el.innerHTML = '<div style="display:flex;align-items:center;gap:8px"><span id=catbar-t style="flex:1"></span><button id=catbar-b style="border:0;border-radius:10px;background:#F5B942;color:#0F1B2D;font:800 12px system-ui;padding:7px 10px;display:none">كمّل</button><span id=catbar-x style="cursor:pointer;color:#9AA6B2;font:800 14px system-ui;padding:0 4px">×</span></div><i style="display:block;height:4px;background:#26364d;border-radius:3px;margin-top:7px;overflow:hidden"><b id=catbar-p style="display:block;height:4px;background:#F5B942;width:0%"></b></i>';
+        document.body.appendChild(el);
+        el.querySelector('#catbar-x').onclick = () => { try { el.remove(); } catch (e) { } };
+      }
+      const t = el.querySelector('#catbar-t'), bar = el.querySelector('#catbar-p'), btn = el.querySelector('#catbar-b');
+      const pct = total ? Math.max(0, Math.min(100, Math.round((done || 0) / total * 100))) : 0;
+      if (mode === 'run') t.textContent = 'بيرفع صور الكتالوج… ' + (done || 0) + ' من ' + (total || '…');
+      else if (mode === 'paused') { t.textContent = 'الترحيل وقف مؤقتًا — ' + (done || 0) + ' من ' + (total || 0); btn.style.display = 'inline-block'; }
+      else if (mode === 'fail') { t.textContent = (msg || 'الترحيل ما كملش') + ' — ' + (done || 0) + ' من ' + (total || 0); btn.style.display = 'inline-block'; }
+      else if (mode === 'done') { t.textContent = 'صور الكتالوج اترفعت للسيرفر ✓ (' + (total || 0) + ')'; }
+      if (mode === 'run' || mode === 'done') btn.style.display = 'none';
+      bar.style.width = pct + '%';
+      if (mode === 'done') setTimeout(() => { try { el.remove(); } catch (e) { } }, 4000);
+    } catch (e) { }
+  };
+  A.catResume = () => { try { A.catBar('run', 0, 0); window.Equip.catalogResume(); } catch (e) { } };
+  try { document.addEventListener('click', ev => { if (ev.target && ev.target.id === 'catbar-b') { try { ev.preventDefault(); A.catResume(); } catch (e) { } } }, true); } catch (e) { }
+
+  // v438: إعادة محاولة رفع صور الكتالوج — بتكمّل من اللي اترفع (resumable)
   A.catMigrate = () => guard(async () => {
     if (!window.Equip || !Equip.catalogMigrate) return toast('مش متاح دلوقتي');
     try { localStorage.removeItem('sg_cat_try'); } catch (x) { }
-    toast('بنرفع صور الكتالوج…', 4000);
-    let last = 0;
-    const r = await Equip.catalogMigrate(p => {
-      const now = Date.now(); if (now - last < 700) return; last = now;
-      toast('الصور: ' + p.done + ' من ' + p.total, 1200);
-    });
-    if (r && r.ok) toast('صور الكتالوج اترفعت للسيرفر ✓', 4000);
-    else if (r && r.blocked) toast('الصلاحية رفضت الرفع — الصور شغالة من نسخة التطبيق', 9000);
-    else toast('الترحيل ما كملش' + (r && r.fail ? ' (' + r.fail + ' صورة فشلت)' : ''), 8000);
+    A.catBar('run', 0, 0);
+    const r = await Equip.catalogMigrate(p => A.catBar('run', p.done, p.total));
+    if (r && r.ok) A.catBar('done', r.total, r.total);
+    else if (r && r.blocked) A.catBar('fail', r.done, r.total, 'الصلاحية رفضت الرفع');
+    else if (r && r.paused) A.catBar('paused', r.done, r.total);
+    else A.catBar('fail', (r && r.done) || 0, (r && r.total) || 0, 'الترحيل ما كملش');
     route();
   });
   A.clearPin = () => { localStorage.removeItem('sg_pin'); localStorage.removeItem('sg_cred'); toast('اتشال الـ PIN'); route(); };

@@ -808,7 +808,7 @@
           CATMAP.ver = v.ver; CATMAP.thumb = v.thumb || {}; CATMAP.cat = v.cat || {}; CATMAP.media = v.media || {};
           CAT_ON = true;
         } else {
-          try { const f = await DB.getKV(CAT_FLAG); CAT_ON = (f === 'v437'); } catch (e) { CAT_ON = ((S().settings || {})[CAT_FLAG] === 'v437'); }
+          try { const f = await DB.getKV(CAT_FLAG); CAT_ON = (f === 'v437' || f === 'v438' || f === 'v439'); } catch (e) { const f2 = (S().settings || {})[CAT_FLAG]; CAT_ON = (f2 === 'v437' || f2 === 'v438' || f2 === 'v439'); }
         }
       } catch (e) { CAT_ON = false; }
       return CAT_ON;
@@ -890,18 +890,82 @@
 
   // الترحيل: بياخد كل صورة من الملفات القديمة، يرفعها catalog/<hash>.webp بجلسة المستخدم،
   // وبعد ما يتأكد إن كلها اترفعت بيحفظ الخريطة ويعلّم الترحيل. أول رفض صلاحية بيوقف فورًا.
-  Q.catalogMigrate = async function (onp) {
+  // الرفع في الخلفية: لو الـAPK فيه الجسر (BgUpload v2) بنمرر له الطابور وهو بيكمّل
+  // والخدمة شغالة حتى لو الشاشة قفلت أو التطبيق راح للخلفية.
+  const nativeUp = () => {
+    try { return !!(window.MakhzanUp && typeof MakhzanUp.ver === 'function' && MakhzanUp.ver() >= 2 && typeof MakhzanUp.queue === 'function'); } catch (e) { return false; }
+  };
+  Q.nativeUp = nativeUp;
+  const nativeStatus = () => { try { return JSON.parse(MakhzanUp.status() || '{}') || {}; } catch (e) { return {}; } };
+  async function drainNative(limitMs) {
+    const t0 = Date.now();
+    for (;;) {
+      await sleepMs(2500);
+      const st = nativeStatus();
+      if (!(+st.pending || 0)) return true;
+      if (Date.now() - t0 > (limitMs || 180000)) return false;
+    }
+  }
+
+  // ---------- v438: ترحيل resumable ----------
+  // التقدّم بيتحفظ على الموبايل (قائمة اللي اترفع)، والموجود على السيرفر بيتخطى بـHEAD،
+  // ولما الشاشة تخف بنوقف بهدوء ونكمّل لما ترجع.
+  const CATPROG = 'sg_cat_prog', CATSCAN = 'sg_cat_scan';
+  const progGet = () => { try { return JSON.parse(localStorage.getItem(CATPROG) || 'null') || null; } catch (e) { return null; } };
+  const progSet = o => { try { o ? localStorage.setItem(CATPROG, JSON.stringify(o)) : localStorage.removeItem(CATPROG); } catch (e) { } };
+  const sleepMs = ms => new Promise(r => setTimeout(r, ms));
+  async function headOK(h) {
+    try {
+      const r = await fetch(catURL(h), { method: 'HEAD', cache: 'no-store' });
+      return !!(r && r.ok);
+    } catch (e) { return false; }
+  }
+  // فحص سريع بالتوازي: بيعلّم اللي موجود على السيرفر خلاص
+  async function headScan(hashes, doneSet, onp) {
+    let i = 0, found = 0;
+    const workers = Array.from({ length: 8 }, async () => {
+      for (;;) {
+        const k = i++; if (k >= hashes.length) return;
+        const h = hashes[k];
+        if (doneSet[h]) continue;
+        if (await headOK(h)) { doneSet[h] = 1; found++; try { onp && onp({ phase: 'scan', done: Object.keys(doneSet).length, total: hashes.length }); } catch (e) { } }
+      }
+    });
+    await Promise.all(workers);
+    return found;
+  }
+  // عدّاد مستقل: بنسأل السيرفر عن عدد الملفات اللي تحت catalog/ (مش بنعدّ عندنا)
+  async function catalogCount() {
+    try {
+      const C = window.ERP_CONFIG || {};
+      const call = async prefix => {
+        const r = await fetch(C.SUPABASE_URL + '/storage/v1/object/list/equip-img', {
+          method: 'POST', cache: 'no-store',
+          headers: { apikey: C.SUPABASE_ANON_KEY, Authorization: 'Bearer ' + C.SUPABASE_ANON_KEY, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ prefix: prefix, limit: 1000, offset: 0 })
+        });
+        if (!r || !r.ok) return -1;
+        const j = await r.json();
+        if (!Array.isArray(j)) return -1;
+        return j.filter(o => o && /\.webp$/i.test(String(o.name || ''))).length;
+      };
+      let n = await call('catalog/');
+      if (n <= 0) n = await call('catalog');
+      return n;
+    } catch (e) { return -1; }
+  }
+  Q.catalogCount = catalogCount;
+
+  Q.catalogMigrate = async function (onp, opt) {
     if (CAT_BUSY) return { ok: false, busy: true };
     CAT_BUSY = true;
     try {
       const names = ['equip_thumb', 'equip_media'].concat(IMG_SECS.map((_, k) => 'cat_img_' + k));
-      const map = { ver: 'v437', thumb: {}, cat: {}, media: {} };
-      let done = 0, fail = 0, blocked = '', total = 0;
-      // أول حاجة: نحمّل الملفات القديمة ونبني قايمة (اسم -> hash)
+      const map = { ver: 'v439', thumb: {}, cat: {}, media: {} };
       const plan = [];
       for (const nm of names) {
         const ok = await mediaTextLegacy(nm, true, false);
-        if (!ok) { fail++; continue; }
+        if (!ok) continue;
         if (nm === 'equip_thumb') {
           for (const k in (window.EQUIP_THUMB || {})) { const h = hashOfUrl(window.EQUIP_THUMB[k]); if (h) { map.thumb[k] = h; plan.push([h, window.EQUIP_THUMB[k]]); } }
         } else if (nm === 'equip_media') {
@@ -921,45 +985,115 @@
           }
           map.cat[nm] = o;
         }
-        try { onp && onp({ done: done, total: plan.length, phase: 'read' }); } catch (e) { }
       }
-      // نشيل المكرر (نفس الصورة ممكن تكون في أكتر من مكان)
       const seen = Object.create(null), uniq = [];
       for (const it of plan) { if (seen[it[0]]) continue; seen[it[0]] = 1; uniq.push(it); }
-      total = uniq.length;
-      if (!total) return { ok: false, err: 'no images', fail: fail };
+      const total = uniq.length;
+      if (!total) return { ok: false, err: 'no images' };
+      const hashes = uniq.map(x => x[0]);
+      const byHash = Object.create(null);
+      uniq.forEach(([h, u]) => { byHash[h] = u; });
+
+      // (1) الحقيقة من السيرفر: بنسأل عن كل صورة، مش بنصدّق التقدّم المحفوظ ولا نتيجة الرفع
+      const doneSet = Object.create(null);
+      try { await headScan(hashes, doneSet, onp); } catch (e) { }
+      const persist = () => progSet({ done: Object.keys(doneSet), total: total, ts: Date.now() });
+      persist();
+      try { onp && onp({ phase: 'scan', done: Object.keys(doneSet).length, total: total }); } catch (e) { }
+
+      let blocked = '', paused = false, fail = 0, consecFail = 0;
+      // (2) الجسر موجود؟ طابور native على دفعات، وبعد كل دفعة تحقق فعلي
+      if (nativeUp()) {
+        try {
+          const todo = uniq.filter(x => !doneSet[x[0]]);
+          for (let i = 0; i < todo.length; i += 60) {
+            const chunk = todo.slice(i, i + 60);
+            let tok = ''; try { tok = await DB.sessionToken(); } catch (e) { tok = ''; }
+            let ref = ''; try { ref = await DB.refreshToken(); } catch (e) { ref = ''; }
+            for (const [h, u] of chunk) {
+              const b64 = String(u).split(',')[1] || '';
+              if (!b64) continue;
+              try { MakhzanUp.queue('catalog/' + h + '.webp', b64, (window.ERP_CONFIG || {}).SUPABASE_URL, (window.ERP_CONFIG || {}).SUPABASE_ANON_KEY, tok, ref); } catch (e) { }
+            }
+            await drainNative(240000);
+            await headScan(chunk.map(x => x[0]), doneSet, onp);
+            persist();
+          }
+        } catch (e) { }
+      }
+      // (3) اللي لسه ناقص: رفع من الصفحة + تأكيد HEAD لكل صورة
       for (const [h, u] of uniq) {
+        if (doneSet[h]) continue;
+        if (document.hidden && !(opt && opt.force)) { paused = true; break; }
         const bytes = dataUrlBytes(u);
         if (!bytes) { fail++; continue; }
-        try {
-          await DB.upRaw('catalog/' + h + '.webp', new Blob([bytes], { type: 'image/webp' }));
-          done++;
-        } catch (x) {
-          const m = String((x && x.message) || x || '');
-          if (/403|401|policy|row-level|unauthor|jwt|permission/i.test(m)) { blocked = m; break; }
-          fail++;
+        let ok = false, err = '';
+        for (let attempt = 0; attempt < 2 && !ok; attempt++) {
+          try { await DB.upRaw('catalog/' + h + '.webp', new Blob([bytes], { type: 'image/webp' })); ok = true; }
+          catch (x) {
+            err = String((x && x.message) || x || '');
+            if (/403|401|policy|row-level|unauthor|jwt|permission/i.test(err)) { blocked = err; break; }
+            if (/429|too many|rate/i.test(err) && attempt < 1) { await sleepMs(2000 * (attempt + 1)); continue; }
+            if (attempt < 1) { await sleepMs(800 * (attempt + 1)); continue; }
+          }
         }
-        try { onp && onp({ done: done, total: total, phase: 'upload' }); } catch (e) { }
+        if (blocked) break;
+        // «نجح» مش معناها وصل: بنتأكد من الملف نفسه على السيرفر
+        if (ok && await headOK(h)) { doneSet[h] = 1; consecFail = 0; if (Object.keys(doneSet).length % 5 === 0) persist(); }
+        else { fail++; consecFail++; }
+        // لو الرفع بيفشل ورا بعضه (صلاحية/شبكة)، ما نفضلش نحاول 652 مرة
+        if (consecFail >= 8) { blocked = blocked || 'upload keeps failing'; break; }
+        try { onp && onp({ phase: 'upload', done: Object.keys(doneSet).length, total: total, fail: fail }); } catch (e) { }
       }
-      if (blocked) return { ok: false, blocked: blocked, done: done, fail: fail, total: total };
-      if (fail) return { ok: false, fail: fail, done: done, total: total };
-      // كل الصور اترفعت: نحفظ الخريطة ونعلّم
+      persist();
+
+      // (4) تحقق نهائي مستقل: HEAD لكل الصور + عدّ من السيرفر نفسه
+      const verified = Object.create(null);
+      try { await headScan(hashes, verified, onp); } catch (e) { }
+      const vcount = Object.keys(verified).length;
+      let srv = -1;
+      try { srv = await catalogCount(); } catch (e) { srv = -1; }
+      progSet({ done: Object.keys(verified), total: total, ts: Date.now(), srv: srv });
+
+      if (blocked) return { ok: false, blocked: blocked, done: vcount, total: total, fail: fail, srv: srv };
+      if (paused) return { ok: false, paused: true, done: vcount, total: total, fail: fail, srv: srv };
+      // ما نعلّمش غير لما كل الـ652 يتأكدوا موجودين — ولو عدّ السيرفر متاح لازم يطابق كمان
+      if (vcount < total) return { ok: false, done: vcount, total: total, fail: fail, srv: srv };
+      if (srv >= 0 && srv < total) return { ok: false, done: vcount, total: total, fail: fail, srv: srv, countMismatch: true };
+
       let saved = false;
       try { saved = await DB.setKV(CAT_MAPK, map); } catch (e) { saved = false; }
-      try { const f2 = await DB.setKV(CAT_FLAG, 'v437'); if (!f2) saved = false; } catch (e) { saved = false; }
+      try { const f2 = await DB.setKV(CAT_FLAG, 'v439'); if (!f2) saved = false; } catch (e) { saved = false; }
       if (!saved) {
-        try { const st = Object.assign({}, S().settings || {}); st[CAT_MAPK] = map; st[CAT_FLAG] = 'v437'; S().settings = st; await DB.saveSettings(st); saved = true; } catch (e) { saved = false; }
+        try { const st = Object.assign({}, S().settings || {}); st[CAT_MAPK] = map; st[CAT_FLAG] = 'v439'; S().settings = st; await DB.saveSettings(st); saved = true; } catch (e) { saved = false; }
       }
       if (saved) {
         CATMAP.ver = map.ver; CATMAP.thumb = map.thumb; CATMAP.cat = map.cat; CATMAP.media = map.media;
-        CAT_ON = true;
+        CAT_ON = true; progSet(null);
         try { applyCatalog('equip_thumb'); applyCatalog('equip_media'); for (const nm in map.cat) applyCatalog(nm); } catch (e) { }
       }
-      return { ok: !!saved, done: done, total: total };
+      return { ok: !!saved, done: vcount, total: total, fail: fail, srv: srv };
     } catch (e) {
       return { ok: false, err: String((e && e.message) || e) };
     } finally { CAT_BUSY = false; }
   };
+
+  // إكمال الترحيل من مكانه (بينادى من شريط التقدّم أو لما الشاشة ترجع)
+  Q.catalogResume = async function () {
+    if (CAT_BUSY) return { ok: false, busy: true };
+    const onp = p => { try { window.A && A.catBar && A.catBar('run', p.done, p.total); } catch (e) { } };
+    const r = await Q.catalogMigrate(onp, { force: true });
+    try {
+      if (window.A && A.catBar) {
+        if (r.ok) A.catBar('done', r.total, r.total);
+        else if (r.blocked) A.catBar('fail', r.done, r.total, 'الصلاحية رفضت الرفع');
+        else if (r.paused) A.catBar('paused', r.done, r.total);
+        else A.catBar('fail', r.done || 0, r.total || 0, '');
+      }
+    } catch (e) { }
+    return r;
+  };
+
   Q.catalogAuto = async function () {
     if (CAT_TRIED) return;
     CAT_TRIED = true;
@@ -975,6 +1109,7 @@
       try {
         if (r.ok) H().toast('صور الكتالوج اترفعت للسيرفر ✓', 4000);
         else if (r.blocked) H().toast('الصلاحية رفضت رفع الصور — الصور شغالة من نسخة التطبيق', 8000);
+        else if (r.paused && window.A && A.catBar) A.catBar('paused');
       } catch (e) { }
     } catch (e) { }
   };
