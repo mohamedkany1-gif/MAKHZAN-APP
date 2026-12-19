@@ -255,10 +255,9 @@
 
   const eqCard = r => {
     const q = qtyOf(r);
+    // v445: العدد بيظهر في الكارت دايمًا — مفيش شيب «خرج» بدل الرقم (طلب محمد ١٩-١٢)
     const b = q.moved
-      ? (q.net > 0
-        ? `<span class="stb in">العدد</span> <b style="font-size:16px">${q.net}</b>`
-        : `<span class="stb out">خرج</span> <span class=sm>الرصيد ${q.net}</span>`)
+      ? `<span class="stb in">العدد</span> <b style="font-size:16px"><bdi dir=ltr>${q.net}</bdi></b>`
       : '<span class="stb none">مفيش رصيد مسجل</span>';
 
     return `<div class=eqc onclick="A.go('#/equip/${r.id}')">${(r.gallery && r.gallery.length > 1 ? r.gallery.length : PH(r).length) > 1 ? `<span class=eqgc>${(r.gallery && r.gallery.length > 1 ? r.gallery.length : PH(r).length)} صور</span>` : ''}${img(r, 1, true)}<b>${e(r.name_ar)}${r.name_en ? ` - <bdi dir=ltr style="color:#6b7790;font-weight:600;font-size:13px;display:inline-block;max-width:100%">${e(r.name_en)}</bdi>` : ''}</b>${typeLn(r)}<p>${e(r.function_text || '')}</p><div style="margin-top:6px">${b}</div><button class="btn sm" style="margin:8px 0 0;width:100%" onclick="event.stopPropagation();A.eqMoveId('${r.id}')">${q.moved ? '+ استلام كمية' : '+ سجّل الكمية'}</button></div>`;
@@ -270,6 +269,15 @@
   const SNAP = 'erp_items_snap_v2';
   // النسخة القديمة (v1) كان فيها صور الكتالوج محفوظة جواها، فبتتشال مرة واحدة
   try { localStorage.removeItem('erp_items_snap_v1'); } catch (x) { }
+  // v445: اللقطة الفاضية ما تمسحش لقطة فيها كروت — دي كانت بتخلي المخزن يفتح فاضي أوفلاين
+  const snapSave = html => {
+    try {
+      if (MQ || SEC || html.length >= 300000) return;
+      const old = localStorage.getItem(SNAP) || '';
+      if (!(html.match(/class=eqc/g) || []).length && (old.match(/class=eqc/g) || []).length) return;
+      localStorage.setItem(SNAP, html);
+    } catch (x) { }
+  };
   const page = (t, p, body, isList) => {
     // الرسمة المتأخرة ما ترسمش فوق شاشة تانية — بس الشرط ده ما يمنعش صفحة المعدة إنها ترسم
     // (كان بيخلي الكارت ما يفتحش لحد ما رسمة المخزن تخلص، والمستخدم يفتحه من تاني ضغطة)
@@ -283,7 +291,7 @@
     // وإلا كانت بتتخزن كـ«نفس الشكل» والقايمة اللي على الشاشة تفضل مكانها والكارت ما يفتحش
     if (isList && ap0 && ap0.__eqHtml === html && ap0.querySelector('#eql')) { Q._painted = true; return; }
     // launch warm-up: only build the cached snapshot, draw nothing
-    if (Q._dry && !Q._cur) { try { if (!MQ && !SEC && html.length < 300000) localStorage.setItem(SNAP, html); } catch (x) { } return; }
+    if (Q._dry && !Q._cur) { snapSave(html); return; }
     // typing in the search box: swap only the results, so the box keeps focus and the keyboard (Arabic input) is not restarted on every key
     try {
       const ai = document.activeElement;
@@ -300,7 +308,7 @@
     } catch (x) { }
     H().setPage(html, 'items');
     if (ap0) ap0.__eqHtml = html;
-    try { if (!MQ && !SEC && html.length < 300000) localStorage.setItem(SNAP, html); } catch (x) { }
+    snapSave(html);
   };
 
   const PHFB = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120"><rect width="120" height="120" fill="#eef1f6"/><g fill="none" stroke="#9aa6bb" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><rect x="30" y="34" width="60" height="52" rx="7"/><circle cx="47" cy="51" r="5"/><path d="M31 79l16-16 12 12 9-9 15 13"/></g></svg>');
@@ -388,13 +396,19 @@
     Q._loadPromise = (async () => {
       Q.offline = false;
 
-      let ok = true;
-
-      try {
-        S().equip = normEq(await withT(DB.list(TB), 7000));
-      } catch (x) {
-        ok = false;
-        if (!(S().equip && S().equip.length)) S().equip = [];
+      // v445: الجهاز بيقول مفيش نت خالص؟ نقرا من نسخة الموبايل فورًا بدل ما نستنى 7 ثواني ونطلع فاضيين
+      let noNet = false; try { noNet = (navigator.onLine === false); } catch (x) { }
+      let ok = !noNet;
+      if (noNet) { try { DB.setOffline && DB.setOffline(true); } catch (x) { } }
+      else {
+        try {
+          const rows0 = await withT(DB.list(TB), 7000);
+          S().equip = normEq(rows0 || []);
+          if (!S().equip.length && (DB.offline && DB.offline())) ok = false;
+        } catch (x) {
+          ok = false;
+          if (!(S().equip && S().equip.length)) S().equip = [];
+        }
       }
 
       // v442: الصفوف من جدول equipment بس — مفيش كتالوج في الكود
@@ -533,6 +547,8 @@
     const PG = 20, card1 = x => x.k === 'e' ? eqCard(x.r) : itCard(x.i);
     Q._more = shown.length > PG ? { list: shown, n: PG, card: card1 } : null;
     try { const vis = shown.slice(0, PG).map(x => x.sec); setTimeout(() => { try { secImgs(vis); } catch (e) { } }, 400); } catch (e) { }
+    // أوفلاين والصفوف مش موجودة في الكاش؟ نسيب آخر قايمة معروضة على الشاشة بدل ما نمسحها بقايمة فاضية
+    if (!shown.length && PAINTED && (Q.offline || (window.DB && DB.offline && DB.offline()))) { Q._more = null; return; }
     const body = shown.length
       ? shown.slice(0, PG).map(card1).join('')
       : `<div class=card style="grid-column:1/-1"><div class=sm style="margin-bottom:8px">${MQ ? 'مفيش نتيجة. جرّب كلمة أقصر.' : (secName ? e(secName) + ' فاضي لسه.' : 'لسه مفيش معدات.')} ضيف أول معدة هنا.</div></div>`;

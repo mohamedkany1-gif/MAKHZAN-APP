@@ -186,11 +186,14 @@
     (items || []).forEach(i => (S().ids || []).filter(z => z.item_id === i.id && z.kind !== 'SECTION' && z.kind !== 'SHELF').forEach(z => ids.push(z.value)));
     return { moved: b.moved, inn: b.inn, out: b.out, net: b.net, sns: [...new Set(b.sns.concat(ids))] };
   };
-  X.stat = i => { const dm = itemRows(i).find(r => r.k !== 'n'); return dm ? `<div style="margin-top:6px"><span class="stb ${dm.k === 'out' ? 'out' : 'in'}">${dm.k === 'out' ? 'خرج' : 'في المخزن'}</span></div>` : ''; };
+  // v445: كارت الصنف بيعرض العدد نفسه بدل شيب «خرج» — نفس رقم الجرد
+  X.stat = i => { const b = X.balance(X.keyOf(i)); return b.moved ? `<div style="margin-top:6px"><span class="stb in">العدد</span> <b><bdi dir=ltr>${b.net}</bdi></b></div>` : ''; };
   X.itemHead = function (i) {
     const rows = itemRows(i), dm = rows.find(r => r.k !== 'n'), sh = (S().ids || []).find(x => x.item_id === i.id && x.kind === 'SHELF');
-    const st = !dm ? ['none', 'مفيش حركة'] : dm.k === 'out' ? ['out', 'خرج'] : ['in', 'في المخزن'];
-    return `<div class=card><div class=ihd><b>${e(i.name || '')}</b><span class="stb ${st[0]}">${st[1]}</span></div><div class=sm style="margin-top:6px">${[i.model, i.size].filter(Boolean).map(e).join(' · ')}</div><div class=fgrid style="margin-top:10px"><div class=fb><small>الرف</small><b>${e(sh ? sh.value : '—')}</b></div><div class=fb><small>آخر حركة</small><b>${dm ? e(U.fmtDate(dm.date)) : '—'}</b></div></div>${rows.length ? `<div class=row style="margin-top:10px"><button class="btn sm sec" style="margin:0" onclick="A.itX('${i.id}')">Excel</button><button class="btn sm sec" style="margin:0" onclick="A.itP('${i.id}')">طباعة</button></div>` : ''}</div>`;
+    // v445: العدد نفسه في الهيدر بدل شيب «خرج»/«في المخزن» — نفس رقم الجرد
+    const bl = X.balance(X.keyOf(i));
+    const chip = bl.moved ? `<span class="stb in">العدد <bdi dir=ltr>${bl.net}</bdi></span>` : '<span class="stb none">مفيش حركة</span>';
+    return `<div class=card><div class=ihd><b>${e(i.name || '')}</b>${chip}</div><div class=sm style="margin-top:6px">${[i.model, i.size].filter(Boolean).map(e).join(' · ')}</div><div class=fgrid style="margin-top:10px"><div class=fb><small>الرف</small><b>${e(sh ? sh.value : '—')}</b></div><div class=fb><small>آخر حركة</small><b>${dm ? e(U.fmtDate(dm.date)) : '—'}</b></div></div>${rows.length ? `<div class=row style="margin-top:10px"><button class="btn sm sec" style="margin:0" onclick="A.itX('${i.id}')">Excel</button><button class="btn sm sec" style="margin:0" onclick="A.itP('${i.id}')">طباعة</button></div>` : ''}</div>`;
   };
   const HDR2 = ['التاريخ', 'النوع', 'رقم الإذن', 'SN', 'الكمية', 'الطرف'], iv = r => [U.fmtDate(r.date), r.type, r.no, r.sn, r.qty, r.who];
   const itOf = id => (S().items || []).find(x => x.id === id);
