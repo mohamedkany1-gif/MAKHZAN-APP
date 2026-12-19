@@ -5,7 +5,7 @@
 // بينزّل نسخة جديدة وبياخد السيطرة (نفس السلوك القديم).
 // صور الكتالوج ليها كاش مستقل، وبتتأكد من نفسها كل 6 ساعات بس.
 
-const V = 'sigma-store-v440';
+const V = 'sigma-store-v443';
 
 const FILES = [
   'index.html','app.css','config.js','logo.png','iso.png',
@@ -13,16 +13,16 @@ const FILES = [
   'apple-touch-icon.png','manifest.json','logo.js','fittings.js',
   'util.js','data.js','sheet.js','forms.js','app.js','ptr.js',
   'vision.js','local.js','equip.js','extras.js','cairo.woff2',
-  'cat_meta.js','sig.png'
+  'sig.png'
 ];
 
 // v437: في الأول كنا بننزّل ~2 ميجا مكتبات في الخلفية مع أول فتحة بعد أي تحديث (إكسل، PDF،
 // سكانر...). دلوقتي بننزّل بس اللي البرنامج محتاجه فعلًا في الفتحة، والباقي عند أول استخدام.
-const HEAVY = ['supabase.js','equip_data.js'];
+const HEAVY = ['supabase.js'];
 
 // ملفات الصور: ملفات الكتالوج القديمة (js) والجديدة (webp/bin) — كلها في كاش واحد
-const MEDIA_RE = /\/equip-img\/(cat_img_\d+|equip_thumb|equip_media|catalog\/[0-9a-f]+\.webp)$/;
-const LOCAL_MEDIA_RE = /\/(cat_img_\d+|equip_thumb|equip_media)\.js$/;
+const MEDIA_RE = /\/equip-img\/catalog\/[0-9a-f]+\.webp$/;
+const LOCAL_MEDIA_RE = /\/__none__$/;
 
 const MODEL_HOSTS = [
   'cdn.jsdelivr.net',
@@ -125,7 +125,8 @@ self.addEventListener('fetch', event => {
 
   const url = new URL(request.url);
   const sameOrigin = url.origin === self.location.origin;
-  const media = (sameOrigin && LOCAL_MEDIA_RE.test(url.pathname)) || (!sameOrigin && MEDIA_RE.test(url.pathname));
+  // v442: صور الكتالوج بتتكاش سواء جاية من نفس الأصل أو من السيرفر
+  const media = MEDIA_RE.test(url.pathname);
   if (!sameOrigin && !media) return;
 
   event.respondWith((async () => {

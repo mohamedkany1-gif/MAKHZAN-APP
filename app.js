@@ -1,5 +1,5 @@
 (function () {
-  window.APP_VER = 'v440';
+  window.APP_VER = 'v443';
   const e = U.e, app = document.getElementById('app');
   const S = { items: [], ids: [], docs: [], lines: [], settings: {}, F: null, filter: 'all', q: '', iq: '', itype: '', sq: '', tplOpen: false };
   const A = window.A = window.A || {};
@@ -36,6 +36,10 @@
   try {
     const cancelRestore = () => { USER_SCROLL++; WANT_Y = -1; };
     ['touchstart', 'touchmove', 'pointerdown', 'wheel', 'keydown'].forEach(ev => window.addEventListener(ev, cancelRestore, { passive: true }));
+  } catch (x) { }
+  // v441: الصورة اللي مش لاقية ملفها بتتعرض كـ«لا توجد صورة» (مفيش أيقونة مكسورة)
+  try {
+    window.NOIMG_URI = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="240" height="240"><rect width="240" height="240" fill="#eef1f6"/><text x="120" y="127" text-anchor="middle" font-family="system-ui,-apple-system,sans-serif" font-size="15" fill="#9aa6bb">لا توجد صورة</text></svg>');
   } catch (x) { }
   const STASHABLE = /^#\/(home|docs|items|search|settings|types|ext)(\/|$)/;
   const NEED_EQ = /^(items|equip|jard|report|shelves|shapes|scan|pscan|sn|search|overdue)$/;
@@ -2280,28 +2284,15 @@ ${S.tplOpen ? '<button class=btn onclick="A.saveTpl()">حفظ القالب</butt
 <button class="btn sm" onclick="A.pickImport2()">استيراد إذن</button><button class="btn sm sec" onclick="A.itemsXlsx()">تصدير الأصناف</button><button class="btn sm sec" onclick="document.getElementById('impi').click()">استيراد أصناف</button>
 <input type=file id=impf accept=".xlsx" hidden onchange="A.importDoc(this)"><input type=file id=impi accept=".xlsx" hidden onchange="A.importItems(this)"></div>
 ${window.Vision ? Vision.settingsCard() : ''}
-<div class=card><b>صور المعدات</b><div class=sm style="margin:4px 0;line-height:1.7">الزرار ده بيربط صورة كل معدة بمسار حقيقي في التخزين مرة واحدة. بعد كده حذف الصورة بيمسح الملف نفسه، والنتيجة بتبان على أي موبايل.</div>
-<div class=ln>آخر نتيجة: <b id=phmigst>${e(window.Equip && Equip.phMigText ? Equip.phMigText() : 'لسه ما اشتغلش.')}</b></div>
-<button class="btn sm" onclick="A.phMig()">ترحيل صور المعدات</button></div>
+
 <div class=card><b>السلة</b><div class=sm style="margin:4px 0 6px">${dd.length + di.length + de.length + Draft.trashAll().length} عنصر محذوف — يمكن استعادته</div>
 <input id=trq placeholder="ابحث برقم الإذن أو النوع أو العميل" oninput="A.trq(this.value)" style="margin-bottom:8px">
 <div id=trlist style="max-height:52vh;overflow:auto;-webkit-overflow-scrolling:touch;border:1px solid #eef1f6;border-radius:12px;padding:2px 6px">${trashList(dd, di, de, S.trq || '', S.trN || 300)}</div></div>
-<div class=card><b>صور الكتالوج على السيرفر</b><div class=sm style="margin:4px 0 8px">${(function(){try{if(window.Equip&&Equip.catalogOn&&Equip.catalogOn())return 'اترفعت ✓';var p=JSON.parse(localStorage.getItem('sg_cat_prog')||'null');if(p&&p.total)return 'اترفع '+(Object.keys(p.done||{}).length)+' من '+p.total;return 'لسه على نسخة التطبيق';}catch(x){return '';}})()}</div><div class=sm style="margin:0 0 8px">الرفع في الخلفية: ${(function(){try{return (window.Equip&&Equip.nativeUp&&Equip.nativeUp())?'متاح ✓':'مش متاح (خلي التطبيق مفتوح)'}catch(x){return ''}})()}</div><button class="btn sec" onclick="A.catMigrate()">إعادة محاولة الترحيل</button></div>
+
 <div class=card style="text-align:center"><b>عن البرنامج</b><div class=sm style="margin:6px 0">MAKHZAN ERP · الإصدار 75 · بناء ${e(window.APP_VER || '')}</div><img src="sig.png" alt="توقيع" style="width:200px;max-width:72%;height:auto;display:block;margin:10px auto 2px"><div class=sm>توقيع المسؤول</div><div class=sm style="margin-top:8px;color:#8a94a6">برنامج المخزن · نسخة الموبايل · 2026</div>${(function(){try{const a=JSON.parse(localStorage.getItem('sg_errlog')||'[]');if(!a.length)return '';const e0=a[0]||{};return `<div class=sm dir=auto style="margin-top:10px;font-size:11px;color:#9AA6B2;word-break:break-all">آخر خطأ: ${e0.where?e0.where+' — ':''}${String(e0.t||'').slice(0,120)}</div>`;}catch(x){return '';}})()}</div>
 <div class=card><b>الحفظ التلقائي للمسودات</b><div class=sm style="margin:4px 0">أي إذن جديد بيتحفظ لوحده على الموبايل وانت بتكتب، من غير نت. لو البرنامج اتقفل أو النت قطع، تفتحه تاني وتلاقي زرار يرجّعك لنفس النقطة.</div><div class=ln>الحالة: <b>${Draft.on() ? 'شغال' : 'متوقف'}</b><button class="btn sm ${Draft.on() ? 'sec' : ''}" style="float:left;margin:0" onclick="A.draftToggle()">${Draft.on() ? 'إيقاف' : 'تشغيل'}</button></div>${Draft.list().length ? `<div class=sm style="margin-top:6px">مسودات محفوظة دلوقتي: ${Draft.list().length}</div>` : '<div class=sm style="margin-top:6px">مفيش مسودات محفوظة دلوقتي.</div>'}</div>
 ${DB.mode === 'cloud' ? '<div class=card><button class="btn sm sec" onclick="A.chgPw()">تغيير كلمة السر</button></div>' : ''}`; setPage(A.acctPage(cards), 'settings');
   }
-  // زرار ترحيل صور المعدات: بينادي نفس دالة الترحيل التلقائي وبيعرض النتيجة الحقيقية
-  A.phMig = () => guard(async () => {
-    if (!(window.Equip && Equip.photoMigrate)) return toast('الترحيل مش متاح في النسخة دي', 5000);
-    toast('جارٍ ترحيل صور المعدات للسيرفر…', 8000);
-    let r = null;
-    try { r = await Equip.photoMigrate(false); } catch (e) { r = { done: false, why: 'error', err: String((e && e.message) || e) }; }
-    const txt = (window.Equip && Equip.phMigText) ? Equip.phMigText() : 'ما قدرتش أقرا النتيجة';
-    try { const el = document.getElementById('phmigst'); if (el) el.textContent = txt; } catch (x) { }
-    toast(txt, 9000);
-    return r;
-  });
   A.syncNow = () => guard(async () => {
     toast('جارٍ رفع اللي مستني على السيرفر…', 8000);
     let n = 0;
@@ -2489,45 +2480,6 @@ ${dev ? '' : '<div class=lgl><span onclick="A.forgot()">كلم مدير المخ
         localStorage.setItem('sg_cred', btoa(String.fromCharCode(...new Uint8Array(cred.rawId)))); toast('اتفعّلت البصمة');
       } catch (x) { toast('البصمة مش متاحة على الجهاز ده. الـ PIN شغال'); }
     } else toast('اتحفظ الـ PIN');
-    route();
-  });
-  // ---------- v438: شريط تقدّم ثابت لترحيل صور الكتالوج ----------
-  // بيفضل ظاهر لحد ما يخلص أو محمد يقفله، وفيه «كمّل» لو وقف.
-  A.catBar = (mode, done, total, msg) => {
-    try {
-      let el = document.getElementById('catbar');
-      if (!el) {
-        // v440: نفس شكل الإشعار الأبيض المستدير بالظبط (أيقونة + نص + شريط رفيع)، من غير أي شريط غامق
-        el = document.createElement('div'); el.id = 'catbar'; el.className = 'toast t-info';
-        el.style.zIndex = '2147483500';
-        el.innerHTML = '<span class=tic>' + (TICON.info || '') + '</span><span class=ttx></span><button class=tact type=button style="display:none">كمّل</button><i class=tbar><b style="animation:none;width:0%"></b></i>';
-        document.body.appendChild(el);
-        el.addEventListener('click', ev => { if (ev.target && ev.target.className === 'tact') return; try { el.remove(); } catch (x) { } });
-      }
-      const t = el.querySelector('.ttx'), bar = el.querySelector('.tbar b'), btn = el.querySelector('.tact');
-      const pct = total ? Math.max(0, Math.min(100, Math.round((done || 0) / total * 100))) : 0;
-      if (mode === 'run') t.textContent = 'بيرفع صور الكتالوج — ' + (done || 0) + ' من ' + (total || '…');
-      else if (mode === 'paused') { t.textContent = 'اتوقف — دوس كمّل'; btn.style.display = 'inline-block'; }
-      else if (mode === 'fail') { t.textContent = (msg || 'الترحيل ما كملش') + ' — دوس كمّل'; btn.style.display = 'inline-block'; }
-      else if (mode === 'done') { t.textContent = 'خلص رفع صور الكتالوج ✓'; el.classList.remove('t-info'); el.classList.add('t-ok'); try { const ic = el.querySelector('.tic'); if (ic) ic.innerHTML = TICON.ok || ''; } catch (x) { } }
-      if (mode === 'run' || mode === 'done') btn.style.display = 'none';
-      btn.onclick = ev => { try { ev.stopPropagation(); } catch (x) { } A.catResume(); };
-      if (bar) bar.style.width = pct + '%';
-      if (mode === 'done') setTimeout(() => { try { el.remove(); } catch (e) { } }, 4000);
-    } catch (e) { }
-  };
-  A.catResume = () => { try { A.catBar('run', 0, 0); window.Equip.catalogResume(); } catch (e) { } };
-
-  // v438: إعادة محاولة رفع صور الكتالوج — بتكمّل من اللي اترفع (resumable)
-  A.catMigrate = () => guard(async () => {
-    if (!window.Equip || !Equip.catalogMigrate) return toast('الترحيل مش متاح في النسخة دي', 8000);
-    try { localStorage.removeItem('sg_cat_try'); } catch (x) { }
-    A.catBar('run', 0, 0);
-    const r = await Equip.catalogMigrate(p => A.catBar('run', p.done, p.total));
-    if (r && r.ok) A.catBar('done', r.total, r.total);
-    else if (r && r.blocked) A.catBar('fail', r.done, r.total, 'الصلاحية رفضت الرفع');
-    else if (r && r.paused) A.catBar('paused', r.done, r.total);
-    else A.catBar('fail', (r && r.done) || 0, (r && r.total) || 0, 'الترحيل ما كملش');
     route();
   });
   A.clearPin = () => { localStorage.removeItem('sg_pin'); localStorage.removeItem('sg_cred'); toast('اتشال الـ PIN'); route(); };

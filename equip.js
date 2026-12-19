@@ -356,8 +356,6 @@
     const p = PH(r)[0] || (r.photo_path ? String(r.photo_path) : '');
     if (p) return { kind: 'own', path: p, url: pubUrl(p) };
     if (NOPH_R(r)) return { kind: 'none', path: '', url: '' };
-    const cat = r.img_full || r.img_inline || r.img_thumb || '';
-    if (cat) return { kind: 'cat', path: '', url: cat };
     return { kind: 'none', path: '', url: '' };
   };
   const img = (r, th, noCat) => {
@@ -367,176 +365,18 @@
       // النسخة المحلية مربوطة بمسار الصورة؛ لو المسار اتغير يبقى دي نسخة قديمة تتشال
       const L = (DB.phIdGet ? DB.phIdGet(r.id, mp) : '') || (DB.phGet ? DB.phGet(mp) : '');
       if (L) return `<img class="eqi ph" src="${e(L)}">`;
-      // صورة الكتالوج تظهر على طول لو موجودة، وصورة المعدة هي اللي تغلبها لما توصل
-      const cat = (NOPH_R(r) ? '' : (r.img_thumb || r.img_inline || ''));
-      const fb = cat || PHFB;
-      return `<img class="eqi ph"${cat ? ` src="${e(cat)}"` : ''} data-p="${e(mp)}" data-ci="0" data-id="${e(r.id)}" data-fb="${e(fb)}" onerror="A.phFail(this)">`;
+      // v442: الصورة بقت رابط على السيرفر — بتتعرض على طول من غير ما تتنزّل الأول
+      const U = o.url || pubUrl(mp);
+      if (U) return `<img class="eqi ph" src="${e(U)}" data-p="${e(mp)}" onerror="A.phFail(this)">`;
+      return `<img class="eqi ph" data-p="${e(mp)}" data-ci="0" data-id="${e(r.id)}" data-fb="${e(PHFB)}" onerror="A.phFail(this)">`;
     }
     // الصنف اللي صورته اتشالت: نص صريح («لا توجد صورة») مش أيقونة تحميل
     if (NOPH_R(r)) return '<div class="eqi eqn">لا توجد صورة</div>';
-    if (o.kind === 'cat') {
-      if (!th && r.img_full) return `<img class=eqi loading=lazy decoding=async src="${e(r.img_full)}" data-full="1" onerror="A.eqImgFail(this)">`;
-      return `<img class=eqi loading=lazy decoding=async src="${e(th && r.img_thumb ? r.img_thumb : o.url)}" data-full="1" onerror="A.eqImgFail(this)">`;
-    }
-    if (!IMGS_ON()) return '<div class="eqi eqn"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" style="opacity:.45"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="8.5" cy="9.5" r="1.6"/><path d="M4 17l4.5-4.5 3.5 3.5 3-3L20 17"/></svg></div>';
     return r.pend ? '<div class="eqi eqn" style="opacity:.4"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="8.5" cy="9.5" r="1.6"/><path d="M21 15l-5-5L5 21"/></svg></div>' : '<div class="eqi eqn">لا توجد صورة</div>';
   };
   Q.img = img;   // نفس الرسمة بتتستخدم في أي شاشة تانية (زي اختيار المعدة في الإذن)
 
   // رابط صورة الكتالوج لصف — الترحيل بيستخدمه عشان يربط كل معدة بمسار حقيقي في التخزين
-  const catSrc = r => {
-    try {
-      const k = r && r.seed_key; if (!k) return '';
-      const M = window.EQUIP_MEDIA || {}, T = window.EQUIP_THUMB || {}, G = window.EQIMG || {};
-      const m = M[k];
-      if (m && typeof m === 'object' && m.photo) return m.photo;
-      if (typeof m === 'string' && m) return m;
-      if (T[k]) return T[k];
-      if (G[k]) return G[k];
-      return r.img_full || r.img_inline || r.img_thumb || '';
-    } catch (x) { return ''; }
-  };
-
-  // ترحيل مرة واحدة: كل معدة مالهاش صورة مربوطة بمسار حقيقي، التطبيق بيرفع صورة الكتالوج بتاعتها
-  // للتخزين ويكتب image_path في الصف. بعد كده الصورة بقت في الداتابيز والتخزين، مش من ملفات الكود.
-  let PHMIG = false;
-  // حالة آخر ترحيل — محفوظة على الموبايل عشان تفضل ظاهرة بعد إعادة الفتح
-  const PHMIG_KEY = 'phmig_state';
-  const PHMIG_STATE = o => {
-    try {
-      const s = Object.assign({ ts: Date.now() }, o || {});
-      localStorage.setItem(PHMIG_KEY, JSON.stringify(s));
-      return s;
-    } catch (x) { return null; }
-  };
-  Q.phMigStatus = () => { try { return JSON.parse(localStorage.getItem(PHMIG_KEY) || 'null'); } catch (x) { return null; } };
-  Q.phMigText = () => {
-    const s = Q.phMigStatus();
-    if (!s) return 'لسه ما اشتغلش.';
-    let t = '';
-    try { t = new Date(s.ts).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' }); } catch (x) { t = ''; }
-    let line;
-    if (s.why === 'busy') line = 'شغال دلوقتي…';
-    else if (s.why === 'offline') line = 'ما اشتغلش: مفيش نت.';
-    else if (s.why === 'already') line = 'خلص قبل كده — العلامة متسجلة في الإعدادات.';
-    else if (s.why === 'error') line = 'وقف بخطأ: ' + (s.err || 'خطأ غير معروف');
-    else if (s.why === 'nothing') line = 'مفيش معدات محتاجة ربط.';
-    else if (s.done) line = 'خلص: اتربطت ' + (s.ok || 0) + ' معدة' + (s.bad ? '، و' + s.bad + ' مالهمش صورة كتالوج' : '') + (s.skipped ? ' (اتخطّى ' + s.skipped + ' صنف مشيل)' : '') + '.';
-    else line = 'اتربطت ' + (s.ok || 0) + ' من ' + (s.total || 0) + ' — فشل ' + (s.bad || 0) + (s.err ? '. آخر خطأ: ' + s.err : '');
-    return t ? (line + ' (' + t + ')') : line;
-  };
-
-  Q.photoMigrate = async (silent) => {
-    if (PHMIG || !DB.patch || !DB.uploadPhotoBg) { PHMIG_STATE({ why: 'busy' }); return { done: false, why: 'busy' }; }
-    try { if (DB.offline() || (typeof navigator !== 'undefined' && navigator.onLine === false)) { PHMIG_STATE({ why: 'offline' }); return { done: false, why: 'offline' }; } } catch (x) { }
-    const st0 = S().settings || {};
-    if (+st0.eqPhotoMigrated >= 1) { PHMIG_STATE({ why: 'already', done: true }); return { done: true, why: 'already' }; }
-    PHMIG = true;
-    let firstErr = '';
-    const note = m => { if (!firstErr) firstErr = String(m || '').slice(0, 160); };
-    // حالة الصف دلوقتي — مش وقت بناء القايمة: المستخدم ممكن يشيل صورة الصنف في نص الترحيل
-    const liveRow = r => {
-      try { const cur = ((S().equip || []).find(x => x && x.id === r.id)); return cur || r; } catch (x) { return r; }
-    };
-    const gone = r => { try { return NOPH_R(liveRow(r)) || PH(liveRow(r)).length > 0; } catch (x) { return false; } };
-    try {
-      // لو الصفوف لسه ما اتحمّلتش (نداء بدري)، نقراها من جديد بدل ما نعدّي على قايمة فاضية
-      try { if (!(S().equip || []).length) Q.invalidate(); } catch (x) { }
-      await Q.load();
-      const rows = (S().equip || []).filter(r => r && !r.deleted_at && r.seed_key && !PH(r).length && !NOPH_R(r));
-      if (!rows.length) { await PHMIG_FLAG(); PHMIG_STATE({ why: 'nothing', done: true, ok: 0, bad: 0, total: 0 }); return { done: true, why: 'nothing', total: 0 }; }
-      // ملفات الكتالوج لازم تكون على الموبايل قبل الرفع
-      try { if (!window.EQUIP_THUMB) await Q.mediaText('equip_thumb', true); } catch (x) { note('ملف المصغّرات ما نزلش: ' + String((x && x.message) || x)); }
-      try { if (!window.EQUIP_MEDIA) await Q.mediaText('equip_media', true); } catch (x) { note('ملف صور الكتالوج ما نزلش: ' + String((x && x.message) || x)); }
-      const secs = [];
-      rows.forEach(r => { const k = IMG_SECS.indexOf(r.category); if (k >= 0 && !IMG_P[k] && secs.indexOf(k) < 0) secs.push(k); });
-      for (const k of secs) { try { await Q.loadImg(k, true, true); } catch (x) { note('قسم صور ما نزلش: ' + String((x && x.message) || x)); } }
-      let ok = 0, badCat = 0, badOther = 0, skipped = 0;
-      for (const r of rows) {
-        // (أ) قبل أي شغل: الصنف اتشال أو بقى ليه صورة في النص؟ نتخطاه
-        if (gone(r)) { skipped++; continue; }
-        const url = catSrc(r);
-        if (!url) { badCat++; note('مفيش صورة كتالوج للصنف ' + (r.seed_key || r.id)); continue; }
-        let name = '';
-        try {
-          const bl = DB.urlBlob ? await DB.urlBlob(url) : await (await fetch(url)).blob();
-          if (!bl || !bl.size) { badOther++; note('ملف صورة فاضي للصنف ' + r.seed_key); continue; }
-          // اسم ثابت لكل معدة: مفيش تكرار لو اتعاد الترحيل
-          name = 'ph/' + DB.ws + '/seed-' + r.seed_key + '.webp';
-          const up = await DB.uploadPhotoBg(bl, name, '');
-          // المسار ما يتكتبش غير بعد رفع حقيقي — الطابور مش نجاح
-          if (!up || !up.ok) { badOther++; note('رفع صورة ' + r.seed_key + ' فشل: ' + String((up && up.err) || (up && up.queued ? 'اتحطت في الطابور بس' : 'بدون سبب'))); continue; }
-          // (ب) بعد الرفع وقبل الكتابة: نراجع تاني — لو المستخدم شال الصورة في اللحظة دي ما نكتبش مسار
-          if (gone(r)) {
-            skipped++;
-            try { if (DB.delFile) await DB.delFile('equip-img', name); } catch (x) { }
-            continue;
-          }
-          const pr = await DB.patch(TB, r.id, { image_path: name });
-          if (!pr || !pr.ok) { badOther++; note('كتابة المسار للصنف ' + r.seed_key + ' فشلت: ' + String((pr && pr.err) || 'الرفض بدون سبب')); continue; }
-          r.image_path = name; r._phv = name; ok++;
-          try { DB.phIdSave && DB.phIdSave(r.id, '', name); } catch (x) { }
-        } catch (x) { badOther++; note('خطأ في الصنف ' + r.seed_key + ': ' + String((x && x.message) || x)); }
-      }
-      // الفشل الوحيد اللي مينفعش يتصلح هو «مفيش صورة كتالوج» — ساعتها نعلّم الترحيل خلص
-      // عشان ما يفضلش يحاول كل فتحة. أي فشل تاني (شبكة/رفع/كتابة) يخلي العلامة مفتوحة.
-      if (!badOther) await PHMIG_FLAG();
-      const bad = badCat + badOther;
-      PHMIG_STATE({ done: !badOther, ok: ok, bad: bad, badCat: badCat, skipped: skipped, total: rows.length, err: firstErr });
-      if (!silent) H().toast(badOther ? ('اتربطت صور ' + ok + ' معدة، و' + badOther + ' فشلوا — هيكمّل لوحده') : ('اتربطت صور ' + ok + ' معدة بالداتابيز ✓'), badOther ? 7000 : 4000);
-      return { done: !badOther, ok: ok, bad: bad, badCat: badCat, badOther: badOther, skipped: skipped, total: rows.length, err: firstErr };
-    } catch (e) {
-      const m = String((e && e.message) || e || '');
-      PHMIG_STATE({ why: 'error', err: m });
-      return { done: false, why: 'error', err: m };
-    }
-    finally { PHMIG = false; }
-  };
-
-  const PHMIG_FLAG = async () => {
-    try {
-      const st = Object.assign({}, S().settings || {});
-      st.eqPhotoMigrated = 1;
-      try { S().settings = st; } catch (x) { }
-      try { const p = DB.saveSettings ? DB.saveSettings(st) : null; if (p && p.catch) p.catch(() => { }); } catch (x) { }
-    } catch (x) { }
-  };
-
-  const seedRow = (s, i) => ({
-    seed_key: s.key,
-    name_ar: s.name_ar,
-    name_en: s.name_en,
-    function_text: s.function_text,
-    explanation: s.explanation,
-    parts: s.parts,
-    is_photo: !!(s.photo || s.isnew),
-    credit: s.credit || '',
-    license: s.license || '',
-    category: s.category || '',
-    source_url: s.source_url || '',
-    is_builtin: true,
-    sort: i
-  });
-
-  const MM = k => (window.EQUIP_MEDIA || {})[k] || {};
-
-  // صنف واحد بس لكل مفتاح: لو فيه مفتاح مكرر في القائمة الجاهزة، حفظ الدفعة كلها بيرفض على السيرفر
-  const SEEDS = () => {
-    const seen = Object.create(null), out = [];
-    (window.EQUIP_SEED || []).concat(
-      (window.EQUIP_SEED2 || []).map(s => Object.assign({ isnew: true }, s))
-    ).forEach(s => {
-      if (!s || !s.key || seen[s.key]) return;
-      seen[s.key] = 1; out.push(s);
-    });
-    return out;
-  };
-
-  const memRows = () => SEEDS().map((s, i) =>
-    Object.assign({ id: 'seed-' + s.key }, seedRow(s, i))
-  );
-
-  // Cache the equipment loading request.
   const withT = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms))]);
 
   Q.load = () => {
@@ -548,10 +388,6 @@
     Q._loadPromise = (async () => {
       Q.offline = false;
 
-      try {
-        await window.Lib.load('equip_data');
-      } catch (x) {}
-
       let ok = true;
 
       try {
@@ -561,81 +397,15 @@
         if (!(S().equip && S().equip.length)) S().equip = [];
       }
 
-      if (!window.EQUIP_SEED) return;
-
+      // v442: الصفوف من جدول equipment بس — مفيش كتالوج في الكود
       if (!ok) {
         Q.offline = true;
         if (!(S().equip && S().equip.length)) {
-          // الأولوية للنسخة المحلية من بياناته هو، وبعدها بس الكتالوج المدمج
           let cached = [];
           try { cached = (DB.cache ? DB.cache(TB) : []).filter(r => !r.deleted_at); } catch (x) { cached = []; }
-          S().equip = cached.length ? normEq(cached) : memRows();
-        }
-      } else {
-        let gone = new Set();
-
-        try {
-          gone = new Set(
-            (await withT(DB.listDeleted(TB), 7000))
-              .map(r => r.seed_key)
-              .filter(Boolean)
-          );
-        } catch (x) {}
-
-        const have = new Map(
-          S().equip.filter(r => r.seed_key).map(r => [r.seed_key, r])
-        );
-
-        const add = [];
-
-        SEEDS().forEach((s, i) => {
-          const r = have.get(s.key);
-
-          if (!r) {
-            if (!gone.has(s.key) &&
-              (!localStorage.getItem('sg_eq_seeded') || s.photo || s.isnew)) {
-              add.push(Object.assign({ id: DB.uid() }, seedRow(s, i)));
-            }
-          } else if (
-            r.is_builtin &&
-            (s.photo || s.isnew) &&
-            (!r.is_photo ||
-              r.credit !== (s.credit || '') ||
-              r.name_ar !== s.name_ar ||
-              r.name_en !== s.name_en)
-          ) {
-            add.push(Object.assign({}, r, seedRow(s, i)));
-          }
-        });
-
-        if (add.length) {
-          try {
-            await DB.saveMany(TB, add);
-            S().equip = normEq(await DB.list(TB));
-          } catch (x) {
-            Q.offline = true;
-            S().equip = memRows();
-          }
+          if (cached.length) S().equip = normEq(cached);
         }
       }
-
-      const bySeed = new Map(SEEDS().map(s => [s.key, s]));
-
-      S().equip = S().equip
-        .filter(r => !(r.is_builtin && r.seed_key && !bySeed.has(r.seed_key)))
-        .map(r => {
-          const s = r.seed_key && bySeed.get(r.seed_key);
-          return (s && r.is_builtin)
-            ? Object.assign({}, r, {
-                img_inline: TH()[s.key] || MM(s.key).photo || (typeof s.photo === 'string' ? s.photo : '') || s.img || (window.EQIMG || {})[s.key] || r.img_inline || '',
-                img_thumb: MM(s.key).thumb || (typeof s.thumb === 'string' ? s.thumb : '') || TH()[s.key] || r.img_thumb || '',
-                gallery: MM(s.key).gallery || s.gallery || null,
-                pend: !!(s.photo && typeof s.photo !== 'string' && !MM(s.key).photo && !TH()[s.key] && !r.img_inline && !r.img_thumb)
-              })
-            : r;
-        })
-        // الصنف اللي المستخدم شال صورته: صور الكتالوج ما تتحطش عليه تاني بعد أي فتحة
-        .map(r => NOPH_R(r) ? Object.assign({}, r, { img_inline: '', img_thumb: '', gallery: null, pend: false }) : r);
 
       try { NOPH_SYNC(); } catch (x) { }
       try { SEEDMAP_SAVE(); } catch (x) { }
@@ -668,818 +438,21 @@
     try { window.__bumpData && window.__bumpData(); } catch (e) { }
   };
 
-  const IMG_SECS = [
-    'صمامات', 'قياس', 'مضخات', 'حفر وطين وإنتاج',
-    'كهرباء', 'فلانشات ووصلات', 'معدات بئر', 'أخرى', 'داخلي'
-  ];
-
-  const IMG_P = {};
-
-  // الصور مش جوّه التطبيق: مفيش صورة بتتحمّل غير لما المستخدم يدوس زرار التحميل
-  // صور المخزن بتتقرا من الباسكت بتاع سوبابيز (مش من جوه التطبيق)
-  // الصور بتفضل في قاعدة البيانات (سوبابيز). التطبيق بيحفظها على الموبايل أول ما تنزل،
-  // وبعد كده بيفتحها من الذاكرة الدائمة من غير نت
-  // ملفات الكتالوج (cat_img_*، equip_thumb، equip_media) بقت محلية جوه التطبيق نفسها —
-  // مفيش أي كود بيتنفّذ من باسكت التخزين. نفس الملفات بالظبط، نفس الشكل، مفيش طلب للباسكت.
-  const IMG_BASE = new URL('.', location.href).href;
-  const IMG_REMOTE = 'https://zgxidkqkaaevuawchooc.supabase.co/storage/v1/object/public/equip-img/';
-  // صور الكتالوج شغالة (محمد عايز كل الصور تشتغل أوفلاين) — وتتقفل بس لو هو قفلها بنفسه
-  const IMGS_ON = () => { try { return localStorage.getItem('eq_imgs') === '1'; } catch (x) { return false; } };
-  const IMGS_SET = v => { try { v ? localStorage.setItem('eq_imgs', '1') : localStorage.removeItem('eq_imgs'); } catch (x) { } };
-
-
-  // اتشال زرار/دايرة التحميل خالص (محمد طلبه) — التحميل بيحصل في الخلفية من غير أي دائرة على الشاشة
-  const DL = {
-    start() { }, add() { }, done() { }, reset() { }, setTotal() { }, mute() { }, fixed() { }, hook() { }, demo() { }
-  };
-  Q.dlDemo = () => { };
-
-  // تشغيل ملف الصور والتحقق من محتواه قبل اعتماد النسخة الجديدة.
-  const runScriptText = (txt, name) => new Promise(res => {
-    const oldEQIMG = Object.assign({}, window.EQIMG || {});
-    const oldThumb = window.EQUIP_THUMB;
-    const oldMedia = window.EQUIP_MEDIA;
-    try {
-      const u = URL.createObjectURL(new Blob([txt], { type: 'text/javascript' }));
-      const sc = document.createElement('script');
-      let settled = false;
-      const finish = ok => {
-        if (settled) return;
-        settled = true;
-        setTimeout(() => URL.revokeObjectURL(u), 1500);
-        if (!ok) {
-          if (name.indexOf('cat_img_') === 0) window.EQIMG = oldEQIMG || {};
-          if (name === 'equip_thumb') window.EQUIP_THUMB = oldThumb;
-          if (name === 'equip_media') window.EQUIP_MEDIA = oldMedia;
-        }
-        res(!!ok);
-      };
-      sc.src = u;
-      sc.onload = () => {
-        let valid = false;
-        try {
-          if (name.indexOf('cat_img_') === 0) {
-            const keys = [...txt.matchAll(/(?:window\.)?EQIMG\s*\[\s*['"]([^'"]+)['"]\s*\]\s*=/g)].map(x => x[1]);
-            valid = keys.length > 0 && keys.every(k => window.EQIMG && window.EQIMG[k]);
-          } else if (name === 'equip_thumb') {
-            valid = !!(window.EQUIP_THUMB && Object.keys(window.EQUIP_THUMB).length);
-          } else if (name === 'equip_media') {
-            valid = !!(window.EQUIP_MEDIA && Object.keys(window.EQUIP_MEDIA).length);
-          }
-        } catch (e) { valid = false; }
-        finish(valid);
-      };
-      sc.onerror = () => finish(false);
-      document.head.appendChild(sc);
-    } catch (e) { res(false); }
-  });
-
-  // النسخة المحلية تفتح فوراً. التحديث يجلب نسخة السيرفر ويتأكد منها ويحفظها قبل اعتمادها.
-  // علامة إن ملف اتقرأ/اتنزّل على الموبايل قبل كده (عشان الزرار ما يظهرش من غير داعي)
-  const okfSet = nm => { try { localStorage.setItem('okf_' + nm, '1'); localStorage.removeItem('failf_' + nm); } catch (e) { } };
-  const failfSet = nm => { try { localStorage.setItem('failf_' + nm, String(Date.now())); } catch (e) { } };
-  const okfGet = nm => { try { return localStorage.getItem('okf_' + nm) === '1'; } catch (e) { return false; } };
-  const failfGet = nm => { try { return !!localStorage.getItem('failf_' + nm); } catch (e) { return false; } };
-
-  // ---------- v437: صور الكتالوج على السيرفر (catalog/<hash>.webp) ----------
-  // مفيش ملفات جديدة يرفعها محمد: الصور بتتقرا من الملفات القديمة اللي في الريبو
-  // (cat_img_0..8.js + equip_thumb.js + equip_media.js)، وبعدين التطبيق بيرفعها مرة واحدة
-  // بجلسة المستخدم على Storage. بعد كده بيقراها من السيرفر كصور عادية متكاشة.
-  const CAT_FLAG = 'catalogImgs', CAT_MAPK = 'catalogMap';
-  const CATMAP = { ver: '', thumb: {}, cat: {}, media: {} };
-  let CAT_ON = false, CAT_TRIED = false, CAT_BUSY = false, CAT_LOADING = null;
-  const catURL = h => h ? (((window.ERP_CONFIG || {}).SUPABASE_URL || '') + '/storage/v1/object/public/equip-img/catalog/' + h + '.webp') : '';
-  // هاش ثابت (FNV-1a 32bit مرتين) — نفس النتيجة على أي جهاز، ومحتاجش crypto.subtle
-  function hashBytes(bytes) {
-    let h1 = 0x811c9dc5, h2 = 0x01000193 ^ 0x5bd1e995;
-    for (let i = 0; i < bytes.length; i++) {
-      h1 ^= bytes[i]; h1 = (h1 + ((h1 << 1) + (h1 << 4) + (h1 << 7) + (h1 << 8) + (h1 << 24))) >>> 0;
-      h2 = (h2 ^ bytes[i]) >>> 0; h2 = Math.imul(h2, 16777619) >>> 0;
-    }
-    return (h1 >>> 0).toString(16).padStart(8, '0') + (h2 >>> 0).toString(16).padStart(8, '0');
-  }
-  function dataUrlBytes(u) {
-    const s2 = String(u || ''), i = s2.indexOf(',');
-    if (i < 0 || s2.indexOf('base64') < 0) return null;
-    try {
-      const bin = atob(s2.slice(i + 1).replace(/\s+/g, ''));
-      const out = new Uint8Array(bin.length);
-      for (let k = 0; k < bin.length; k++) out[k] = bin.charCodeAt(k);
-      return out;
-    } catch (e) { return null; }
-  }
-  const hashOfUrl = u => { const b = dataUrlBytes(u); return b ? hashBytes(b) : ''; };
-  const catNameOf = name => name === 'equip_thumb' ? 'thumb' : (name === 'equip_media' ? 'media' : (/^cat_img_(\d+)$/.test(name) ? 'cat_img_' + RegExp.$1 : ''));
-  // خرايط الصور بقت روابط سيرفر (أو بيانات الملفات القديمة لو الترحيل لسه ما حصلش)
-  function applyCatalog(name) {
-    const nm = catNameOf(name);
-    if (nm === 'thumb') {
-      const o = {}; for (const k in CATMAP.thumb) o[k] = catURL(CATMAP.thumb[k]);
-      if (Object.keys(o).length) { window.EQUIP_THUMB = o; return true; }
-      return false;
-    }
-    if (nm === 'media') {
-      const o = {};
-      for (const k in CATMAP.media) {
-        const e = CATMAP.media[k] || {}, r = {};
-        if (e.p) r.photo = catURL(e.p);
-        if (e.t) r.thumb = catURL(e.t);
-        if (e.g) r.gallery = e.g.map(catURL);
-        o[k] = r;
-      }
-      if (Object.keys(o).length) { window.EQUIP_MEDIA = o; return true; }
-      return false;
-    }
-    const m = CATMAP.cat[nm];
-    if (!m) return false;
-    const o = window.EQIMG || {};
-    for (const k in m) o[k] = catURL(m[k]);
-    window.EQIMG = o;
-    return true;
-  }
-  async function catalogLoad() {
-    if (CAT_LOADING) return CAT_LOADING;
-    CAT_LOADING = (async () => {
-      try {
-        let v = null;
-        try { v = await DB.getKV(CAT_MAPK); } catch (e) { v = null; }
-        if (!v || !v.ver) { const st = S().settings || {}; v = st[CAT_MAPK] || null; }
-        if (v && v.ver) {
-          CATMAP.ver = v.ver; CATMAP.thumb = v.thumb || {}; CATMAP.cat = v.cat || {}; CATMAP.media = v.media || {};
-          CAT_ON = true;
-        } else {
-          try { const f = await DB.getKV(CAT_FLAG); CAT_ON = (f === 'v437' || f === 'v438' || f === 'v439'); } catch (e) { const f2 = (S().settings || {})[CAT_FLAG]; CAT_ON = (f2 === 'v437' || f2 === 'v438' || f2 === 'v439'); }
-        }
-      } catch (e) { CAT_ON = false; }
-      return CAT_ON;
-    })();
-    return CAT_LOADING;
-  }
-  Q.catalogOn = () => CAT_ON;
-  Q.catalogLoad = catalogLoad;
-
-  // لو الترحيل خلص: بنبني الخرايط من السيرفر من غير ما نحمّل ملفات الصور القديمة خالص
-  const mediaTextLegacy = async (name, quiet, force) => {
-      const key = 'img_' + name;
-      let txt = null;
-      if (!force) {
-        try { txt = (window.DB && DB.kvGet) ? await DB.kvGet(key) : null; } catch (e) { }
-      }
-      if (txt) {
-        try { if (await runScriptText(txt, name)) { okfSet(name); return true; } } catch (e) { }
-      }
-      // الطريق الأساسي: <script src> عادي — المتصفح بيحفظه، والـService Worker بيخزّنه، فبيشتغل أوفلاين.
-      // (الطريقة القديمة كانت بتنزّل الملف نص وتعمل له eval وتحفظه في IndexedDB — ولو الحفظ رجع false الصور ما كانتش بتظهر)
-      try {
-        const u1 = IMG_BASE + name + '.js' + (force ? ('?v=' + Date.now()) : '');
-        if (await loadScript(u1)) {
-          okfSet(name);
-          // نسخة دائمة على الموبايل في IndexedDB — مش مربوطة بكاش الـService Worker،
-          // فالصور تفضل أوفلاين حتى لو الكاش اتمسح أو الـSW مش مسيطر
-          try {
-            const r0 = await fetch(u1, { cache: 'force-cache' });
-            if (r0 && r0.ok) {
-              const t0 = await r0.text();
-              if (t0 && window.DB && DB.kvPut) await DB.kvPut(key, t0);
-            }
-          } catch (e) { }
-          return true;
-        }
-      } catch (e) { }
-      // مفيش نت وقت التحديث؟ نرجع لآخر نسخة سليمة محفوظة بدل ما نسيب الصور فاضية
-      if (force) {
-        try {
-          const old = (window.DB && DB.kvGet) ? await DB.kvGet(key) : null;
-          if (old) { try { if (await runScriptText(old, name)) { okfSet(name); return true; } } catch (e) { } }
-        } catch (e) { }
-      }
-      try {
-        const r = await fetch(IMG_BASE + name + '.js', { cache: force ? 'no-store' : 'force-cache' });
-        if (!r.ok) throw new Error('http ' + r.status);
-        const total = +(r.headers.get('content-length') || 0);
-        if (!quiet && total) DL.add(0, total);
-        txt = await r.text();
-        if (!quiet) DL.add(txt.length, 0);
-        const ok = await runScriptText(txt, name);
-        if (!ok) return false;
-        if (window.DB && DB.kvPut) {
-          const saved = await DB.kvPut(key, txt);
-          if (saved === false) { failfSet(name); return false; }
-        }
-        okfSet(name);
-        return true;
-      } catch (e) { failfSet(name); return false; }
-    };
-
-    // طابور الصور الناقصة: بيتحفظ على الموبايل نفسه، فأي ملف فشل بيرجع لوحده
-    // (أول ما النت يرجع / أول ما البرنامج يفتح / كل شوية في الخلفية) من غير ما يدوس حاجة
-    const QKEY = 'imgq';
-    const qGet = async () => { try { const v = await DB.kvGet(QKEY); const a = v ? JSON.parse(v) : []; return Array.isArray(a) ? a : []; } catch (e) { return []; } };
-    const qSet = async a => { try { await DB.kvPut(QKEY, JSON.stringify(a)); } catch (e) { } };
-    const qAdd = async nm => { try { const a = await qGet(); if (a.indexOf(nm) < 0) { a.push(nm); await qSet(a); } } catch (e) { } };
-    const qDel = async nm => { try { const a = await qGet(); const i = a.indexOf(nm); if (i >= 0) { a.splice(i, 1); await qSet(a); } } catch (e) { } };
-  Q.mediaText = async (name, quiet, force) => {
-    try {
-      await catalogLoad();
-      if (CAT_ON && applyCatalog(name)) { okfSet(name); return true; }
-    } catch (e) { }
-    return mediaTextLegacy(name, quiet, force);
-  };
-  // فحص نسخ الصور على السيرفر اتشال — الباكيت/الملفات ليها كاش، والتحديث بييجي مع نسخة التطبيق
-  Q.mediaCheck = force => Promise.resolve();
-
-  // الترحيل: بياخد كل صورة من الملفات القديمة، يرفعها catalog/<hash>.webp بجلسة المستخدم،
-  // وبعد ما يتأكد إن كلها اترفعت بيحفظ الخريطة ويعلّم الترحيل. أول رفض صلاحية بيوقف فورًا.
-  // الرفع في الخلفية: لو الـAPK فيه الجسر (BgUpload v2) بنمرر له الطابور وهو بيكمّل
-  // والخدمة شغالة حتى لو الشاشة قفلت أو التطبيق راح للخلفية.
-  const nativeUp = () => {
-    try { return !!(window.MakhzanUp && typeof MakhzanUp.ver === 'function' && MakhzanUp.ver() >= 2 && typeof MakhzanUp.queue === 'function'); } catch (e) { return false; }
-  };
-  Q.nativeUp = nativeUp;
-  const nativeStatus = () => { try { return JSON.parse(MakhzanUp.status() || '{}') || {}; } catch (e) { return {}; } };
-  async function drainNative(limitMs) {
-    const t0 = Date.now();
-    for (;;) {
-      await sleepMs(2500);
-      const st = nativeStatus();
-      if (!(+st.pending || 0)) return true;
-      if (Date.now() - t0 > (limitMs || 180000)) return false;
-    }
-  }
-
-  // ---------- v438: ترحيل resumable ----------
-  // التقدّم بيتحفظ على الموبايل (قائمة اللي اترفع)، والموجود على السيرفر بيتخطى بـHEAD،
-  // ولما الشاشة تخف بنوقف بهدوء ونكمّل لما ترجع.
-  const CATPROG = 'sg_cat_prog', CATSCAN = 'sg_cat_scan';
-  const progGet = () => { try { return JSON.parse(localStorage.getItem(CATPROG) || 'null') || null; } catch (e) { return null; } };
-  const progSet = o => { try { o ? localStorage.setItem(CATPROG, JSON.stringify(o)) : localStorage.removeItem(CATPROG); } catch (e) { } };
-  const sleepMs = ms => new Promise(r => setTimeout(r, ms));
-  async function headOK(h) {
-    try {
-      const r = await fetch(catURL(h), { method: 'HEAD', cache: 'no-store' });
-      return !!(r && r.ok);
-    } catch (e) { return false; }
-  }
-  // فحص سريع بالتوازي: بيعلّم اللي موجود على السيرفر خلاص
-  async function headScan(hashes, doneSet, onp) {
-    let i = 0, found = 0;
-    const workers = Array.from({ length: 8 }, async () => {
-      for (;;) {
-        const k = i++; if (k >= hashes.length) return;
-        const h = hashes[k];
-        if (doneSet[h]) continue;
-        if (await headOK(h)) { doneSet[h] = 1; found++; try { onp && onp({ phase: 'scan', done: Object.keys(doneSet).length, total: hashes.length }); } catch (e) { } }
-      }
-    });
-    await Promise.all(workers);
-    return found;
-  }
-  // عدّاد مستقل: بنسأل السيرفر عن عدد الملفات اللي تحت catalog/ (مش بنعدّ عندنا)
-  async function catalogCount() {
-    try {
-      const C = window.ERP_CONFIG || {};
-      const call = async prefix => {
-        const r = await fetch(C.SUPABASE_URL + '/storage/v1/object/list/equip-img', {
-          method: 'POST', cache: 'no-store',
-          headers: { apikey: C.SUPABASE_ANON_KEY, Authorization: 'Bearer ' + C.SUPABASE_ANON_KEY, 'Content-Type': 'application/json' },
-          body: JSON.stringify({ prefix: prefix, limit: 1000, offset: 0 })
-        });
-        if (!r || !r.ok) return -1;
-        const j = await r.json();
-        if (!Array.isArray(j)) return -1;
-        return j.filter(o => o && /\.webp$/i.test(String(o.name || ''))).length;
-      };
-      let n = await call('catalog/');
-      if (n <= 0) n = await call('catalog');
-      return n;
-    } catch (e) { return -1; }
-  }
-  Q.catalogCount = catalogCount;
-
-  Q.catalogMigrate = async function (onp, opt) {
-    if (CAT_BUSY) return { ok: false, busy: true };
-    CAT_BUSY = true;
-    try {
-      const names = ['equip_thumb', 'equip_media'].concat(IMG_SECS.map((_, k) => 'cat_img_' + k));
-      const map = { ver: 'v439', thumb: {}, cat: {}, media: {} };
-      const plan = [];
-      for (const nm of names) {
-        const ok = await mediaTextLegacy(nm, true, false);
-        if (!ok) continue;
-        if (nm === 'equip_thumb') {
-          for (const k in (window.EQUIP_THUMB || {})) { const h = hashOfUrl(window.EQUIP_THUMB[k]); if (h) { map.thumb[k] = h; plan.push([h, window.EQUIP_THUMB[k]]); } }
-        } else if (nm === 'equip_media') {
-          for (const k in (window.EQUIP_MEDIA || {})) {
-            const e = window.EQUIP_MEDIA[k] || {}, o = {};
-            if (e.photo) { const h = hashOfUrl(e.photo); if (h) { o.p = h; plan.push([h, e.photo]); } }
-            if (e.thumb) { const h = hashOfUrl(e.thumb); if (h) { o.t = h; plan.push([h, e.thumb]); } }
-            if (Array.isArray(e.gallery) && e.gallery.length) { o.g = e.gallery.map(g => { const h = hashOfUrl(g); if (h) plan.push([h, g]); return h; }).filter(Boolean); }
-            map.media[k] = o;
-          }
-        } else {
-          const o = {};
-          for (const k in (window.EQIMG || {})) {
-            const u = window.EQIMG[k]; if (!u) continue;
-            const h = hashOfUrl(u); if (!h) continue;
-            o[k] = h; plan.push([h, u]);
-          }
-          map.cat[nm] = o;
-        }
-      }
-      const seen = Object.create(null), uniq = [];
-      for (const it of plan) { if (seen[it[0]]) continue; seen[it[0]] = 1; uniq.push(it); }
-      const total = uniq.length;
-      if (!total) return { ok: false, err: 'no images' };
-      const hashes = uniq.map(x => x[0]);
-      const byHash = Object.create(null);
-      uniq.forEach(([h, u]) => { byHash[h] = u; });
-
-      // (1) الحقيقة من السيرفر: بنسأل عن كل صورة، مش بنصدّق التقدّم المحفوظ ولا نتيجة الرفع
-      const doneSet = Object.create(null);
-      try { await headScan(hashes, doneSet, onp); } catch (e) { }
-      const persist = () => progSet({ done: Object.keys(doneSet), total: total, ts: Date.now() });
-      persist();
-      try { onp && onp({ phase: 'scan', done: Object.keys(doneSet).length, total: total }); } catch (e) { }
-
-      let blocked = '', paused = false, fail = 0, consecFail = 0;
-      // (2) الجسر موجود؟ طابور native على دفعات، وبعد كل دفعة تحقق فعلي
-      if (nativeUp()) {
-        try {
-          const todo = uniq.filter(x => !doneSet[x[0]]);
-          for (let i = 0; i < todo.length; i += 60) {
-            const chunk = todo.slice(i, i + 60);
-            let tok = ''; try { tok = await DB.sessionToken(); } catch (e) { tok = ''; }
-            let ref = ''; try { ref = await DB.refreshToken(); } catch (e) { ref = ''; }
-            for (const [h, u] of chunk) {
-              const b64 = String(u).split(',')[1] || '';
-              if (!b64) continue;
-              try { MakhzanUp.queue('catalog/' + h + '.webp', b64, (window.ERP_CONFIG || {}).SUPABASE_URL, (window.ERP_CONFIG || {}).SUPABASE_ANON_KEY, tok, ref); } catch (e) { }
-            }
-            await drainNative(240000);
-            await headScan(chunk.map(x => x[0]), doneSet, onp);
-            persist();
-          }
-        } catch (e) { }
-      }
-      // (3) اللي لسه ناقص: رفع من الصفحة + تأكيد HEAD لكل صورة
-      for (const [h, u] of uniq) {
-        if (doneSet[h]) continue;
-        if (document.hidden && !(opt && opt.force)) { paused = true; break; }
-        const bytes = dataUrlBytes(u);
-        if (!bytes) { fail++; continue; }
-        let ok = false, err = '';
-        for (let attempt = 0; attempt < 2 && !ok; attempt++) {
-          try { await DB.upRaw('catalog/' + h + '.webp', new Blob([bytes], { type: 'image/webp' })); ok = true; }
-          catch (x) {
-            err = String((x && x.message) || x || '');
-            if (/403|401|policy|row-level|unauthor|jwt|permission/i.test(err)) { blocked = err; break; }
-            if (/429|too many|rate/i.test(err) && attempt < 1) { await sleepMs(2000 * (attempt + 1)); continue; }
-            if (attempt < 1) { await sleepMs(800 * (attempt + 1)); continue; }
-          }
-        }
-        if (blocked) break;
-        // «نجح» مش معناها وصل: بنتأكد من الملف نفسه على السيرفر
-        if (ok && await headOK(h)) { doneSet[h] = 1; consecFail = 0; if (Object.keys(doneSet).length % 5 === 0) persist(); }
-        else { fail++; consecFail++; }
-        // لو الرفع بيفشل ورا بعضه (صلاحية/شبكة)، ما نفضلش نحاول 652 مرة
-        if (consecFail >= 8) { blocked = blocked || 'upload keeps failing'; break; }
-        try { onp && onp({ phase: 'upload', done: Object.keys(doneSet).length, total: total, fail: fail }); } catch (e) { }
-      }
-      persist();
-
-      // (4) تحقق نهائي مستقل: HEAD لكل الصور + عدّ من السيرفر نفسه
-      const verified = Object.create(null);
-      try { await headScan(hashes, verified, onp); } catch (e) { }
-      const vcount = Object.keys(verified).length;
-      let srv = -1;
-      try { srv = await catalogCount(); } catch (e) { srv = -1; }
-      progSet({ done: Object.keys(verified), total: total, ts: Date.now(), srv: srv });
-
-      if (blocked) return { ok: false, blocked: blocked, done: vcount, total: total, fail: fail, srv: srv };
-      if (paused) return { ok: false, paused: true, done: vcount, total: total, fail: fail, srv: srv };
-      // ما نعلّمش غير لما كل الـ652 يتأكدوا موجودين — ولو عدّ السيرفر متاح لازم يطابق كمان
-      if (vcount < total) return { ok: false, done: vcount, total: total, fail: fail, srv: srv };
-      if (srv >= 0 && srv < total) return { ok: false, done: vcount, total: total, fail: fail, srv: srv, countMismatch: true };
-
-      let saved = false;
-      try { saved = await DB.setKV(CAT_MAPK, map); } catch (e) { saved = false; }
-      try { const f2 = await DB.setKV(CAT_FLAG, 'v439'); if (!f2) saved = false; } catch (e) { saved = false; }
-      if (!saved) {
-        try { const st = Object.assign({}, S().settings || {}); st[CAT_MAPK] = map; st[CAT_FLAG] = 'v439'; S().settings = st; await DB.saveSettings(st); saved = true; } catch (e) { saved = false; }
-      }
-      if (saved) {
-        CATMAP.ver = map.ver; CATMAP.thumb = map.thumb; CATMAP.cat = map.cat; CATMAP.media = map.media;
-        CAT_ON = true; progSet(null);
-        try { applyCatalog('equip_thumb'); applyCatalog('equip_media'); for (const nm in map.cat) applyCatalog(nm); } catch (e) { }
-      }
-      return { ok: !!saved, done: vcount, total: total, fail: fail, srv: srv };
-    } catch (e) {
-      return { ok: false, err: String((e && e.message) || e) };
-    } finally { CAT_BUSY = false; }
-  };
-
-  // إكمال الترحيل من مكانه (بينادى من شريط التقدّم أو لما الشاشة ترجع)
-  Q.catalogResume = async function () {
-    if (CAT_BUSY) return { ok: false, busy: true };
-    const onp = p => { try { window.A && A.catBar && A.catBar('run', p.done, p.total); } catch (e) { } };
-    const r = await Q.catalogMigrate(onp, { force: true });
-    try {
-      if (window.A && A.catBar) {
-        if (r.ok) A.catBar('done', r.total, r.total);
-        else if (r.blocked) A.catBar('fail', r.done, r.total, 'الصلاحية رفضت الرفع');
-        else if (r.paused) A.catBar('paused', r.done, r.total);
-        else A.catBar('fail', r.done || 0, r.total || 0, '');
-      }
-    } catch (e) { }
-    return r;
-  };
-
-  Q.catalogAuto = async function () {
-    if (CAT_TRIED) return;
-    CAT_TRIED = true;
-    try {
-      await catalogLoad();
-      if (CAT_ON) return;
-      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
-      if (window.DB && DB.offline && DB.offline()) return;
-      const last = +(localStorage.getItem('sg_cat_try') || 0);
-      if (last && Date.now() - last < 6 * 3600 * 1000) return;
-      localStorage.setItem('sg_cat_try', String(Date.now()));
-      const r = await Q.catalogMigrate(p => { try { if (window.A && A.catBar) A.catBar('run', p.done, p.total); } catch (e) { } });
-      try {
-        if (r.ok) { try { if (window.A && A.catBar) A.catBar('done', r.total, r.total); } catch (e) { } H().toast('خلص رفع صور الكتالوج ✓', 8000); }
-        else if (r.blocked) H().toast('الصلاحية رفضت رفع الصور — الصور شغالة من نسخة التطبيق', 8000);
-        else if (r.paused && window.A && A.catBar) A.catBar('paused', r.done, r.total);
-      } catch (e) { }
-    } catch (e) { }
-  };
-  // fallback: أي صورة كتالوج مش موجودة على السيرفر ترجع لنسخة الملف القديم
-  try {
-    document.addEventListener('error', ev => {
-      const t = ev.target;
-      if (!t || t.tagName !== 'IMG') return;
-      const m = /\/catalog\/([0-9a-f]{8,})\.webp/.exec(String(t.src || ''));
-      if (!m) return;
-      const h = m[1];
-      try {
-        for (const k in CATMAP.thumb) if (CATMAP.thumb[k] === h && window.EQUIP_THUMB && window.EQUIP_THUMB[k] && window.EQUIP_THUMB[k].indexOf('data:') === 0) { t.src = window.EQUIP_THUMB[k]; return; }
-        for (const nm in CATMAP.cat) { const e = CATMAP.cat[nm]; for (const k in e) if (e[k] === h) { const u = (window.EQIMG || {})[k]; if (u && u.indexOf('data:') === 0) { t.src = u; return; } mediaTextLegacy(nm, true, false).then(() => { const u2 = (window.EQIMG || {})[k]; if (u2) t.src = u2; }).catch(() => { }); return; } }
-      } catch (x) { }
-    }, true);
-  } catch (e) { }
-
-  // بيعيد تنزيل اللي فشل لحد ما ينزل: أول ما النت يرجع، أول ما البرنامج يفتح، وبعدها كل شوية
-  let QRUN = false;
-  Q.retryMissing = async () => {
-    if (QRUN) return; QRUN = true;
-    try {
-      let wait = 0;
-      for (let round = 0; round < 10; round++) {
-        const q = await qGet();
-        if (!q.length) break;
-        if (navigator.onLine === false) { await new Promise(r => setTimeout(r, 4000)); continue; }
-        for (const nm of q) {
-          let ok = false;
-          try { ok = await Q.mediaText(nm, true); } catch (e) { }
-          if (!ok) continue;
-          await qDel(nm);
-          if (nm.indexOf('cat_img_') === 0) { try { Q.patchImgs(); } catch (e) { } }
-          if (nm === 'equip_thumb') { try { applyMedia(TH(), false); } catch (e) { } }
-          if (nm === 'equip_media') { try { applyMedia(window.EQUIP_MEDIA, true); } catch (e) { } }
-        }
-        if (!(await qGet()).length) break;
-        wait = Math.min(60000, wait ? wait * 2 : 5000);
-        await new Promise(r => setTimeout(r, wait));
-      }
-    } finally { QRUN = false; }
-  };
-  try { window.addEventListener('online', () => { try { Q.retryMissing(); } catch (x) { } }); } catch (x) { }
-  try { document.addEventListener('visibilitychange', () => { if (!document.hidden) { try { Q.retryMissing(); } catch (x) { } } }); } catch (x) { }
-
-  Q.loadImg = (n, quiet, force) => {
-    if (IMG_P[n] && !force) return IMG_P[n];
-    IMG_P[n] = (async () => {
-      let ok = false;
-      // ٣ محاولات: النت بيفصل ويرجع، والملف اللي فشل مايخليش الصنف من غير صورة للأبد
-      for (let k = 0; k < 3 && !ok; k++) {
-        try {
-          if (!quiet) DL.start();
-          ok = await Q.mediaText('cat_img_' + n, quiet, force);
-          if (ok) { try { Q.patchImgs(); } catch (x) { } }
-        } catch (e) { }
-        if (!ok) await new Promise(r => setTimeout(r, 900 * (k + 1)));
-      }
-      if (!ok) { delete IMG_P[n]; Q._miss = (Q._miss || 0) + 1; try { await qAdd('cat_img_' + n); } catch (e) { } }
-      else { try { await qDel('cat_img_' + n); } catch (e) { } }
-      if (!quiet) DL.done();
-      return ok;
-    })();
-    return IMG_P[n];
-  };
-
-  // photos of catalog items come from cat_img_N.js: put them onto the rows and the drawn cards in place (no re-render)
-  let PT = 0;
-  Q.patchImgs = () => {
-    const M = window.EQIMG || {};
-    const rows = (S() && S().equip) || [];
-    const ch = [];
-    rows.forEach(r => {
-      if (r.seed_key && r.is_builtin && M[r.seed_key]) {
-        // اللي شال صورته ما ينزلوش صور الكتالوج تاني (لا في الصف ولا في الكارت)
-        if (NOPH_R(r)) { r.img_full = ''; r.img_inline = ''; r.pend = false; return; }
-        r.img_full = M[r.seed_key];
-        // لو ملف الكتالوج اتحدّث، الصورة القديمة بتتستبدل — بس مش لو المعدة ليها صورة من عند محمد
-        if (!r.image_path && r.img_inline !== M[r.seed_key]) { r.img_inline = M[r.seed_key]; r.pend = false; ch.push(r); }
-      }
-    });
-    if (!ch.length) { try { Q.dlSync(); } catch (x) { } return; }
-    const ids = new Set(ch.map(r => r.id));
-    // الكروت مبتاخدش صور الكتالوج — الصور بتتحدّث في صفوف البيانات بس
-    clearTimeout(PT);
-    PT = setTimeout(() => {
-      const ap = document.getElementById('app');
-      if (ap && location.hash === '#/items' && !MQ && !SEC && !(Q._more && Q._more.n > 20)) {
-        try { const nv = ap.querySelector(':scope > .nav'); let h = ap.innerHTML; if (nv) h = h.replace(nv.outerHTML, ''); if (h.length < 300000 && ap.querySelector('#eql')) { localStorage.setItem(SNAP, h); ap.__eqHtml = h; } } catch (x) { }
-      }
-    }, 500);
-    if (/^#\/equip\/[^/]+$/.test(location.hash)) { try { const id = location.hash.split('/')[2]; if (ids.has(id)) view(id); } catch (x) { } }
-    // الزرار بيقرر يظهر ولا لأ بعد أي تحديث للكروت
-    try { Q.dlSync(); } catch (x) { }
-  };
-
-  Q.loadAllImgs = async () => {
-    if (!window.EQUIP_SEED2) return;
-    const N = IMG_SECS.length;
-    let tot = 0;
-    for (let k = 0; k < N; k++) { try { const r = await fetch(IMG_BASE + 'cat_img_' + k + '.js', { method: 'HEAD', cache: 'force-cache' }); tot += +(r.headers.get('content-length') || 0); } catch (e) { } }
-    DL.start(); DL.reset(tot);
-    for (let k = 0; k < N; k++) await Q.loadImg(k, true);
-    DL.done();
-  };
-  // تحميل ملف سكربت عادي (المصغّرات والصور الكاملة)
-  const loadScript = (url) => new Promise(res => {
-    const sc = document.createElement('script');
-    sc.src = url; sc.onload = () => res(true); sc.onerror = () => res(false);
-    document.head.appendChild(sc);
-  });
-
-  const DL_ICON = '<svg width=18 height=18 viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11"/><path d="M7 11l5 5 5-5"/><path d="M5 20h14"/></svg>';
-  // الزرار: دايرة بحلقة تقدّم حوالينها — الأيقونة تفضل في النص والنسبة بتحوطها
-  const DL_R = 20, DL_C = 2 * Math.PI * DL_R;
-  const dlPaint = (pct, done) => {
-    const b = document.getElementById('dlbtn'); if (!b) return;
-    b.style.display = 'flex'; b.style.opacity = '1'; b.style.transform = 'scale(1)';
-    const p = pct == null ? null : Math.max(0, Math.min(100, pct | 0));
-    const ringCol = done ? '#9AD9B4' : '#F5B942';
-    const trackCol = done ? '#0E7A44' : '#DCE2EC';
-    const frac = done ? 1 : (p == null ? 0 : p / 100);
-    const off = DL_C * (1 - frac);
-    const inner = done
-      ? '<b style="font:800 15px/1 system-ui,-apple-system,sans-serif;color:#fff">\u2713</b>'
-      : (p == null
-        ? DL_ICON
-        : '<b style="font:800 11px/1 system-ui,-apple-system,sans-serif;letter-spacing:-.3px;color:#fff">' + p + '%</b>');
-    b.style.background = done ? '#0E7A44' : '#0F1B2D';
-    b.style.color = done ? '#fff' : '#F5B942';
-    b.innerHTML = '<svg width="48" height="48" viewBox="0 0 48 48" style="position:absolute;left:-2px;top:-2px;transform:rotate(-90deg);pointer-events:none">'
-      + '<circle cx="24" cy="24" r="' + DL_R + '" fill="none" stroke="' + trackCol + '" stroke-width="3"/>'
-      + '<circle cx="24" cy="24" r="' + DL_R + '" fill="none" stroke="' + ringCol + '" stroke-width="3" stroke-linecap="round" stroke-dasharray="' + DL_C.toFixed(1) + '" stroke-dashoffset="' + off.toFixed(1) + '" style="transition:stroke-dashoffset .18s linear"/>'
-      + '</svg>' + inner;
-  };
-  const dlBtn = pct => dlPaint(pct, false);
-  // ظهور الزرار: بس لما يبقى فيه صور لسه ناقصة فعلاً (بعد ما محاولة تحميل الصور تخلص)
-  // الزرار بيعمل شغله مرة واحدة بس: بعد أول تحميل كامل بيختفي وما يرجعش تاني
-  const DLDONE_K = 'sg_dl_done';
-  const dlIsDone = () => { try { return localStorage.getItem(DLDONE_K) === '1'; } catch (x) { return false; } };
-  const dlSetDone = () => { try { localStorage.setItem(DLDONE_K, '1'); } catch (x) { } };
-  Q.dlSync = () => {
-    const b = document.getElementById('dlbtn'); if (!b) return;
-    try { if (window.EQUIP_THUMB) okfSet('equip_thumb'); if (window.EQUIP_MEDIA) okfSet('equip_media'); } catch (e) { }
-    // ممنوع يخفي الزرار وهو بينزّل أو وهو بيعرض علامة الصح — كان بيخفيه في النص فالنسبة والصح ما بيتشافوش
-    if (DLALL) return;
-    if (b.dataset && b.dataset.done === '1') return;
-    // لسه مفيش معدات محمّلة؟ نستنى ونشوف تاني بدل ما نخفي الزرار نهائي
-    try { if (!(S().equip || []).length) { setTimeout(() => { try { Q.dlSync(); } catch (x) { } }, 1200); return; } } catch (x) { }
-    // الزرار بيظهر بس لو فيه صور لسه مش متحمّلة على الموبايل، وبيختفي أول ما تنزل
-    let need = false;
-    try {
-      need = (S().equip || []).some(r => {
-        if (!r) return false;
-        const ph = PH(r);
-        if (!ph.length) return false;
-        // صورة فشلت قبل كده ما نرجعش نزنّ عليها كل شوية — بترجع بس لو الصورة اتغيرت
-        const savedPath = DB.phIdPath ? DB.phIdPath(r.id) : '';
-        if (DB.phFailGet && DB.phFailGet(r.id) && (!savedPath || savedPath === ph[0])) return false;
-        return !((DB.phIdGet && DB.phIdGet(r.id, ph[0])) || (DB.phOkGet && DB.phOkGet(r.id)));
-      });
-    } catch (e) { }
-    // ملفات الكتالوج: الزرار يظهر بس لو فيه ملف فعلاً لسه ما نزلش على الموبايل (ومش فاشل قبل كده)
-    try {
-      if (!need) {
-        const miss = nm => !okfGet(nm) && !failfGet(nm);
-        if (miss('equip_thumb') || miss('equip_media')) need = true;
-        else { for (let k = 0; k < IMG_SECS.length; k++) { if (miss('cat_img_' + k)) { need = true; break; } } }
-      }
-    } catch (e) { }
-    if (!need) {
-      // مفيش حاجة ننزّلها خلاص؟ يبقى الشغل خلص وما نرجّعش الزرار تاني
-      try { if ((S().equip || []).length) dlSetDone(); } catch (x) { }
-      b.style.display = 'none'; return;
-    }
-    b.style.display = 'flex'; b.style.opacity = '1'; b.style.transform = 'scale(1)';
-  };
-  // خلص تحميل: علامة صح، وبعدها الزرار يختفي بحركة ناعمة
-  const dlDone = id => {
-    const b = document.getElementById(id); if (!b) return;
-    try { b.dataset.done = '1'; } catch (x) { }
-    try { dlPaint(100, true); } catch (x) { }
-    setTimeout(() => {
-      b.style.transition = 'transform .42s cubic-bezier(.4,0,.2,1),opacity .42s ease';
-      b.style.transform = 'scale(.35)'; b.style.opacity = '0';
-      setTimeout(() => { b.style.display = 'none'; }, 430);
-    }, 900);
-  };
-  // تحميل ملف كبير مع متابعة البايتات اللي نزلت (عشان النسبة تتحرك من أول لحظة)
-  const dlLoadScript = url => new Promise(res => {
-    (async () => {
-      try {
-        const r = await fetch(url, { cache: 'force-cache' });
-        if (!r.ok) throw new Error('http ' + r.status);
-        const chunks = [];
-        if (r.body && r.body.getReader) {
-          const rd = r.body.getReader();
-          for (; ;) { const x = await rd.read(); if (x.done) break; chunks.push(x.value); DL.add(x.value.length, 0); }
-        } else { const b = await r.arrayBuffer(); chunks.push(new Uint8Array(b)); DL.add(b.byteLength, 0); }
-        const u = URL.createObjectURL(new Blob(chunks, { type: 'text/javascript' }));
-        await new Promise(r2 => { const sc = document.createElement('script'); sc.src = u; sc.onload = r2; sc.onerror = r2; document.head.appendChild(sc); });
-        setTimeout(() => URL.revokeObjectURL(u), 2000);
-        res(true);
-      } catch (e) { res(false); }
-    })();
-  });
-
-  let DLALL = false;
-  // المعدات اللي ليها صور — الوحدة اللي بنعد بيها النسبة
   const NEEDROWS = () => (S().equip || []).filter(r => r && PH(r).length);
-  A.eqDlAll = () => G(async () => {
-    if (DLALL) return;
-    DLALL = true;
-    try {
-      Q._force = true;
-      // التحميل يبدأ في نفس اللحظة: الزرار والنسبة بيتحركوا قبل أي طلب شبكة
-      dlBtn(0); DL.mute(true); DL.fixed(true); DL.hook(dlBtn); DL.start();
-      // النسبة تتحرك من أول صورة، مش تقعد على 0.0 — والعدد بيشمل ملفات الكتالوج كمان
-      const UNITS = NEEDROWS().length + ((!window.EQUIP_THUMB) ? 1 : 0) + ((!window.EQUIP_MEDIA) ? 1 : 0) + IMG_SECS.length;
-      try { DL.reset(UNITS); } catch (e) { }
-      H().toast('بننزّل صور المخزن…', 2000);
-      // 1) إجمالي حجم اللي هننزّله (من ليستة الملفات على سوبابيز) عشان النسبة تطلع صح من أولها لآخرها
-      let tot = 0;
-      const needT = !window.EQUIP_THUMB, needM = !window.EQUIP_MEDIA;
-      // الحجم الكلي بييجي في الخلفية؛ التحميل مش بيستناه
-      const sizeJob = (async () => {
-        try {
-          const C = window.ERP_CONFIG || {}, K = C.SUPABASE_ANON_KEY, SB = C.SUPABASE_URL;
-          const r = await fetch(SB + '/storage/v1/object/list/equip-img', { method: 'POST', headers: { apikey: K, Authorization: 'Bearer ' + K, 'Content-Type': 'application/json' }, body: JSON.stringify({ prefix: '', limit: 200 }) });
-          const j = await r.json(), sz = {};
-          (j || []).forEach(o => { sz[o.name] = ((o.metadata || {}).size) || 0; });
-          if (needT) tot += sz['equip_thumb.js'] || 0;
-          if (needM) tot += sz['equip_media.js'] || 0;
-          for (let k = 0; k < IMG_SECS.length; k++) if (!IMG_P[k]) tot += sz['cat_img_' + k + '.js'] || 0;
-          // في وضع الزرار بنعدّ ملفات مش بايتات، فما بنغيّرش الإجمالي هنا
-        } catch (e) { }
-      })();
-      // 1) صور المستخدم الأول — هي اللي بتخلي الشغل يشتغل أوفلاين
-      let phFail = 0, mediaFail = 0, catFail = 0;
-      try {
-        for (const r of NEEDROWS()) {
-          let ok = false;
-          for (const pp of PH(r)) { try { if (await withT(DB.photoLocal(pp), 15000)) ok = true; } catch (e) { } }
-          if (ok) { if (DB.phOkSet) { try { DB.phOkSet(r.id); } catch (e) { } } if (DB.phFailDel) { try { DB.phFailDel(r.id); } catch (e) { } } }
-          else { phFail++; if (DB.phFailSet) { try { DB.phFailSet(r.id); } catch (e) { } } }
-          try { DL.add(1, 0); } catch (e) { }
-        }
-      } catch (e) { }
-      try { Q.patchImgs(); } catch (e) { }
-      await sizeJob;
-      // 2) المصغّرات، وبعدها الصور الكاملة
-      // 3) ملفات الكتالوج — بتتحفظ على الموبايل وبتفضل لغاية ما يمسح الكاش
-      if (needT) { let o1 = false; try { o1 = await Q.mediaText('equip_thumb', true, true); } catch (e) { } if (o1) { try { applyMedia(TH(), false); } catch (e) { } } else { failfSet('equip_thumb'); mediaFail++; } try { DL.add(1, 0); } catch (e) { } }
-      if (needM) { let o2 = false; try { o2 = await Q.mediaText('equip_media', true, true); } catch (e) { } if (o2) { try { applyMedia(window.EQUIP_MEDIA, true); } catch (e) { } } else { failfSet('equip_media'); mediaFail++; } try { DL.add(1, 0); } catch (e) { } }
-      for (let k = 0; k < IMG_SECS.length; k++) { let okc = false; try { okc = await Q.loadImg(k, true, true); } catch (e) { } if (!okc) catFail++; try { DL.add(1, 0); } catch (e) { } }
-      try { if (/^#\/equip\/[^/]+$/.test(location.hash)) view(location.hash.split('/')[2]); } catch (e) { }
-      IMGS_SET(1);
-      DL.done();
-      // 100% وعلامة الصح و«خلص» بس لو كله نزل فعلاً. لو فيه فشل: مفيش 100% ومفيش علامة صح،
-      // والزرار يفضل ظاهر عشان يقدر يجرّب تاني (finally بينادي dlSync تاني).
-      const failN = phFail + mediaFail + catFail;
-      if (!failN) {
-        try { dlBtn(100); } catch (e) { }
-        await new Promise(r => setTimeout(r, 600));
-        dlDone('dlbtn');
-        dlSetDone();
-        H().toast('الصور نزلت وظهرت ✓', 4500);
-      } else {
-        // المستخدم طلب إن مفيش رسالة فشل من النوع ده خالص: مفيش أي توست هنا.
-        // بس برضه مفيش 100% ولا علامة صح، والزرار بيفضل ظاهر عشان يقدر يجرّب تاني.
-      }
-    } finally { DLALL = false; Q._force = false; DL.hook(null); DL.fixed(false); DL.mute(false); try { const _b = document.getElementById('dlbtn'); if (_b && _b.style.display !== 'none' && !(_b.dataset && _b.dataset.done === '1')) dlBtn(null); } catch (x) { } Q._dlSettled = true; try { Q.dlSync(); } catch (e) { } }
-  });
 
-  // photos (3MB) are a separate file: loaded in the background, then patched into the rows and the drawn cards in place
-  const TH = () => window.EQUIP_THUMB || {};
-  // بتلزق الصور في الصفوف وفي الكروت اللي على الشاشة من غير ما تعيد رسم التاب
-  const applyMedia = (M, full) => {
-    if (!M) return;
-    (S().equip || []).forEach(r => {
-      const m = r.seed_key && r.is_builtin && M[r.seed_key];
-      if (!m) return;
-      if (NOPH_R(r)) return;
-      if (full) {
-        if (typeof m === 'string') { r.img_inline = m; }
-        else {
-          if (m.photo) r.img_inline = m.photo;
-          if (m.thumb) r.img_thumb = m.thumb;
-          if (m.gallery) r.gallery = m.gallery;
-        }
-      } else {
-        r.img_inline = typeof m === 'string' ? m : (m.photo || r.img_inline);
-        if (typeof m === 'object' && m.thumb) r.img_thumb = m.thumb;
-      }
-      r.pend = false;
-    });
-    // (شيلنا لزق صور الكتالوج في الكروت من هنا كمان)
-    try { Q.dlSync(); } catch (x) { }
-  };
+  // v442: مفيش ملفات صور في التطبيق — كل صورة بتتحل من image_path بتاع الصف
+  Q.loadAllImgs = async () => { };
+  Q.media = () => Promise.resolve(false);
+  Q.patchImgs = () => { };
+  Q.mediaCheck = () => Promise.resolve();
+  Q.retryMissing = async () => { };
+  Q.loadImg = async () => true;
+  Q.secImgs = async () => { };
 
-  const media0 = () => Q._mp || (Q._mp = (async () => {
-    if (!(window.EQUIP_SEED || []).some(s => s.photo === 1 || s.photo === '1' || s.photo === true)) return;
-    // المصغّرات (390 كيلو) بتوصل الأول وبتظهر على طول، والصورة الكاملة (3 ميجا) بتيجي بعدها في الخلفية
-    const th = window.EQUIP_THUMB ? true : await Q.mediaText('equip_thumb');
-    if (!th) { Q._mp = null; try { qAdd('equip_thumb'); } catch (x) { } return; }
-    applyMedia(TH(), false);
-    const ap = document.getElementById('app');
-    if (ap && location.hash === '#/items' && !MQ && !SEC && !(Q._more && Q._more.n > 20)) {
-      try { const nv = ap.querySelector(':scope > .nav'); let h = ap.innerHTML; if (nv) h = h.replace(nv.outerHTML, ''); if (h.length < 300000 && ap.querySelector('#eql')) { localStorage.setItem(SNAP, h); ap.__eqHtml = h; } } catch (x) { }
-    }
-    if (/^#\/equip\/[^/]+$/.test(location.hash)) { try { view(location.hash.split('/')[2]); } catch (x) { } }
-    else if (location.hash !== '#/items' && !Q._cur) { try { Q._dry = true; await Q._main(); } catch (x) { } finally { Q._dry = false; } }
-  })());
-  // الصور بتتحمّل بس لو نزّلها قبل كده، أو لما يدوس الزرار
-  Q.media = () => {
-    const settle = () => { Q._dlSettled = true; try { Q.dlSync(); } catch (x) { } };
-    if (!(IMGS_ON() || Q._force)) { settle(); return Promise.resolve(false); }
-    return media0().then(r => { settle(); return r; }, () => { settle(); return false; });
-  };
-
-  let BG = false;
-
-  // بننزّل صور الكتالوج للأقسام اللي على الشاشة بس — مش الـ11 ملف كلهم مع كل فتحة
-  const secImgs = async (names) => {
-    if (!IMGS_ON() && !Q._force) return;
-    if (BG) return;
-    BG = true;
-    try {
-      const idx = [...new Set((names || []).map(n => IMG_SECS.indexOf(n)).filter(i => i >= 0))];
-      for (const n of idx) {
-        if (IMG_P[n]) continue;
-        try { await Q.loadImg(n); } catch (e) { }
-      }
-    } finally { BG = false; }
-  };
-  try { Q.secImgs = secImgs; } catch (e) { }
-
-  const bgImgs = async () => {
-    if (!IMGS_ON() && !Q._force) return;
-    if (BG) return;
-    BG = true;
-    try { await Q.mediaCheck(); } catch (x) { }
-    try { await Q.media(); } catch (x) { }
-
-    const order = IMG_SECS.map((_, n) => n).sort(
-      (a, b) => (IMG_SECS[a] === SEC ? -1 : 0) -
-        (IMG_SECS[b] === SEC ? -1 : 0)
-    );
-
-    Q._miss = 0;
-    for (const n of order) {
-      await Q.loadImg(n);
-      // no re-render here: each image file used to wipe and rebuild the shelf list (skeleton flash, lost taps)
-      await new Promise(r => setTimeout(r, 120));
-    }
-    BG = false;
-    Q._pass = 0;
-    // اللي فشل بيفضل في الطابور وبيرجع لوحده لحد ما ينزل — مفيش حد أقصى للمحاولات
-    if ((await qGet()).length) { try { Q.retryMissing(); } catch (x) { } }
-  };
-
-  // launch warm-up (after the first screen is drawn): load the data and save the shelf snapshot, so the very first open is instant
   Q.warm = async () => {
     try {
       // تخزين دائم: نطلب من الموبايل ما يمسحش صور المخزن لو المساحة قلت
       try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (x) { }
-      // ترحيل صور المعدات لمسارات حقيقية: مرة واحدة، في الخلفية، وهو داخل بحسابه
-      setTimeout(() => { try { Q.photoMigrate(true); } catch (x) { } }, 2500);
-      if (IMGS_ON() || Q._force) setTimeout(() => { try { Q.retryMissing(); } catch (x) { } }, 1200);
       if (Q._cur) return;
       let have = ''; try { have = localStorage.getItem(SNAP) || ''; } catch (x) { }
       if (have) { return; }   // v437: مفيش تحميل في الخلفية — الشاشة اللي محتاجة المعدات بتستناها
@@ -1516,7 +489,7 @@
   };
 
   Q._main = async function () {
-    if (window.EQUIP_SEED2 && SEC && (IMGS_ON() || Q._force)) { Q.loadImg(IMG_SECS.indexOf(SEC)); }
+
 
     // صور الأقسام بتتحمّل بعد ما الكروت ترسم — واللي عليها الدور بس
 
@@ -1572,7 +545,7 @@
     );
     // الصور اللي متخزنة على الموبايل بتوصل أسرع من رسم القايمة، فبتتلزق هنا بعد الرسم على طول.
     // (كانت بتتحمّل قبل ما الصفوف تتولد، فما كانتش بتتلزق على حاجة والقايمة تفضل من غير صور)
-    try { if (window.EQUIP_THUMB) applyMedia(TH(), false); } catch (x) { }
+
     try { Q.patchImgs(); } catch (x) { }
     Q.progressive();
   };
@@ -1903,7 +876,7 @@
     const seedG = !!(r.gallery && r.gallery.length);
     const g = seedG
       ? r.gallery.map(x => x.photo ? x : Object.assign({}, x, {
-          photo: (window.EQIMG || {})[x.key] || ''
+          photo: pubUrl(x.path || x.image_path || '')
         }))
       : (ins.length ? [{ label: 'صورة حقيقية', path: phs[0] }, { label: 'الأجزاء الداخلية', path: ins[0] }] : null);
 
@@ -1930,7 +903,7 @@
     const nm1 = e(r.name_ar).replace(/'/g, '');
     const q0 = qtyOf(r);
     const k0 = st.length ? Extras.stock(st[0]) : null;
-    const shelf = (k0 && k0.shelf) || '';
+    const shelf = String(r.shelf || '').trim() || (k0 && k0.shelf) || '';
     const pn = (st.length && st[0].part_no) || r.part_no || '';
     const sns = q0.sns || [];
     const net = q0.moved ? q0.net : 0;
@@ -2075,7 +1048,7 @@
     try {
       const it0 = r ? Q.stockOf(r)[0] : null;
       const sh0 = it0 ? (S().ids || S().item_ids || []).find(x => x.item_id === it0.id && x.kind === 'SHELF') : null;
-      EF._shelf0 = sh0 ? String(sh0.value || '') : '';
+      EF._shelf0 = String((r && r.shelf) || (sh0 ? sh0.value : '') || '');
       EF._shelf = EF._shelf0;
     } catch (x) { EF._shelf0 = EF._shelf = ''; }
     try { EF._qty = (r && !r.isNew) ? (qtyOf(r).net || '') : ''; } catch (x) { EF._qty = ''; }
@@ -2231,6 +1204,8 @@
     try { if (row.seed_key) SEED_NOPH_SET(row.seed_key, row.no_photo); } catch (x) { }
     delete row.isNew;
     delete row._qty;
+    // v442: الرف بقى على صف المعدة نفسه
+    if (EF._shelf != null) row.shelf = String(EF._shelf || '').trim();
     delete row._shelf;
     delete row._shelf0;
     delete row._oldPhoto;
@@ -2250,6 +1225,10 @@
         delete row.descr;
         savedRow = await DB.save(TB, row);
         _noDesc = true;
+      } else if (row.shelf != null && /shelf/i.test(m)) {
+        // العمود لسه ما اتعملش في الداتابيز: بنحفظ باقي الصف بدل ما الحفظ كله يفشل
+        delete row.shelf;
+        savedRow = await DB.save(TB, row);
       } else throw x;
     }
     // الصف المحفوظ بيتحط في الذاكرة على طول، فصفحة المعدة بتفتح بالصورة الجديدة
@@ -2448,9 +1427,8 @@
     const paint = (p, m) => { try { if (SPL) window.__splProg(p, m); } catch (e) { } try { if (msgEl) msgEl.textContent = m || ''; } catch (e) { } };
     // استنى لحد ما البرنامج يرسم شاشته الأولى عشان عدد الوحدات يطلع صح
     for (let i = 0; i < 120 && !window.__APP_UI; i++) await new Promise(r => setTimeout(r, 250));
-    const names = ['equip_thumb', 'equip_media'].concat(IMG_SECS.map((_, k) => 'cat_img_' + k));
     const rows = NEEDROWS();
-    const units = Math.max(1, names.length + rows.length);
+    const units = Math.max(1, rows.length);
     let done = 0, bad = 0;
     // النسبة الحقيقية: 100% بس لما كل الوحدات تنجح. أي فشل بيتعدّ، وأي وحدة ما خلصتش بتتحسب فاضلة.
     const pct = () => { const p = Math.round(done / units * 100); return (bad || done < units) ? Math.min(99, p) : 100; };
@@ -2458,14 +1436,6 @@
     paint(0, '');
     // التحميل بالتوازي (4 مع بعض) عشان أول فتحة تخلص بسرعة
     const jobs = [];
-    for (const nm of names) {
-      // اللي موجود على الموبايل خلاص مش بننزّله تاني — التحميل حقيقي بس للناقص
-      jobs.push(async () => {
-        if (okfGet(nm)) return true;
-        try { const ok = await Q.mediaText(nm, true, true); if (ok) { okfSet(nm); return true; } } catch (e) { }
-        return false;
-      });
-    }
     for (const r of rows) {
       jobs.push(async () => {
         const paths = PH(r);
@@ -2494,7 +1464,6 @@
     stopped = true;
     const left = Math.max(0, units - done);
     const missing = bad + left;
-    try { IMGS_SET(1); } catch (e) { }
     try { Q.patchImgs(); } catch (e) { }
     if (!missing) {
       try { localStorage.setItem(BOOTK, '1'); } catch (e) { }
@@ -2507,25 +1476,7 @@
     await new Promise(r => setTimeout(r, missing ? 900 : 500));
     // الفتح ما يعلّقش: الشاشة بتقفل في الحالتين
     try { (window.__splashFinish || window.__splashDone) && (window.__splashFinish || window.__splashDone)(); } catch (e) { }
-    try { Q.dlSync(); } catch (e) { }
   };
   setTimeout(() => { try { Q.bootLoad(); } catch (e) { } }, 900);
   setTimeout(() => { try { Q.catalogAuto(); } catch (e) { } }, 12000);
-
-  // مرة واحدة عند الفتح: لو ملفات الكتالوج محفوظة على الموبايل من قبل، نسجّل إنها موجودة (قراءة محلية، مفيش نت)
-  setTimeout(() => {
-    try {
-      (async () => {
-        const names = ['equip_thumb', 'equip_media'].concat(IMG_SECS.map((_, k) => 'cat_img_' + k));
-        for (const nm of names) {
-          if (okfGet(nm)) continue;
-          let has = false;
-          try { const v = await DB.kvGet('img_' + nm); has = !!v; } catch (e) { }
-          if (!has && window.caches) { try { const r = await caches.match(IMG_BASE + nm + '.js'); has = !!r; } catch (e) { } }
-          if (has) okfSet(nm);
-        }
-        try { Q.dlSync(); } catch (e) { }
-      })();
-    } catch (e) { }
-  }, 1500);
 })();

@@ -18,6 +18,7 @@ import android.os.PowerManager;
 import android.util.Base64;
 import android.webkit.JavascriptInterface;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.OutputStream;
@@ -53,12 +54,28 @@ public class BgUpload {
             sp.edit()
                     .putString("q" + n, o.toString())
                     .putInt("n", n)
-                    .putInt("pending", sp.getInt("pending", 0) + 1)
                     .putLong("pause", 0)
-                    .apply();
+                    .commit();
+            // v442: pending بيتحسب من العناصر الموجودة فعلًا — مفيش عدّاد بيفضل معلّق
+            sp.edit().putInt("pending", recount(sp)).apply();
             Intent i = new Intent(ctx, Svc.class);
             if (Build.VERSION.SDK_INT >= 26) ctx.startForegroundService(i);
             else ctx.startService(i);
+        } catch (Throwable t) { }
+    }
+
+    /** v442: الصفحة بتقول للجسر الجلسة الحقيقية اللي مسجّلة دلوقتي،
+     *  فالطابور بيرفع بالتوكن الشغال مش بتوكن قديم محفوظ مع الصورة. */
+    @JavascriptInterface
+    public void setSession(String access, String refresh) {
+        try {
+            if (access == null || access.length() == 0) return;
+            SharedPreferences sp = ctx.getSharedPreferences("upq", Context.MODE_PRIVATE);
+            sp.edit()
+                    .putString("sacc", access)
+                    .putString("sref", refresh == null ? "" : refresh)
+                    .putLong("sts", System.currentTimeMillis())
+                    .apply();
         } catch (Throwable t) { }
     }
 
@@ -71,7 +88,11 @@ public class BgUpload {
     public void kick() {
         try {
             SharedPreferences sp = ctx.getSharedPreferences("upq", Context.MODE_PRIVATE);
-            if (sp.getInt("pending", 0) <= 0) return;
+            // v442: pending يتحسب من الطابور الحقيقي، ولو مفيش عنصر جاهز دلوقتي مفيش خدمة ولا إشعار
+            int p = recount(sp);
+            sp.edit().putInt("pending", p).apply();
+            if (p <= 0) return;
+            if (!hasRunnable(sp)) return;   // كله في استنى دور — مش بنصحّي إشعار على الفاضي
             sp.edit().putLong("pause", 0).apply();
             Intent i = new Intent(ctx, Svc.class);
             if (Build.VERSION.SDK_INT >= 26) ctx.startForegroundService(i);
@@ -84,12 +105,14 @@ public class BgUpload {
         try {
             SharedPreferences sp = ctx.getSharedPreferences("upq", Context.MODE_PRIVATE);
             JSONObject r = new JSONObject();
-            r.put("pending", sp.getInt("pending", 0));
+            r.put("pending", recount(sp));
             r.put("pct", sp.getInt("pct", 0));
             r.put("err", lastErr(sp));
+            r.put("failed", failedCount(sp));
+            r.put("why", sp.getString("lastgive", ""));
             return r.toString();
         } catch (Throwable t) {
-            return "{\"pending\":0,\"pct\":0,\"err\":\"\"}";
+            return "{\"pending\":0,\"pct\":0,\"err\":\"\",\"failed\":0}";
         }
     }
 
@@ -119,9 +142,76 @@ public class BgUpload {
     static void drop(Context c, int idx) {
         try {
             SharedPreferences sp = c.getSharedPreferences("upq", Context.MODE_PRIVATE);
-            int p = sp.getInt("pending", 0) - 1;
-            sp.edit().remove("q" + idx).putInt("pending", Math.max(0, p)).putInt("pct", 0).apply();
+            sp.edit().remove("q" + idx).putInt("pct", 0).commit();
+            sp.edit().putInt("pending", recount(sp)).apply();
         } catch (Throwable t) { }
+    }
+
+    /** v442: عدد العناصر الفعلية في الطابور — هو مصدر الحقيقة للـpending. */
+    static int recount(SharedPreferences sp) {
+        int c = 0;
+        try {
+            int n = sp.getInt("n", 0);
+            for (int i = 1; i <= n; i++) {
+                try { if (sp.getString("q" + i, null) != null) c++; } catch (Throwable t) { }
+            }
+        } catch (Throwable t) { }
+        return c;
+    }
+
+    /** فيه عنصر جاهز للرفع دلوقتي (مش في استنى دور)؟ */
+    static boolean hasRunnable(SharedPreferences sp) {
+        try {
+            long now = System.currentTimeMillis();
+            int n = sp.getInt("n", 0);
+            for (int i = 1; i <= n; i++) {
+                String v = sp.getString("q" + i, null);
+                if (v == null) continue;
+                long at = 0;
+                try { at = new JSONObject(v).optLong("at", 0); } catch (Throwable t) { at = 0; }
+                if (at <= now) return true;
+            }
+        } catch (Throwable t) { }
+        return false;
+    }
+
+    /** صورة فشلت 5 مرات: بتتشال من الطابور واسمها بيتسجل في «failed» — مش بتترفع تاني،
+     *  ومفيش أي حاجة بتتمسح من الموبايل. */
+    static void giveUp(Context c, int idx, String name, String why) {
+        try {
+            SharedPreferences sp = c.getSharedPreferences("upq", Context.MODE_PRIVATE);
+            String nm = name == null ? "" : name;
+            if (nm.length() > 0) {
+                JSONArray a = null;
+                try { a = new JSONArray(sp.getString("failed", "[]")); } catch (Throwable t) { a = new JSONArray(); }
+                boolean has = false;
+                for (int i = 0; i < a.length(); i++) { try { if (nm.equals(a.optString(i, ""))) { has = true; break; } } catch (Throwable t) { } }
+                if (!has) a.put(nm);
+                while (a.length() > 200) { try { a.remove(0); } catch (Throwable t) { break; } }
+                sp.edit().putString("failed", a.toString()).apply();
+            }
+            sp.edit().putString("lastgive", (why == null ? "" : why)).apply();
+            sp.edit().remove("q" + idx).putInt("pct", 0).commit();
+            sp.edit().putInt("pending", recount(sp)).apply();
+        } catch (Throwable t) { }
+    }
+
+    /** التوكن الجديد بيتكتب في الجلسة المحفوظة كمان عشان باقي العناصر تستخدمه. */
+    static void saveSession(Context c, String access, String refresh) {
+        try {
+            if (access == null || access.length() == 0) return;
+            SharedPreferences sp = c.getSharedPreferences("upq", Context.MODE_PRIVATE);
+            sp.edit().putString("sacc", access)
+                    .putString("sref", refresh == null ? "" : refresh)
+                    .putLong("sts", System.currentTimeMillis()).apply();
+        } catch (Throwable t) { }
+    }
+
+    static int failedCount(SharedPreferences sp) {
+        try {
+            JSONArray a = new JSONArray(sp.getString("failed", "[]"));
+            return a.length();
+        } catch (Throwable t) { return 0; }
     }
 
     /* نتيجة محاولة الرفع */
@@ -417,14 +507,9 @@ public class BgUpload {
                         if (soonest < 0 || at < soonest) soonest = at;
                     }
                     if (idx < 0 || raw == null) {
-                        // مفيش عنصر جاهز دلوقتي: لو الطابور فاضي نخرج،
-                        // ولو فيه عناصر مستنية دورها بننام لحد أقرب ميعاد (بحد أقصى ساعة).
-                        if (soonest < 0) return;
-                        long sl = soonest - now;
-                        if (sl < 1000L) sl = 1000L;
-                        if (sl > 3600000L) sl = 3600000L;
-                        try { Thread.sleep(sl); } catch (Throwable t) { }
-                        continue;
+                        // v442: مفيش عنصر جاهز دلوقتي — الخدمة بتقف (والإشعار معاها)،
+                        // واللي في استنى دور بيرجع مع أول queue() أو kick().
+                        return;
                     }
                     Nof.setIdx(done + 1, done + Math.max(1, sp.getInt("pending", 0)));
                     int code = UP_NET;
@@ -437,17 +522,26 @@ public class BgUpload {
                         BgUpload.drop(c, idx);   // نجح، أو عنصر تالف مش مقروء
                         done = done + 1;
                     } else {
-                        // فشل: العنصر بيفضل في الطابور للأبد — مفيش إسقاط خالص.
-                        // بياخد ميعاد (at) بعيد، فباقي العناصر بتاخد دورها وهو مش بيعطلها،
-                        // ولما كله يستنى بننام لحد أقرب ميعاد بدل ما نلف على الفاضي.
+                        // فشل: العنصر بياخد ميعاد جاي، وبعد 5 محاولات بيتشال خلاص
+                        // (اسمه بيتسجل في «failed» ومش بيتجرّب تاني — ومفيش حاجة بتتمسح من الموبايل).
                         int tries = 0;
                         try { tries = o.optInt("try", 0) + 1; } catch (Throwable t) { }
-                        int w = waitSec(tries, code == UP_AUTH);
-                        try {
-                            o.put("try", tries);
-                            o.put("at", System.currentTimeMillis() + w * 1000L);
-                            sp.edit().putString("q" + idx, o.toString()).apply();
-                        } catch (Throwable t) { }
+                        boolean perm = false;
+                        try { perm = o.optBoolean("perm", false); } catch (Throwable t) { perm = false; }
+                        if (perm) {
+                            String nm = "", wy = "";
+                            try { nm = o.optString("name", ""); } catch (Throwable t) { nm = ""; }
+                            try { wy = o.optString("err", ""); } catch (Throwable t) { wy = ""; }
+                            giveUp(c, idx, nm, wy);
+                            done = done + 1;
+                        } else {
+                            int w = waitSec(tries, code == UP_AUTH);
+                            try {
+                                o.put("try", tries);
+                                o.put("at", System.currentTimeMillis() + w * 1000L);
+                                sp.edit().putString("q" + idx, o.toString()).apply();
+                            } catch (Throwable t) { }
+                        }
                     }
                 }
             } finally {
@@ -466,13 +560,25 @@ public class BgUpload {
                 key = o.optString("key", "");
                 access = o.optString("access", "");
                 refresh = o.optString("refresh", "");
-            } catch (Throwable t) { BgUpload.note(o, "بيانات العنصر ناقصة"); return UP_DATA; }
+            } catch (Throwable t) { BgUpload.note(o, "بيانات العنصر ناقصة"); try { o.put("perm", true); } catch (Throwable t2) { } return UP_DATA; }
+
+            // v442: الجلسة الحقيقية المسجّلة في الجهاز هي الأصل — توكن العنصر fallback بس
+            try {
+                SharedPreferences sp0 = c.getSharedPreferences("upq", Context.MODE_PRIVATE);
+                String sa = sp0.getString("sacc", "");
+                String sr = sp0.getString("sref", "");
+                if (sa != null && sa.length() > 0) {
+                    access = sa;
+                    if (sr != null && sr.length() > 0) refresh = sr;
+                }
+            } catch (Throwable t) { }
 
             if (needRefresh(access)) {
                 String[] nt = refreshToken(base, key, refresh);
                 if (nt == null) { BgUpload.note(o, "الجلسة محتاجة تجديد والتجديد فشل"); return UP_AUTH; }   // نسيبها في الطابور ونجرب بعدين
                 access = nt[0];
                 if (nt[1] != null && nt[1].length() > 0) refresh = nt[1];
+                saveSession(c, access, refresh);
                 try { o.put("access", access); o.put("refresh", refresh); } catch (Throwable t) { }
             }
 
@@ -483,12 +589,23 @@ public class BgUpload {
                 if (nt == null) { BgUpload.note(o, "السيرفر رفض التوكن (" + code + ") والتجديد فشل"); return UP_AUTH; }
                 access = nt[0];
                 if (nt[1] != null && nt[1].length() > 0) refresh = nt[1];
+                saveSession(c, access, refresh);
                 try { o.put("access", access); o.put("refresh", refresh); } catch (Throwable t) { }
                 code = upload(c, name, b64, base, key, access);
             }
             if (code >= 200 && code < 300) return UP_OK;
-            if (code == 401 || code == 403) { BgUpload.note(o, "السيرفر رفض التوكن (" + code + ")"); return UP_AUTH; }
+            if (code == 401 || code == 403) {
+                // اتجدد التوكن وجرّبنا تاني وبرضه مرفوض → الرفض هنا دائم (صلاحية/مسار)
+                BgUpload.note(o, "السيرفر رفض التوكن (" + code + ") بعد التجديد");
+                try { o.put("perm", true); } catch (Throwable t) { }
+                return UP_AUTH;
+            }
             if (code == 0) { BgUpload.note(o, "الشبكة مقطوعة أو الطلب ما وصلش"); return UP_NET; }
+            if (code == 400 || code == 404 || code == 413 || code == 415 || code == 422) {
+                BgUpload.note(o, "السيرفر رد " + code);
+                try { o.put("perm", true); } catch (Throwable t) { }
+                return UP_HTTP;
+            }
             BgUpload.note(o, "السيرفر رد " + code);
             return UP_HTTP;
         }

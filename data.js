@@ -901,9 +901,39 @@
   };
   // الرفع في الخلفية: الإشعار بيجي من السيستم بس — مفيش أي كارت أو شريط جوه التطبيق.
   // لو فيه صور مستنية من مرة فاتت، بنخلّي الجزء الـnative يكمّلها أول ما التطبيق يفتح.
+  // v442: الجلسة الحقيقية المسجّلة بتتبعت للجسر الـnative، فالطابور بيرفع بالتوكن الشغال
+  // (كان بيفضل بتوكن قديم محفوظ مع الصورة، فالصورة تفضل في الطابور والإشعار يرجع كل فتحة)
+  DB.pushSession = async function () {
+    try {
+      if (!window.MakhzanUp || typeof window.MakhzanUp.setSession !== 'function') return false;
+      const a = await DB.sessionToken(), r = await DB.refreshToken();
+      if (!a) return false;
+      window.MakhzanUp.setSession(a, r);
+      return true;
+    } catch (e) { return false; }
+  };
   function upKick() {
-    try { if (window.MakhzanUp && typeof window.MakhzanUp.kick === 'function') window.MakhzanUp.kick(); } catch (e) { }
+    try {
+      if (!window.MakhzanUp || typeof window.MakhzanUp.kick !== 'function') return;
+      Promise.resolve(DB.pushSession()).then(() => { try { window.MakhzanUp.kick(); } catch (e) { } }, () => { try { window.MakhzanUp.kick(); } catch (e) { } });
+    } catch (e) { }
   }
+  // مراقبة الطابور: بنحدّث الجلسة باستمرار، ولو صورة اتشالت (رفض دائم) بنقول السبب مرة واحدة
+  let UP_FAILED_SEEN = -1;
+  const upWatch = async () => {
+    try {
+      if (!window.MakhzanUp || typeof window.MakhzanUp.status !== 'function') return;
+      try { await DB.pushSession(); } catch (e) { }
+      const st = JSON.parse(window.MakhzanUp.status() || '{}') || {};
+      const f = +st.failed || 0;
+      if (UP_FAILED_SEEN < 0) { UP_FAILED_SEEN = f; return; }
+      if (f > UP_FAILED_SEEN) {
+        UP_FAILED_SEEN = f;
+        const why = String(st.why || st.err || '').slice(0, 90);
+        try { if (window.APP && window.APP.toast) window.APP.toast('صورة ما اترفعتش واتشالت من الطابور' + (why ? ': ' + why : ''), 8000); } catch (e) { }
+      }
+    } catch (e) { }
+  };
   // حد أقصى 10 ميجا، ولازم يكون صورة فعلاً — رسالة عربية واضحة بدل ما يترفع أي حاجة
   const MAX_UP = 10 * 1024 * 1024;
   const chkImg = blob => {
@@ -926,6 +956,7 @@
     try {
       if (window.MakhzanUp && typeof window.MakhzanUp.ver === 'function' && window.MakhzanUp.ver() >= 2
         && typeof window.MakhzanUp.queue === 'function' && blob && blob.size) {
+        try { await DB.pushSession(); } catch (e) { }
         const b64 = await new Promise((res, rej) => { const f = new FileReader(); f.onload = () => res(String(f.result || '').split(',')[1] || ''); f.onerror = rej; f.readAsDataURL(blob); });
         if (b64) {
           window.MakhzanUp.queue(clean, b64, C.SUPABASE_URL, C.SUPABASE_ANON_KEY, tok, await DB.refreshToken());
@@ -1345,6 +1376,8 @@
   });
   window.DB = DB;
   setTimeout(upKick, 1200);
+  setTimeout(() => { try { upWatch(); } catch (x) { } }, 2600);
+  setInterval(() => { try { upWatch(); } catch (x) { } }, 20000);
   // الرجوع أونلاين: بنبعت سجل الأخطاء اللي اتجمّع والنت مقطوع
   try { window.addEventListener('online', () => { try { DB.flushErrors(); } catch (x) { } }); } catch (x) { }
 })();
