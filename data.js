@@ -273,11 +273,22 @@
   };
   DB.logout = async function () { if (cloud) await sb.auth.signOut(); };
 
-  async function cloudAll(t, withDeleted) {
+  // ---------- v437: سحب فرقي ----------
+  // كل جدول بيتسجل آخر updated_at اتسحب منه، والمرة الجاية بنجيب اللي بعده بس بدل الجدول كله.
+  // مرة كل 24 ساعة (أو أول مرة على الجهاز) بنعمل سحب كامل، عشان يمسك أي حذف نهائي.
+  const SYNK = 'sg_sync_v437', FULLK = 'sg_sync_full', NO_DELTA = 'sg_nodelta';
+  const jsGet = k => { try { return JSON.parse(localStorage.getItem(k) || '{}') || {}; } catch (x) { return {}; } };
+  const jsSet = (k, o) => { try { localStorage.setItem(k, JSON.stringify(o)); } catch (x) { } };
+  const FULL_EVERY = 24 * 3600 * 1000;
+
+  // since = نقطة البداية (null = سحب كامل)
+  async function cloudAll(t, withDeleted, since) {
     let out = [], from = 0;
     for (;;) {
-      let q = sb.from(t).select('*').eq('workspace_id', DB.ws).order('created_at', { ascending: true }).range(from, from + 999);
+      let q = sb.from(t).select('*').eq('workspace_id', DB.ws);
       if (!withDeleted) q = q.is('deleted_at', null);
+      if (since) q = q.gte('updated_at', since);
+      q = q.order(since ? 'updated_at' : 'created_at', { ascending: true }).range(from, from + 999);
       const d = chk(await q);
       out = out.concat(d);
       if (d.length < 1000) break;
@@ -318,7 +329,14 @@
   const qSet = a => { const ok = lsW(QK, a); try { KV.put('offq', JSON.stringify(a)); } catch (e) { } return ok; };
   try { KV.get('offq').then(v => { if (v && !qGet().length) { try { const a = JSON.parse(v); if (Array.isArray(a) && a.length) lsW(QK, a); } catch (e) { } } }); } catch (e) { }
   const cGet = () => lsJ(CK, {}), cSet = o => lsW(CK, o);
-  const cRows = (t, rows) => { const c = cGet(); c[t] = rows; cSet(c); };
+  const cRows = (t, rows) => { const c = cGet(); c[t] = rows; return cSet(c); };
+  // دمج اللي اتغير في النسخة المحلية (السحب الفرقي بيرجّع اللي اتعدل بس)
+  const cMerge = (t, rows) => {
+    const c = cGet(); const a = c[t] || [];
+    const at = new Map(a.map((r, i) => [r.id, i]));
+    for (const r of rows) { if (!r || !r.id) continue; const i = at.get(r.id); if (i == null) { at.set(r.id, a.length); a.push(r); } else a[i] = Object.assign({}, a[i], r); }
+    c[t] = a; return cSet(c);
+  };
   const cRow = (t, row) => { const c = cGet(); const a = c[t] || []; const i = a.findIndex(r => r.id === row.id); if (i >= 0) a[i] = Object.assign({}, a[i], row); else { row.created_at = row.created_at || now(); a.push(row); } c[t] = a; cSet(c); };
   const phPut = (name, data) => { try { KV.put('ph:' + name, data); } catch (e) { } };
   const phGetOne = async name => { try { return await KV.get('ph:' + name); } catch (e) { return null; } };
@@ -327,6 +345,9 @@
   const cleanRow = r => {
     const o = Object.assign({}, r);
     delete o.img_inline; delete o.gallery; delete o.pend;
+    // v437: روابط الصور المؤقتة (blob:/data:) عمرها ما تتحفظ على السيرفر — بتتولد على الجهاز كل مرة
+    if (typeof o.img_thumb === 'string' && /^(blob:|data:)/.test(o.img_thumb)) delete o.img_thumb;
+    if (typeof o.img_full === 'string' && /^(blob:|data:)/.test(o.img_full)) delete o.img_full;
     delete o._oldPhoto; delete o.isNew;
     // created_at مطلوب (not null) في جداول زي document_lines. لو مش موجود بنحطه دلوقتي،
     // ولو الجدول مفيهوش العمود أصلاً الـ upHeal بيشيله لوحده.
@@ -366,6 +387,7 @@
         else if (op.op === 'harddel') r = await sb.from(op.t).delete().eq('id', op.id).eq('workspace_id', DB.ws);
         else if (op.op === 'delwhere') r = await sb.from(op.t).update({ deleted_at: now() }).eq(op.col, op.val).eq('workspace_id', DB.ws).is('deleted_at', null);
         else if (op.op === 'settings') r = await sb.from('settings').upsert({ workspace_id: DB.ws, data: op.data, updated_at: now() });
+        else if (op.op === 'kv') r = await sb.from('app_kv').upsert({ workspace_id: DB.ws, k: op.id, data: op.data, updated_at: now() });
         else if (op.op === 'photo') {
           const src = op.data || (await phGetOne(op.name)); const bl = await DB.urlBlob(src);
           // فشل الرفع لازم يتسجل كخطأ: قبل كده كان بيتبلع والعملية بتتشال من الطابور كأنها نجحت
@@ -450,20 +472,52 @@
       // لو الفحص شال علم الأوفلاين، بنكمّل للقراءة الحقيقية في نفس النداء
       if (DB.offline()) return (cGet()[t] || []).filter(r => !r.deleted_at);
     }
-    let rows;
+    // نقطة البداية: فرقي لو عندنا آخر updated_at وعدّى أقل من 24 ساعة على آخر سحب كامل
+    const nd = jsGet(NO_DELTA), sy = jsGet(SYNK), fu = jsGet(FULLK);
+    let since = (!force && !nd[t] && sy[t] && (Date.now() - (+fu[t] || 0) < FULL_EVERY)) ? sy[t] : null;
+    let rows = null, delta = !!since;
     try {
-      rows = await once('L:' + t, () => cloudAll(t, false));
+      // في السحب الفرقي بنجيب المحذوف كمان (deleted_at)، وإلا الصف اللي اتحذف على السيرفر
+      // كان هيفضل ظاهر على الأجهزة التانية لحد السحب الكامل
+      const fresh = await once('L:' + t + '|' + (since || 'full'), () => cloudAll(t, delta, since));
+      if (delta) {
+        const okMerge = cMerge(t, fresh);
+        rows = (cGet()[t] || []).filter(r => !r.deleted_at);
+        // الكاش ما اتكتبش (مساحة مليانة)؟ نلغي الفرقيات للجدول ده لحد ما سحب كامل ينجح
+        if (okMerge === false) { delete sy[t]; jsSet(SYNK, sy); }
+      } else {
+        rows = fresh;
+        const okRows = cRows(t, rows);
+        if (okRows !== false) { fu[t] = Date.now(); jsSet(FULLK, fu); }
+      }
+      // آخر نقطة: أكبر updated_at رجع من السيرفر (مش ساعة الموبايل)
+      let mx = '';
+      for (const r of fresh) { const u = r && r.updated_at; if (u && u > mx) mx = String(u); }
+      if (mx) { sy[t] = mx; jsSet(SYNK, sy); }
     } catch (e) {
-      const net = isNetErr(e);
-      // انقطاع نت حقيقي: نشتغل من النسخة المحلية ونعلّم أوفلاين
-      if (net) { try { DB.setOffline(true); } catch (x) { } }
-      else { try { console.error('db list', t, e); } catch (x) { } }
-      const cached = (cGet()[t] || []).filter(r => !r.deleted_at);
-      // خطأ مش شبكة ومعندناش نسخة محلية: بنطلّع الخطأ بدل ما نعرض قايمة فاضية كدب
-      if (!cached.length && !net) throw e;
-      return cached;
+      // العمود updated_at مش موجود في الجدول ده؟ نرجّع لسحب كامل ونسجّل إنه ما ينفعش معاه فرقي
+      if (delta && !isNetErr(e)) {
+        try {
+          const full = await cloudAll(t, false);
+          rows = full; cRows(t, rows);
+          nd[t] = 1; jsSet(NO_DELTA, nd);
+          let mx = '';
+          for (const r of full) { const u = r && r.updated_at; if (u && u > mx) mx = String(u); }
+          if (mx) { sy[t] = mx; jsSet(SYNK, sy); }
+          fu[t] = Date.now(); jsSet(FULLK, fu);
+        } catch (e2) { e = e2; }
+      }
+      if (rows == null) {
+        const net = isNetErr(e);
+        // انقطاع نت حقيقي: نشتغل من النسخة المحلية ونعلّم أوفلاين
+        if (net) { try { DB.setOffline(true); } catch (x) { } }
+        else { try { console.error('db list', t, e); } catch (x) { } }
+        const cached = (cGet()[t] || []).filter(r => !r.deleted_at);
+        // خطأ مش شبكة ومعندناش نسخة محلية: بنطلّع الخطأ بدل ما نعرض قايمة فاضية كدب
+        if (!cached.length && !net) throw e;
+        return cached;
+      }
     }
-    cRows(t, rows);
     // صفوف مستنية حذف: ما نعرضهاش تاني قبل ما الحذف يوصل للسيرفر
     const dq = qGet().filter(x => x.t === t && (x.op === 'del' || x.op === 'harddel'));
     if (dq.length) rows = rows.filter(r => !dq.some(x => x.id === r.id));
@@ -477,8 +531,10 @@
     if (!cloud) return D.t[t].filter(r => r.deleted_at);
     if (DB.offline()) return (cGet()[t] || []).filter(r => r.deleted_at);
     try {
-      const all = await once('LD:' + t, () => cloudAll(t, true));
-      return all.filter(r => r.deleted_at);
+      // الفلترة على السيرفر: بنجيب المحذوف بس (بدل ما نسحب الجدول كله بصفوفه الحية)
+      const all = await once('LD:' + t, async () => chk(await sb.from(t).select('*').eq('workspace_id', DB.ws)
+        .not('deleted_at', 'is', null).order('deleted_at', { ascending: false }).limit(1000)));
+      return all || [];
     } catch (e) {
       if (isNetErr(e)) { try { DB.setOffline(true); } catch (x) { } return (cGet()[t] || []).filter(r => r.deleted_at); }
       console.error('db listDeleted', t, e);
@@ -691,14 +747,29 @@
   };
 
   // ---------- settings ----------
+  // v437: بنسأل عن وقت آخر تعديل بس (طلب صغير). لو ما اتغيرش، بنستخدم النسخة اللي على الموبايل
+  // من غير ما نسحب الـJSON كله — الـsettings فيه الإعدادات وvemb (embeddings) وبيبقى كبير.
+  const SET_TS = 'sg_set_ts';
   DB.getSettings = async function () {
     if (!cloud) return D.settings || {};
     if (DB.offline()) return cGet()._settings || {};
     return once('SET', async () => {
-      const d = chk(await sb.from('settings').select('data').eq('workspace_id', DB.ws).maybeSingle());
-      const v = (d && d.data) || {};
-      const c = cGet(); c._settings = v; cSet(c);
-      return v;
+      const cached = cGet()._settings;
+      let known = '';
+      try { known = localStorage.getItem(SET_TS) || ''; } catch (x) { }
+      try {
+        const u = chk(await sb.from('settings').select('updated_at').eq('workspace_id', DB.ws).maybeSingle());
+        const ts = (u && u.updated_at) ? String(u.updated_at) : '';
+        if (cached && ts && ts === known) return cached;
+        const d = chk(await sb.from('settings').select('data').eq('workspace_id', DB.ws).maybeSingle());
+        const v = (d && d.data) || {};
+        const c = cGet(); c._settings = v; cSet(c);
+        try { if (ts) localStorage.setItem(SET_TS, ts); } catch (x) { }
+        return v;
+      } catch (e) {
+        if (cached) return cached;
+        throw e;
+      }
     });
   };
   DB.saveSettings = async function (obj) {
@@ -706,6 +777,60 @@
     if (DB.offline()) { const c = cGet(); c._settings = obj; cSet(c); enq({ t: 'settings', id: 'settings', op: 'settings', data: obj }); offFire(); return; }
     chk(await sb.from('settings').upsert({ workspace_id: DB.ws, data: obj, updated_at: now() }));
   };
+
+  // ---------- v437: صفوف تخزين صغيرة خارج settings (app_kv) ----------
+  // الجدول: create table app_kv (workspace_id uuid, k text, data jsonb, updated_at timestamptz default now(), primary key (workspace_id,k));
+  // لو الجدول مش موجود: بنرجع لـsettings من غير أي خطأ (نفس السلوك القديم بالظبط).
+  const KVOFF = 'sg_kvoff';
+  const kvOff = () => { try { return localStorage.getItem(KVOFF) === '1'; } catch (x) { return false; } };
+  const kvOffSet = v => { try { v ? localStorage.setItem(KVOFF, '1') : localStorage.removeItem(KVOFF); } catch (x) { } };
+  const kvLocal = k => { const c = cGet(); return (c._kv || {})[k] || null; };
+  const kvLocalSet = (k, v) => { const c = cGet(); c._kv = c._kv || {}; if (v == null) delete c._kv[k]; else c._kv[k] = v; cSet(c); };
+  DB.getKV = async function (k) {
+    if (!cloud) return (D.settings || {})[k] || null;
+    const loc = kvLocal(k);
+    if (DB.offline() || kvOff()) return loc || ((cGet()._settings || {})[k] || null);
+    try {
+      const r = await sb.from('app_kv').select('data').eq('workspace_id', DB.ws).eq('k', k).maybeSingle();
+      if (r && r.error) throw r.error;
+      const v = (r && r.data && r.data.data) || null;
+      if (v) kvLocalSet(k, v);
+      return v || loc || ((cGet()._settings || {})[k] || null);
+    } catch (e) {
+      kvOffSet(true);   // الجدول مش موجود: منحاولش تاني في الجلسة دي
+      return loc || ((cGet()._settings || {})[k] || null);
+    }
+  };
+  DB.setKV = async function (k, v) {
+    if (!cloud) { D.settings[k] = v; persist(); return true; }
+    kvLocalSet(k, v);
+    if (DB.offline()) { enq({ t: 'app_kv', id: k, op: 'kv', data: v }); offFire(); return true; }
+    if (kvOff()) return false;
+    try {
+      const r = await sb.from('app_kv').upsert({ workspace_id: DB.ws, k: k, data: v, updated_at: now() });
+      if (r && r.error) throw r.error;
+      return true;
+    } catch (e) { kvOffSet(true); return false; }
+  };
+  // ترحيل مرة واحدة: vemb من settings لـapp_kv — بشرط إن الكتابة اتأكدت، وبعدها بس بنمسحها من settings
+  DB.migrateKV = async function () {
+    if (!cloud || DB.offline() || kvOff()) return false;
+    try {
+      const st = Object.assign({}, S0settings());
+      let moved = 0;
+      for (const k of ['vemb', 'vemb_ext']) {
+        if (!st[k]) continue;
+        const ok = await DB.setKV(k, st[k]);
+        if (!ok) return false;
+        const back = await DB.getKV(k);
+        if (!back || back._m !== st[k]._m) return false;
+        delete st[k]; moved++;
+      }
+      if (moved) { await DB.saveSettings(st); try { window.dispatchEvent(new Event('settings')); } catch (x) { } }
+      return moved > 0;
+    } catch (e) { return false; }
+  };
+  function S0settings() { try { return (window.APP && window.APP.S && window.APP.S.settings) || cGet()._settings || {}; } catch (x) { return {}; } }
 
   // ---------- snapshot / backup / restore ----------
   DB.snapshot = async function () {

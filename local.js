@@ -43,8 +43,24 @@
   let NS = 'main';
   L.ns = k => { NS = (k === 'ext') ? 'ext' : 'main'; return NS; };
   L.keyOf = () => NS === 'ext' ? 'vemb_ext' : 'vemb';
-  L.E = () => { const e = (S().settings || {})[L.keyOf()]; return (e && e._m === MV) ? e : { _m: MV }; };
-  L.saveE = async e => { const k = L.keyOf(); const o = Object.assign({}, S().settings); o[k] = e; S().settings = o; await DB.saveSettings(S().settings); };
+  // v437: الـembeddings اتنقلت من settings لصف لوحدها (app_kv) عشان الـsettings تفضل صغيرة.
+  // لو الجدول مش موجود على السيرفر، كل حاجة بترجع لـsettings زي الأول — مفيش أي كسر.
+  const MEM = {};
+  L.hydrate = async function () {
+    try { if (!DB.getKV) return; const a = await DB.getKV('vemb'), b = await DB.getKV('vemb_ext'); if (a) MEM.vemb = a; if (b) MEM.vemb_ext = b; } catch (x) { }
+  };
+  L.E = () => {
+    const k = L.keyOf();
+    const m = MEM[k]; if (m && m._m === MV) return m;
+    const e = (S().settings || {})[k];
+    return (e && e._m === MV) ? e : { _m: MV };
+  };
+  L.saveE = async e => {
+    const k = L.keyOf();
+    MEM[k] = e;
+    try { if (DB.setKV && await DB.setKV(k, e)) return; } catch (x) { }
+    const o = Object.assign({}, S().settings); o[k] = e; S().settings = o; await DB.saveSettings(S().settings);
+  };
   const rows = () => NS === 'ext'
     ? ((window.Extras && window.Extras.extItems) ? window.Extras.extItems().filter(r => !r.deleted_at) : [])
     : (S().equip || []).filter(r => !r.deleted_at);

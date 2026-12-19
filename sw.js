@@ -1,8 +1,11 @@
 // MAKHZAN ERP Service Worker
-// Cache v258: بيفتح من الكاش فورًا وبيحدّث نفسه في الخلفية، وصور الكتالوج ليها كاش مستقل
-// عشان تحديث التطبيق ما يمسحش الصور، وتحديث الصورة ما يستناش تحديث التطبيق.
+// v437: الصفحة والملفات بتفتح من الكاش فورًا (كاش-أول) من غير أي انتظار للشبكة،
+// والتحديث بيوصل من أول فتحة بطريقتين: (1) رقم البناء في config.js بيتقارن، ولو اتغير
+// الصفحة بتطلب من الـSW يحدّث كل الملفات ويعمل reload مرة واحدة. (2) تغيير sw.js نفسه
+// بينزّل نسخة جديدة وبياخد السيطرة (نفس السلوك القديم).
+// صور الكتالوج ليها كاش مستقل، وبتتأكد من نفسها كل 6 ساعات بس.
 
-const V = 'sigma-store-v432';
+const V = 'sigma-store-v437';
 
 const FILES = [
   'index.html','app.css','config.js','logo.png','iso.png',
@@ -13,12 +16,12 @@ const FILES = [
   'cat_meta.js','sig.png'
 ];
 
-const HEAVY = [
-  'supabase.js','exceljs.js','jszip.js','qrcode.js',
-  'jsqr.js','html2canvas.js','equip_data.js','zxing.min.js'
-];
+// v437: في الأول كنا بننزّل ~2 ميجا مكتبات في الخلفية مع أول فتحة بعد أي تحديث (إكسل، PDF،
+// سكانر...). دلوقتي بننزّل بس اللي البرنامج محتاجه فعلًا في الفتحة، والباقي عند أول استخدام.
+const HEAVY = ['supabase.js','equip_data.js'];
 
-const MEDIA_RE = /\/equip-img\/(cat_img_\d+|equip_thumb|equip_media)\.js$/;
+// ملفات الصور: ملفات الكتالوج القديمة (js) والجديدة (webp/bin) — كلها في كاش واحد
+const MEDIA_RE = /\/equip-img\/(cat_img_\d+|equip_thumb|equip_media|catalog\/[0-9a-f]+\.webp)$/;
 const LOCAL_MEDIA_RE = /\/(cat_img_\d+|equip_thumb|equip_media)\.js$/;
 
 const MODEL_HOSTS = [
@@ -44,6 +47,20 @@ function warm() {
 
 // مفتاح ثابت للصورة من غير ?v= عشان الصورة الواحدة ما تتخزنش مرتين
 const canonKey = url => { const u = new URL(url); u.search = ''; return u.href; };
+
+// بيحدّث كل ملفات التطبيق في الكاش — بيتنادى لما رقم البناء على السيرفر يبقى أحدث
+async function refreshAll(reason) {
+  const cache = await caches.open(V);
+  let ok = 0, bad = 0;
+  for (const file of FILES.concat(HEAVY)) {
+    try {
+      const r = await fetch(new Request(file, { cache: 'reload' }));
+      if (r && r.ok) { await cache.put(file, r.clone()); ok++; } else bad++;
+    } catch (_) { bad++; }
+  }
+  try { console.log('sw refresh', reason, ok, bad); } catch (_) {}
+  return { ok, bad };
+}
 
 self.addEventListener('install', event => {
   event.waitUntil((async () => {
@@ -88,11 +105,19 @@ self.addEventListener('activate', event => {
   })());
 });
 
-// ملفات التطبيق: الشبكة الأول بمهلة قصيرة (عشان أي تحديث يوصل من أول فتحة)، وبعدين الكاش
-// صور الكتالوج: من الكاش فورًا، وبنعيد التحقق منها كل 24 ساعة بدل مرة واحدة في عمر الصفحة
+// تحديث مدفوع من الصفحة (رقم بناء جديد على السيرفر): نحدّث الكاش وبعدين نقول للصفحة خلصت
+self.addEventListener('message', event => {
+  const d = event.data || {};
+  if (d.type !== 'refresh') return;
+  event.waitUntil((async () => {
+    const r = await refreshAll(d.v || '');
+    try { if (event.source) event.source.postMessage({ type: 'refreshed', v: d.v || '', ok: r.ok, bad: r.bad }); } catch (_) {}
+  })());
+});
+
+// صور الكتالوج: كل 6 ساعات بس، مش كل فتحة
 const RECHECK = new Map();
-const CHECK_TTL = 24 * 3600 * 1000;
-const withTimeout = (p, ms) => Promise.race([p, new Promise((_, rj) => setTimeout(() => rj(new Error('timeout')), ms))]);
+const CHECK_TTL = 6 * 3600 * 1000;
 
 self.addEventListener('fetch', event => {
   const request = event.request;
@@ -116,18 +141,7 @@ self.addEventListener('fetch', event => {
       return response;
     };
 
-    // ملفات التطبيق نفسها: الشبكة الأول بمهلة 1.2 ثانية، والكاش لو النت بطيء أو مقطوع.
-    // كده أول فتحة بعد أي رفع بتشغّل الكود الجديد بدل القديم.
-    const shell = sameOrigin && !media && /\.(js|css|html)$/.test(url.pathname);
-    if (shell && cached) {
-      try {
-        const fresh = await withTimeout(net(), 1200);
-        if (fresh && fresh.ok) return fresh;
-        return cached;
-      } catch (_) { return cached; }
-    }
-
-    // طلب تحديث إجباري (لو الكود عمل fetch بـ cache:'reload')
+    // طلب تحديث إجباري (cache:'reload' أو no-store) بيدخل الشبكة الأول دايمًا
     const force = request.cache === 'reload' || request.cache === 'no-store';
     if (force) {
       try {
@@ -141,19 +155,21 @@ self.addEventListener('fetch', event => {
       }
     }
 
+    // كاش-أول: الرد من الموبايل فورًا، والشبكة مش على مسار الفتحة خالص
+    if (cached) {
+      if (media) {
+        const last = RECHECK.get(key) || 0;
+        if (Date.now() - last > CHECK_TTL) { RECHECK.set(key, Date.now()); event.waitUntil(net().catch(() => {})); }
+      } else {
+        warm();
+      }
+      return cached;
+    }
+
     // فتحة البرنامج أوفلاين: لو الصفحة نفسها مش في الكاش، نفتح index.html المحفوظة
     if (!cached && request.mode === 'navigate') {
       try { const idx = await caches.open(V).then(c => c.match('index.html')); if (idx) cached = idx; } catch (_) { }
-    }
-    if (cached) {
-      // الصورة بنسأل عليها مرة واحدة بس في الفتحة دي؛ الملفات بنحدّثها كل مرة (صغيرة)
-      const last = RECHECK.get(key) || 0;
-      if (!media || Date.now() - last > CHECK_TTL) {
-        RECHECK.set(key, Date.now());
-        event.waitUntil(net().catch(() => {}));
-      }
-      if (!media) warm();
-      return cached;
+      if (cached) return cached;
     }
 
     try {

@@ -19,11 +19,72 @@
   const S = () => H().S, page = (t, p, body, on) => H().setPage(H().top(t, p) + body, on || 'home');
   const days = () => { const n = +((S().settings || {}).overdue_days); return n > 0 ? n : 30; };
 
+  // ---------- رصيد واحد لكل الشاشات (v435) ----------
+  // قبل كده كان فيه تلات حسابات مختلفة للرصيد: كارت المعدة، والجرد، وفحص الصرف.
+  // فكان ممكن نفس المعدة تطلع برقمين مختلفين، والجرد يطلع بالسالب والكارت صفر.
+  // دلوقتي الكل بيسأل الدالة دي: الربط بـ item_id الأول، وبعدين SN، وبعدين الاسم
+  // (عربي / إنجليزي / الاسم القديم / الوصف الإنجليزي).
+  const r3 = n => { const v = Math.round((+n || 0) * 1000) / 1000; return v === 0 ? 0 : v; };
+  const addName = (set, v) => { const t = U.norm(v); if (t && t.length >= 3) set.add(t); return set; };
+  // أصناف السجل اللي ليها نفس اسم المعدة (كانت بتتحسب في الكارت لوحده، دلوقتي في الكل)
+  X.relatedItems = function (r) {
+    const a = U.norm(r && r.name_ar);
+    if (!a || a.length < 3) return [];
+    const ss = /ستانلس|stainless/i.test([(r && r.name_ar) || '', (r && r.name_en) || ''].join(' '));
+    return (S().items || []).filter(i => {
+      const n = U.norm(i.name), t = U.norm(i.item_type);
+      if (!ss && (/ستانلس|stainless/i.test(n) || /ستانلس|stainless/i.test(t))) return false;
+      return n === a || n.includes(a) || t === a;
+    });
+  };
+  X.keyOf = function (item, extra) {
+    const k = { ids: new Set(), names: new Set(), sns: new Set(), vals: [] };
+    const add = i => {
+      if (!i) return;
+      if (i.id) k.ids.add(i.id);
+      addName(k.names, i.name_ar); addName(k.names, i.name_en); addName(k.names, i.name); addName(k.names, i.descr);
+      (S().ids || []).forEach(z => { if (z.item_id === i.id && z.value && z.kind !== 'SECTION' && z.kind !== 'SHELF') { k.sns.add(U.norm(z.value)); k.vals.push(String(z.value)); } });
+    };
+    add(item); (extra || []).forEach(add);
+    return k;
+  };
+  X.keyOfLine = function (l) {
+    const k = { ids: new Set(), names: new Set(), sns: new Set(), vals: [] };
+    if (!l) return k;
+    if (l.item_id) k.ids.add(l.item_id);
+    addName(k.names, l.description);
+    if (l.sn) { k.sns.add(U.norm(l.sn)); k.vals.push(String(l.sn)); }
+    return k;
+  };
+  X.hits = function (l, k) {
+    if (!l || !k) return false;
+    return !!((l.item_id && k.ids.has(l.item_id)) || (l.sn && k.sns.has(U.norm(l.sn))) || (l.description && k.names.has(U.norm(l.description))));
+  };
+  // opt.skipDoc: استثني إذن (معاينة قبل الحفظ أو قبل الحذف)
+  // opt.pending: بنود لسه ما اتحفظتش [{doc_type, description, qty, sn, item_id, struck}]
+  X.balance = function (key, opt) {
+    const s = S(), o = opt || {}, dm = new Map((s.docs || []).map(d => [d.id, d]));
+    const rows = [];
+    for (const l of (s.lines || [])) {
+      if (l.struck) continue;
+      if (o.skipDoc && l.document_id === o.skipDoc) continue;
+      const d = dm.get(l.document_id); if (!d) continue;
+      const k = dirOf(d.doc_type); if (k === 'n') continue;
+      if (!X.hits(l, key)) continue;
+      rows.push({ k: k, qty: U.num(l.qty) || 0, sn: l.sn || '', d: d, l: l });
+    }
+    (o.pending || []).forEach(p => {
+      if (!p || p.struck) return;
+      const k = dirOf(p.doc_type); if (k === 'n') return;
+      if (!X.hits(p, key)) return;
+      rows.push({ k: k, qty: U.num(p.qty) || 0, sn: p.sn || '', pending: true });
+    });
+    const q = k => r3(rows.filter(r => r.k === k).reduce((a, r) => a + r.qty, 0));
+    const inn = q('in'), out = q('out');
+    return { moved: rows.length, rows: rows, inn: inn, out: out, net: r3(inn - out), sns: [...new Set(rows.map(r => r.sn).filter(Boolean).concat((key && key.vals) || []))] };
+  };
   // ---------- item matching / history ----------
-  function matchLines(i) {
-    const s = S(), sns = new Set(s.ids.filter(x => x.item_id === i.id).map(x => U.norm(x.value)).filter(Boolean)), nm = U.norm(i.name);
-    return s.lines.filter(l => l.item_id === i.id || (l.sn && sns.has(U.norm(l.sn))) || (nm.length > 3 && U.norm(l.description) === nm));
-  }
+  function matchLines(i) { const k = X.keyOf(i); return (S().lines || []).filter(l => X.hits(l, k)); }
   X.timeline = function (i) {
     const s = S(), ev = [];
     matchLines(i).forEach(l => { const d = (s.docs || []).find(x => x.id === l.document_id); if (d) ev.push({ d, q: +l.qty || 1, k: dirOf(d.doc_type) }); });
@@ -39,11 +100,11 @@
   X.overdue = function () {
     const s = S(), N = days(), out = [];
     const rets = s.docs.filter(d => d.doc_type === 'return' || d.doc_type === 'entry');
-    const retKeys = rets.map(d => ({ date: d.doc_date || '', keys: new Set(s.lines.filter(l => l.document_id === d.id).map(l => U.norm(l.sn) || U.norm(l.description))) }));
+    const retKeys = rets.map(d => ({ date: d.doc_date || '', keys: s.lines.filter(l => l.document_id === d.id && !l.struck).map(l => X.keyOfLine(l)) }));
     s.docs.filter(d => d.doc_type === 'custody').forEach(d => {
       s.lines.filter(l => l.document_id === d.id && !l.struck).forEach(l => {
-        const key = U.norm(l.sn) || U.norm(l.description); if (!key) return;
-        if (retKeys.some(r => r.date >= (d.doc_date || '') && r.keys.has(key))) return;
+        const key = X.keyOfLine(l); if (!key.ids.size && !key.names.size && !key.sns.size) return;
+        if (retKeys.some(r => r.date >= (d.doc_date || '') && r.keys.some(k => X.hits(l, k)))) return;
         out.push({ d, l, days: daysSince(d.doc_date), late: daysSince(d.doc_date) > N });
       });
     });
@@ -112,15 +173,18 @@
 
   // ---------- item card header + export ----------
   const itemRows = i => matchLines(i).map(l => { const d = (S().docs || []).find(x => x.id === l.document_id); return d ? { d, date: d.doc_date || '', no: d.doc_no || '', type: (U.DOC_TYPES[d.doc_type] || {}).ar || '', desc: l.description || '', sn: l.sn || '', qty: +l.qty || 0, who: d.receiver || d.customer || '', k: dirOf(d.doc_type) } : null; }).filter(Boolean).sort((a, b) => String(b.date).localeCompare(String(a.date)));
-  X.stock = i => { const rows = itemRows(i), q = k => rows.filter(r => r.k === k).reduce((a, r) => a + r.qty, 0), dm = rows.find(r => r.k !== 'n'), sh = (S().ids || []).find(x => x.item_id === i.id && x.kind === 'SHELF'); return { n: rows.length, inn: q('in'), out: q('out'), net: q('in') - q('out'), last: dm || null, shelf: sh ? sh.value : '' }; };
+  X.stock = i => {
+    const b = X.balance(X.keyOf(i)), dm = b.rows.find(r => r.k !== 'n');
+    const sh = (S().ids || []).find(x => x.item_id === i.id && x.kind === 'SHELF');
+    const last = dm ? { k: dm.k, d: dm.d, date: (dm.d && dm.d.doc_date) || '', no: (dm.d && dm.d.doc_no) || '', type: (U.DOC_TYPES[(dm.d || {}).doc_type] || {}).ar || '', desc: dm.l.description || '', sn: dm.l.sn || '', qty: dm.qty, who: (dm.d && (dm.d.receiver || dm.d.customer)) || '' } : null;
+    return { n: b.moved, inn: b.inn, out: b.out, net: b.net, last: last, shelf: sh ? sh.value : '' };
+  };
   X.eqStock = (items, names) => {
-    const s = S(), seen = new Map(); items.forEach(i => matchLines(i).forEach(l => seen.set(l.id, l)));
-    const nn = names.map(U.norm).filter(n => n.length > 2); s.lines.forEach(l => { if (nn.includes(U.norm(l.description))) seen.set(l.id, l); });
-    const rows = [...seen.values()].filter(l => !l.struck).map(l => { const d = (s.docs || []).find(z => z.id === l.document_id); return d ? { k: dirOf(d.doc_type), qty: +l.qty || 0, sn: l.sn || '' } : null; }).filter(Boolean);
-    const q = k => rows.filter(r => r.k === k).reduce((a, r) => a + r.qty, 0), moved = rows.filter(r => r.k !== 'n');
-    const ids = []; items.forEach(i => s.ids.filter(z => z.item_id === i.id && z.kind !== 'SECTION' && z.kind !== 'SHELF').forEach(z => ids.push(z.value)));
-    const sns = [...new Set(rows.map(r => r.sn).filter(Boolean).concat(ids))];
-    return { moved: moved.length, inn: q('in'), out: q('out'), net: q('in') - q('out'), sns };
+    const k = X.keyOf(null, items || []);
+    (names || []).forEach(n => addName(k.names, n));
+    const b = X.balance(k), ids = [];
+    (items || []).forEach(i => (S().ids || []).filter(z => z.item_id === i.id && z.kind !== 'SECTION' && z.kind !== 'SHELF').forEach(z => ids.push(z.value)));
+    return { moved: b.moved, inn: b.inn, out: b.out, net: b.net, sns: [...new Set(b.sns.concat(ids))] };
   };
   X.stat = i => { const dm = itemRows(i).find(r => r.k !== 'n'); return dm ? `<div style="margin-top:6px"><span class="stb ${dm.k === 'out' ? 'out' : 'in'}">${dm.k === 'out' ? 'خرج' : 'في المخزن'}</span></div>` : ''; };
   X.itemHead = function (i) {
@@ -270,48 +334,230 @@ const scanOne = async (v, full) => {
     }
     raf = requestAnimationFrame(tick);
   };
-  // ملصقات المخزن فيها كذا سطر: ZONE (2) / S13-B2 / CAT FUEL FILTER / PN: 1R-0749
-  // فبنفكها لأجزاء ونطابق بالـPN الأول بدل ما ندوّر بالنص كله
+  // ---------- ملصق المخزن: ZONE (2) S13-B2 CAT FUEL FILTER PN: 1R-0749 ----------
+  // v434: الملصق بييجي سطر واحد أو كذا سطر. بنفكّه لمنطقة ورف واسم وبارت، وندوّر بالبارت
+  // الأول وبعده بالاسم. لو مفيش صنف، بنعرض التفصيل ونفتح صنف جديد مليان منه.
   const QRn = v => String(v || '').toUpperCase().replace(/[^0-9A-Z\u0600-\u06FF]/g, '');
+  // الموقع = المنطقة والرف مع بعض، باللاتيني زي الملصق: ZONE 2 · S13-B2
+  const QRloc = q => { const a = []; if (q && q.zone) a.push('ZONE ' + String(q.zone).toUpperCase()); if (q && q.shelf) a.push(String(q.shelf).toUpperCase()); return a.join(' · '); };
+  const QRclean = s => String(s || '').replace(/^[\s()\[\]{}<>«»"'،,;:.|\-–]+|[\s()\[\]{}<>«»"'،,;:.|\-–]+$/g, '');
+  const QRPK = /^(?:P\/?N|PN|PART|PART#|PARTNO|بارت|رقمالقطعة)$/i;
+  const QRSK = /^(?:S\/?N|SN|SERIAL|SERIALNO|SERIAL#|سيريال)$/i;
+  const QRNOK = /^(?:NO|NUM|NUMBER|#|NO\.)$/i;
+  const QRSHF = /^([A-Z]{1,3}-?\d{1,3}-?[A-Z]{1,2}-?\d{1,2})$/i;
+  const QRUNIT = /^\d+(?:[.,\/]\d+)?(?:IN|INCH|MM|CM|M|KG|L|LT|LTR|PCS|PC|G|ML|SCH|#)?$/i;
+  const QRkv = tk => { const m = /^([^:：]{1,14})[:：](.*)$/.exec(tk); return m ? { k: m[1], v: m[2] } : { k: tk, v: '' }; };
   const QRparse = raw => {
     const t = String(raw || '').replace(/\r/g, '').trim();
     const out = { raw: t, pn: '', sn: '', shelf: '', zone: '', name: '' };
-    const lines = t.split('\n').map(x => x.trim()).filter(Boolean);
-    const rest = [];
-    lines.forEach(L => {
-      let m;
-      if ((m = /^(?:P\/?N|PART\s*(?:NO|NUMBER)?|PART#|بارت)\s*[:：\-]\s*(.+)$/i.exec(L))) { out.pn = m[1].trim(); return; }
-      if ((m = /^(?:S\/?N|SERIAL(?:\s*(?:NO|NUMBER))?|سيريال)\s*[:：\-]\s*(.+)$/i.exec(L))) { out.sn = m[1].trim(); return; }
-      if ((m = /^ZONE\s*[\(\[]?\s*([0-9A-Za-z]+)\s*[\)\]]?$/i.exec(L))) { out.zone = m[1]; return; }
-      if ((m = /^([A-Z]{1,3}\s*\d{1,3}\s*-\s*[A-Z]{1,2}\s*\d{1,2})$/i.exec(L))) { out.shelf = m[1].replace(/\s+/g, '').toUpperCase(); return; }
-      rest.push(L);
-    });
-    out.name = rest.join(' ').replace(/\s+/g, ' ').trim();
-    if (!out.pn && lines.length === 1) {
-      const p = /(?:PN|P\/N|PART)\s*[:：\-]?\s*([A-Z0-9][A-Z0-9\-\/\.]{3,})/i.exec(lines[0]);
-      if (p) { out.pn = p[1]; out.name = lines[0].replace(p[0], '').trim(); }
+    if (!t) return out;
+    // المسافات والسطور كلها بتبقى مسافة واحدة: سطر واحد أو تلاتة، نفس الطريقة
+    const toks = t.replace(/[ \t\u00a0\u200e\u200f]+/g, ' ').split('\n').join(' ').split(' ').filter(Boolean);
+    const used = toks.map(() => false);
+    for (let i = 0; i < toks.length; i++) {
+      if (used[i]) continue;
+      const kv = QRkv(toks[i]), K = kv.k.replace(/[\s.]/g, '').toUpperCase();
+      // بارت / سيريال: القيمة بعد النقطتين، أو الكلمة اللي بعدها
+      if (QRPK.test(K) || QRSK.test(K)) {
+        const isPn = QRPK.test(K);
+        used[i] = true;
+        let v = QRclean(kv.v), j = i + 1;
+        // PART NO: 1R-0749 — كلمة NO بين الكلمة والقيمة
+        if (!v && j < toks.length) { const nk = QRkv(toks[j]); if (QRNOK.test(nk.k.replace(/[\s.]/g, '').toUpperCase())) { v = QRclean(nk.v); used[j] = true; j++; } }
+        while (!v && j < toks.length) {
+          const c = QRclean(toks[j]);
+          if (!c) { j++; continue; }
+          if (!/[0-9]/.test(c) || c.length < 2) break;
+          v = c; used[j] = true; j++;
+          // مسافة جوه رقم البارت: 1R 0749
+          if (isPn && j < toks.length) { const d = QRclean(toks[j]); if (/^\d{2,6}$/.test(d) && /[A-Z]$/i.test(v) && v.length <= 6) { v = v + ' ' + d; used[j] = true; } }
+        }
+        if (v) { if (isPn) { if (!out.pn) out.pn = v; } else if (!out.sn) out.sn = v; }
+        continue;
+      }
+      const c0 = QRclean(toks[i]);
+      // ZONE (2) / ZONE 2 / ZONE-2 / ZONE(2)
+      const zm = /^ZONE\s*[-–]?\s*[\(\[]?\s*([0-9]{1,3}[A-Z]?)\s*[\)\]]?$/i.exec(c0);
+      if (zm) { if (!out.zone) out.zone = zm[1].toUpperCase(); used[i] = true; continue; }
+      if (/^ZONE$/i.test(c0)) {
+        used[i] = true;
+        const nx = i + 1 < toks.length ? QRclean(toks[i + 1]) : '';
+        if (/^[0-9]{1,3}[A-Z]?$/i.test(nx)) { if (!out.zone) out.zone = nx.toUpperCase(); used[i + 1] = true; }
+        continue;
+      }
+      // الرف: S13-B2 / S13B2 / S13 B2
+      const sm = QRSHF.exec(c0);
+      if (sm) { if (!out.shelf) out.shelf = sm[1].toUpperCase(); used[i] = true; continue; }
+      if (!out.shelf && /^[A-Z]{1,3}-?\d{1,3}$/i.test(c0) && i + 1 < toks.length && /^[A-Z]{1,2}-?\d{1,2}$/i.test(QRclean(toks[i + 1]))) {
+        out.shelf = (c0 + QRclean(toks[i + 1])).toUpperCase(); used[i] = used[i + 1] = true; continue;
+      }
     }
+    // الباقي = الاسم
+    const rest = [];
+    for (let i = 0; i < toks.length; i++) if (!used[i]) { const c = QRclean(toks[i]); if (c) rest.push(c); }
+    // مفيش بارت متعلّم عليه: ندوّر على توكن شكله رقم قطعة
+    if (!out.pn && rest.length > 1) {
+      let bi = -1, bl = 0;
+      rest.forEach((x, i) => {
+        const dg = (x.match(/\d/g) || []).length;
+        if (dg < 2 || x.length < 4 || x.length > 24 || QRUNIT.test(x)) return;
+        if (!/[A-Z]/i.test(x) && x.length < 6) return;
+        if (x.length > bl) { bi = i; bl = x.length; }
+      });
+      if (bi >= 0) out.pn = rest.splice(bi, 1)[0];
+    }
+    // كود لوحده (باركود مصنّع): يتحط بارت، مش اسم
+    if (!out.pn && rest.length === 1 && /\d/.test(rest[0]) && rest[0].length >= 4) { out.pn = rest[0]; rest.length = 0; }
+    out.name = rest.join(' ').replace(/\s+/g, ' ').trim();
     return out;
   };
   const QRfind = q => {
     const s = S(), res = [];
-    const P = QRn(q.pn), N = QRn(q.name);
     const add = (kind, r) => { if (r && !res.some(x => x.id === r.id)) res.push({ kind, id: r.id, r }); };
+    const P = QRn(q && q.pn);
+    // «اسم» فيه نقطتين أو سلاش أو طويل أوي مش اسم صنف (لينك أو إعدادات) — مش بندوّر بيه
+    const rawN = String((q && q.name) || '');
+    const N = (/[:;=]|\/\//.test(rawN) || rawN.length > 40) ? '' : QRn(rawN);
+    // ١) رقم القطعة بالظبط — وكمان أي رقم مربوط بالصنف (باركود قديم أو رقم مصنّع)
     if (P) {
       (s.items || []).forEach(i => { if (QRn(i.part_no) === P) add('it', i); });
+      (s.ids || []).forEach(x => { if (QRn(x.value) === P) add('it', (s.items || []).find(i => i.id === x.item_id)); });
       (s.equip || []).forEach(r => { if (QRn(r.part_no) === P) add('eq', r); });
     }
+    // ٢) رقم القطعة جزء من رقم أو العكس (1R-0749 / 1R0749 / 1R 0749)
+    if (!res.length && P && P.length >= 5) {
+      (s.items || []).forEach(i => { const v = QRn(i.part_no); if (v && (v.indexOf(P) >= 0 || P.indexOf(v) >= 0)) add('it', i); });
+      (s.equip || []).forEach(r => { const v = QRn(r.part_no); if (v && (v.indexOf(P) >= 0 || P.indexOf(v) >= 0)) add('eq', r); });
+    }
+    // ٣) الاسم بالظبط، وبعده الاسم جزء من اسم
     if (!res.length && N) {
       (s.items || []).forEach(i => { if (QRn(i.name) === N) add('it', i); });
       (s.equip || []).forEach(r => { if (QRn(r.name_ar) === N || QRn(r.name_en) === N) add('eq', r); });
     }
     if (!res.length && N && N.length >= 4) {
-      (s.items || []).forEach(i => { const v = QRn(i.name); if (v && (v.indexOf(N) >= 0 || N.indexOf(v) >= 0)) add('it', i); });
-      (s.equip || []).forEach(r => { const a = QRn(r.name_ar), b = QRn(r.name_en); if ((a && (a.indexOf(N) >= 0 || N.indexOf(a) >= 0)) || (b && (b.indexOf(N) >= 0 || N.indexOf(b) >= 0))) add('eq', r); });
+      (s.items || []).forEach(i => { const v = QRn(i.name); if (v.length >= 4 && (v.indexOf(N) >= 0 || N.indexOf(v) >= 0)) add('it', i); });
+      (s.equip || []).forEach(r => { const a = QRn(r.name_ar), b = QRn(r.name_en); if ((a.length >= 4 && (a.indexOf(N) >= 0 || N.indexOf(a) >= 0)) || (b.length >= 4 && (b.indexOf(N) >= 0 || N.indexOf(b) >= 0))) add('eq', r); });
     }
     return res;
   };
-  try { window.QRtools = { parse: QRparse, find: QRfind }; } catch (e) { }
+
+  // ---------- قاموس مصطلحات المعدات (إنجليزي ← عربي) ----------
+  // شغال أوفلاين ومن غير نت. الاسم اللي فيه كلمة مش في القاموس بيرجع فاضي،
+  // وبعدها مفتاح القراءة لو مسجّل بيجرّب هو. الكود (ZONE / الرف / البارت) مش بيتعرّب.
+  const ARP = {
+    'FUEL FILTER': 'فلتر وقود', 'OIL FILTER': 'فلتر زيت', 'AIR FILTER': 'فلتر هواء', 'WATER FILTER': 'فلتر ماء',
+    'HYDRAULIC FILTER': 'فلتر هيدروليك', 'FILTER ELEMENT': 'قلب فلتر', 'FILTER HOUSING': 'بيت فلتر',
+    'OIL SEPARATOR': 'فاصل زيت', 'WATER SEPARATOR': 'فاصل ماء', 'AIR DRYER': 'مجفف هواء',
+    'BALL VALVE': 'صمام كرة', 'GATE VALVE': 'صمام سكينة', 'GLOBE VALVE': 'صمام كروي', 'CHECK VALVE': 'صمام عدم رجوع',
+    'NEEDLE VALVE': 'صمام إبرة', 'BUTTERFLY VALVE': 'صمام فراشة', 'SAFETY VALVE': 'صمام أمان', 'RELIEF VALVE': 'صمام تنفيس',
+    'SOLENOID VALVE': 'صمام سولينويد', 'CONTROL VALVE': 'صمام تحكم', 'PLUG VALVE': 'صمام سدادة', 'GATE VALVE HANDLE': 'يد صمام سكينة',
+    'PRESSURE GAUGE': 'عداد ضغط', 'TEMPERATURE GAUGE': 'عداد حرارة', 'LEVEL GAUGE': 'عداد مستوى', 'FLOW METER': 'عداد تدفق',
+    'PRESSURE TRANSMITTER': 'مرسل ضغط', 'TEMPERATURE TRANSMITTER': 'مرسل حرارة', 'LEVEL SWITCH': 'مفتاح مستوى',
+    'DRILL PIPE': 'ماسورة حفر', 'DRILL COLLAR': 'دريل كولار', 'DRILL BIT': 'لقمة حفر', 'CASING PIPE': 'ماسورة كسنج',
+    'TUBING HANGER': 'معلق تيوبنج', 'MUD PUMP': 'طرمبة طين', 'MUD TANK': 'تانك طين', 'MUD MOTOR': 'موتور طين',
+    'SHALE SHAKER': 'شيل شيكر', 'SHALE SHAKER SCREEN': 'شبكة شيل شيكر', 'WELL HEAD': 'راس بئر', 'CHRISTMAS TREE': 'شجرة كريسماس',
+    'XMAS TREE': 'شجرة كريسماس', 'BLOWOUT PREVENTER': 'مانع انفجار', 'DRILLING RIG': 'حفار', 'WORK OVER RIG': 'حفار صيانة',
+    'CENTRIFUGAL PUMP': 'طرمبة طاردة مركزية', 'GEAR PUMP': 'طرمبة ترس', 'HAND PUMP': 'طرمبة يد', 'AIR COMPRESSOR': 'كومبريسور هواء',
+    'DIESEL ENGINE': 'محرك ديزل', 'GAS ENGINE': 'محرك غاز', 'ELECTRIC MOTOR': 'موتور كهرباء', 'GENERATOR SET': 'مولد كهرباء',
+    'SEAL KIT': 'طقم سيل', 'O RING': 'أورينج', 'O-RING': 'أورينج', 'RUBBER HOSE': 'خرطوم كاوتش', 'AIR HOSE': 'خرطوم هواء',
+    'STEEL PIPE': 'ماسورة صلب', 'GALVANIZED PIPE': 'ماسورة مجلفنة', 'STAINLESS STEEL': 'استانلس ستيل',
+    'HEX NIPPLE': 'نبل سداسي', 'HEX BOLT': 'مسمار سداسي', 'LOCK NUT': 'صامولة قفل', 'FLAT WASHER': 'وردة عادية',
+    'SPRING WASHER': 'وردة سبرنج', 'REDUCER BUSH': 'جلبة مخفضة', 'PIPE WRENCH': 'مفتاح مواسير', 'TORQUE WRENCH': 'مفتاح عزم',
+    'ADJUSTABLE WRENCH': 'مفتاح إنجليزي', 'ALLEN KEY': 'مفتاح ألن', 'SOCKET SET': 'طقم بوكس', 'IMPACT WRENCH': 'مفتاح شاكوش',
+    'SCREW DRIVER': 'مفك', 'GREASE GUN': 'مسدس شحم', 'MEASURING TAPE': 'شريط قياس', 'WELDING MACHINE': 'ماكينة لحام',
+    'WELDING ROD': 'سلك لحام', 'WELDING ELECTRODE': 'الكترود لحام', 'GRINDING WHEEL': 'حجر تجليخ', 'CUTTING DISC': 'قرص قطع',
+    'SAFETY GLOVE': 'جوانتي أمان', 'SAFETY SHOES': 'جزمة أمان', 'SAFETY HELMET': 'خوذة أمان', 'SAFETY GLASSES': 'نظارة أمان',
+    'FACE MASK': 'كمامة', 'FIRE EXTINGUISHER': 'طفاية حريق', 'FIRE HOSE': 'خرطوم حريق', 'FIRST AID KIT': 'شنطة إسعافات أولية',
+    'CIRCUIT BREAKER': 'قاطع كهرباء', 'LIMIT SWITCH': 'ليمت سويتش', 'PUSH BUTTON': 'زر', 'POWER SUPPLY': 'باور سبلاي',
+    'CABLE TRAY': 'سلم كابلات', 'LIGHT TOWER': 'برج إضاءة', 'SOLAR PANEL': 'لوح شمسي', 'AIR FILTER ELEMENT': 'قلب فلتر هواء',
+    'OIL FILTER ELEMENT': 'قلب فلتر زيت', 'FUEL FILTER ELEMENT': 'قلب فلتر وقود', 'HIGH PRESSURE HOSE': 'خرطوم ضغط عالي',
+    'HYDRAULIC HOSE': 'خرطوم هيدروليك', 'HYDRAULIC PUMP': 'طرمبة هيدروليك', 'HYDRAULIC CYLINDER': 'اسطوانة هيدروليك',
+    'HYDRAULIC VALVE': 'صمام هيدروليك', 'PRESSURE SWITCH': 'مفتاح ضغط', 'FLOW SWITCH': 'مفتاح تدفق',
+    'BALL BEARING': 'رولمان بلي', 'ROLLER BEARING': 'رولمان بلي', 'TAPER BEARING': 'رولمان بلي مخروطي',
+    'V BELT': 'سير', 'TIMING BELT': 'سير تقسيم', 'CHAIN SPROCKET': 'ترس سلسلة', 'GEAR BOX': 'فتيس', 'GEARBOX': 'فتيس',
+    'AIR LINE': 'خط هواء', 'PIPE FITTING': 'وصلة مواسير', 'ELBOW 90': 'كوع 90', 'REDUCING TEE': 'تي مخفض',
+    'UNION FITTING': 'وصلة', 'BLIND FLANGE': 'فلانشة بليند', 'WELD NECK FLANGE': 'فلانشة لحام', 'SLIP ON FLANGE': 'فلانشة عادية',
+    'GATE VALVE WHEEL': 'عجلة صمام سكينة', 'THERMAL RELIEF VALVE': 'صمام تنفيس حراري'
+  };
+  const ARW = {
+    FILTER: 'فلتر', FILTERS: 'فلتر', ELEMENT: 'قلب', CARTRIDGE: 'كارتريدج', STRAINER: 'مصفاة', SEPARATOR: 'فاصل',
+    VALVE: 'صمام', VALVES: 'صمام', BALL: 'كرة', GATE: 'سكينة', GLOBE: 'كروي', CHECK: 'عدم رجوع', NEEDLE: 'إبرة',
+    BUTTERFLY: 'فراشة', PLUG: 'سدادة', RELIEF: 'تنفيس', SAFETY: 'أمان', SOLENOID: 'سولينويد', REGULATOR: 'منظم',
+    ACTUATOR: 'مشغل', PRESSURE: 'ضغط', TEMPERATURE: 'حرارة', FLOW: 'تدفق', LEVEL: 'مستوى', SPEED: 'سرعة',
+    FLANGE: 'فلانشة', FLANGES: 'فلانشة', HOSE: 'خرطوم', HOSES: 'خرطوم', PIPE: 'ماسورة', PIPES: 'مواسير',
+    TUBE: 'مواسير', TUBING: 'مواسير إنتاج', FITTING: 'وصلة', FITTINGS: 'وصلات', ELBOW: 'كوع', TEE: 'تي',
+    CROSS: 'كروس', REDUCER: 'مخفض', UNION: 'وصلة', NIPPLE: 'نبل', COUPLING: 'كوبلنج', CLAMP: 'كلامب',
+    GASKET: 'جوان', SEAL: 'سيل', SEALS: 'سيل', PACKING: 'حشو', ORING: 'أورينج', RING: 'حلقة',
+    BEARING: 'رولمان بلي', BEARINGS: 'رولمان بلي', BUSHING: 'جلبة', BUSH: 'جلبة', SLEEVE: 'جلبة', COLLAR: 'حلقة',
+    GEAR: 'ترس', GEARS: 'ترس', SPROCKET: 'ترس سلسلة', CHAIN: 'سلسلة', BELT: 'سير', BELTS: 'سير', PULLEY: 'بكرة',
+    SHAFT: 'عمود', KEY: 'مفتاح', BOLT: 'مسمار', BOLTS: 'مسامير', NUT: 'صامولة', NUTS: 'صواميل', WASHER: 'وردة',
+    SCREW: 'برغي', SCREWS: 'براغي', STUD: 'مسمار', ROD: 'قضيب', RODS: 'قضبان', PIN: 'بنز', SPRING: 'سبرنج',
+    SPRINGS: 'سبرنج', CIRCLIP: 'حلقة', SHIM: 'شيم', SPACER: 'فاصل', ADAPTER: 'محول',
+    PUMP: 'طرمبة', PUMPS: 'طرمبة', MOTOR: 'موتور', MOTORS: 'موتور', ENGINE: 'محرك', ENGINES: 'محرك',
+    COMPRESSOR: 'كومبريسور', BLOWER: 'منفاخ', FAN: 'مروحة', TURBINE: 'توربين', GENERATOR: 'مولد',
+    ALTERNATOR: 'دينامو', STARTER: 'مارش', BATTERY: 'بطارية', BATTERIES: 'بطاريات', CHARGER: 'شاحن',
+    INVERTER: 'انفرتر', CABLE: 'كابل', CABLES: 'كابلات', WIRE: 'سلك', SWITCH: 'مفتاح', BREAKER: 'قاطع',
+    FUSE: 'فيوز', RELAY: 'ريلاي', CONTACTOR: 'كونتاكتور', SENSOR: 'حساس', GAUGE: 'عداد', METER: 'عداد',
+    THERMOMETER: 'ترمومتر', MANOMETER: 'مانومتر', INDICATOR: 'مؤشر', TRANSMITTER: 'مرسل', CONTROLLER: 'كنترولر',
+    DISPLAY: 'شاشة', PANEL: 'لوحة', TERMINAL: 'طرف', SOCKET: 'بوكس', PLUGS: 'بوجيهات',
+    DRILL: 'دريل', BIT: 'لقمة', RIG: 'حفار', DERRICK: 'برج حفر', MUD: 'طين', SHALE: 'شيل', SCREEN: 'شبكة',
+    TANK: 'تانك', PIT: 'حفرة', CENTRIFUGE: 'سنتريفوج', AGITATOR: 'مقلب', HOPPER: 'قمع', MANIFOLD: 'مانيفولد',
+    CHOKE: 'خنق', WELL: 'بئر', CASING: 'كسنج', CEMENT: 'سمنتة', PACKER: 'باكر', ANCHOR: 'مرساة', HANGER: 'معلق',
+    TREE: 'شجرة', RAM: 'رام', ANNULAR: 'حلقي', ACCUMULATOR: 'مجمع', BLOWOUT: 'انفجار', PREVENTER: 'مانع',
+    TESTING: 'اختبار', TEST: 'اختبار', TOOL: 'عده', TOOLS: 'عده', WRENCH: 'مفتاح', SPANNER: 'مفتاح',
+    PLIER: 'زرادية', PLIERS: 'زرادية', HAMMER: 'شاكوش', GRINDER: 'صاروخ', WELDING: 'لحام', ELECTRODE: 'الكترود',
+    TAPE: 'شريط', PAINT: 'دهان', BRUSH: 'فرشة', GLOVE: 'جوانتي', GLOVES: 'جوانتي', HELMET: 'خوذة',
+    SHOES: 'جزمة', SUIT: 'بدلة', MASK: 'كمامة', GLASSES: 'نظارة', VEST: 'فيست', LIGHT: 'كشاف',
+    LAMP: 'لمبة', TORCH: 'كشاف', FLASHLIGHT: 'كشاف', LUBRICANT: 'شحم', GREASE: 'شحم', OIL: 'زيت',
+    COOLANT: 'تبريد', ANTIFREEZE: 'مانع تجمد', ADDITIVE: 'إضافات', SOLVENT: 'مذيب', THINNER: 'تنر',
+    STEEL: 'صلب', STAINLESS: 'استانلس', CARBON: 'كربون', BRASS: 'نحاس', COPPER: 'نحاس', ALUMINUM: 'ألومنيوم',
+    IRON: 'حديد', RUBBER: 'كاوتش', PLASTIC: 'بلاستيك', NYLON: 'نايلون', TEFLON: 'تفلون', CERAMIC: 'سيراميك',
+    SIZE: 'مقاس', MODEL: 'موديل', TYPE: 'نوع', SET: 'طقم', KIT: 'طقم', SPARE: 'غيار', SPARES: 'غيار',
+    PART: 'قطعة', NUMBER: 'رقم', QTY: 'كمية', UNIT: 'وحدة', ASSEMBLY: 'مجموعة', ASSY: 'مجموعة',
+    HANDLE: 'يد', WHEEL: 'عجلة', GRIP: 'قبضة', BRAKE: 'فرامل', CLUTCH: 'دبرياج', TRANSMISSION: 'ناقل حركة',
+    DIFFERENTIAL: 'ديفرنشال', AXLE: 'محور', HUB: 'صرة', TIRE: 'كاوتش', TYRE: 'كاوتش', RIM: 'جنط',
+    DOOR: 'باب', WINDOW: 'شباك', CAB: 'كابينة', SEAT: 'كرسي', MIRROR: 'مراية', HORN: 'كلاكس',
+    WIPER: 'مساحة', GLASS: 'زجاج', LOCK: 'قفل', HINGE: 'مفصلة', LADDER: 'سلم', CHAINHOIST: 'ونش سلسلة',
+    HOIST: 'ونش', WINCH: 'ونش', SLING: 'حبال', SHACKLE: 'شاكوش رفع', HOOK: 'خطاف', SWIVEL: 'وصلة دوارة',
+    ROTARY: 'دوار', JOINT: 'وصلة', THREAD: 'سن', BULB: 'لمبة', BULBS: 'لمبات', HEATER: 'سخان',
+    COOLER: 'مبرد', RADIATOR: 'ردياتير', EXHAUST: 'شكمان', MUFFLER: 'شكمان', INTAKE: 'سحب', TURBO: 'توربو',
+    INJECTOR: 'رشاش', INJECTORS: 'رشاشات', NOZZLE: 'رشاش', NOZZLES: 'رشاشات', CARBURETOR: 'كاربريتور',
+    PISTON: 'بستم', PISTONS: 'بستم', LINER: 'قميص', CRANKSHAFT: 'كرنك', CAMSHAFT: 'كامة', FLYWHEEL: 'حدافة',
+    VALVECOVER: 'غطا صمام', HEAD: 'راس', BLOCK: 'بلوك', SUMP: 'كرتير', PAN: 'كرتير', GRILLE: 'شبكة',
+    BOARD: 'لوحة', SIGN: 'لافتة', LABEL: 'ملصق', TICKET: 'تذكرة', FORM: 'نموذج', BOOK: 'دفتر',
+    PEN: 'قلم', BOX: 'علبة', BAG: 'شنطة', CASE: 'شنطة', CART: 'عربة', TROLLEY: 'عربة', RACK: 'رف'
+  };
+  const ARBRAND = {
+    CAT: 1, CATERPILLAR: 1, CUMMINS: 1, PERKINS: 1, DETROIT: 1, DEUTZ: 1, VOLVO: 1, SCANIA: 1, MAN: 1,
+    TOYOTA: 1, HINO: 1, ISUZU: 1, MITSUBISHI: 1, KOMATSU: 1, KOBELCO: 1, HITACHI: 1, DOOSAN: 1, SANY: 1,
+    XCMG: 1, LIEBHERR: 1, JOHN: 1, DEERE: 1, JCB: 1, CASE: 1, NEWHOLLAND: 1, FORD: 1, GM: 1, BOSCH: 1,
+    DENSO: 1, DELPHI: 1, MAHLE: 1, MANN: 1, FLEETGUARD: 1, DONALDSON: 1, BALDWIN: 1, GARRETT: 1, HOLSET: 1,
+    SKF: 1, TIMKEN: 1, NSK: 1, NTN: 1, FAG: 1, INA: 1, GATES: 1, DAYCO: 1, PARKER: 1, EATON: 1,
+    VICKERS: 1, REXROTH: 1, YUKEN: 1, FESTO: 1, SMC: 1, SWAGELOK: 1, CAMERON: 1, WEATHERFORD: 1,
+    NOV: 1, FMC: 1, WILDEN: 1, SULLAIR: 1, ATLAS: 1, COPCO: 1, INGERSOLL: 1, RAND: 1, KAESER: 1,
+    ABB: 1, SIEMENS: 1, SCHNEIDER: 1, OMRON: 1, ALLEN: 1, BRADLEY: 1, TELEMECANIQUE: 1, LEGRAND: 1,
+    PHILIPS: 1, OSRAM: 1, WIKA: 1, ASHCROFT: 1, EMERSON: 1, ROSEMOUNT: 1, ENDRESS: 1, HAUSER: 1,
+    YOKOGAWA: 1, HONEYWELL: 1, SHELL: 1, MOBIL: 1, TOTAL: 1, CASTROL: 1, VALVOLINE: 1, GULF: 1
+  };
+  const ARDROP = { AND: 1, WITH: 1, FOR: 1, THE: 1, OF: 1, IN: 1, INCH: 1, INCHES: 1, MM: 1, CM: 1, M: 1, KG: 1, L: 1, LTR: 1, LT: 1, PCS: 1, PC: 1, SCH: 1, NO: 1, NUM: 1, TYPE: 0 };
+  const QRar = en => {
+    const t = String(en || '').toUpperCase().replace(/[^A-Z0-9]+/g, ' ').replace(/\s+/g, ' ').trim();
+    if (!t) return '';
+    if (ARP[t]) return ARP[t];
+    const w = t.split(' ').filter(Boolean), parts = [];
+    for (let i = 0; i < w.length;) {
+      let hit = '', used = 0;
+      for (let n = Math.min(4, w.length - i); n >= 2; n--) { const ph = w.slice(i, i + n).join(' '); if (ARP[ph]) { hit = ARP[ph]; used = n; break; } }
+      if (hit) { parts.push(hit); i += used; continue; }
+      const one = w[i];
+      if (/^\d+$/.test(one) || ARBRAND[one] || ARDROP[one]) { i++; continue; }
+      if (!ARW[one]) return '';   // كلمة مش في القاموس: منخمّنش
+      parts.push(ARW[one]); i++;
+    }
+    return parts.length ? parts.reverse().join(' ') : '';
+  };
+  try { window.QRar = { of: QRar }; } catch (e) { }
+  try { window.QRtools = { parse: QRparse, find: QRfind, loc: QRloc, ar: QRar }; } catch (e) { }
   const nmOf = r => (r && (r.name_ar || r.name || r.name_en || '')) || '';
   // تطابق أكيد: رقم القطعة أو أي رقم مربوط بالصنف في item_ids
   const exactHits = (s, C) => {
@@ -365,7 +611,17 @@ const bestCode = list => {
   const drawPick = () => {
     const box = document.getElementById('qcard'); if (!box) return;
     if (!pick) { box.innerHTML = ''; return; }
-    const head = `<div class=sm>الكود اللي اتقرا</div><div dir=ltr style="font-weight:800;font-size:16px;word-break:break-all;margin:2px 0 8px">${e(pick.code)}</div>`;
+    // v434: بدل النص الخام، بنعرض اللي اتقرا مفكوك: الموقع (ZONE والرف) والاسم والبارت
+    const q = QRparse(pick.code), loc = QRloc(q);
+    // بنعرض التفصيل بس لما يكون شكل ملصق. كود لوحده أو لينك: نعرضه زي ما هو
+    const isLbl = !!loc || (!!q.name && q.name.length <= 40 && !/[:;=]|\/\//.test(q.name));
+    const head = isLbl
+      ? `<div class=sm>اللي اتقرا من الملصق</div><div class=fgrid style="margin:8px 0 10px">`
+        + (loc ? `<div class=fb style="grid-column:1/-1"><small>الموقع</small><b dir=ltr>${e(loc)}</b></div>` : '')
+        + (q.name ? `<div class=fb style="grid-column:1/-1"><small>الاسم</small><b dir=ltr style="word-break:break-word">${e(q.name)}</b></div>` : '')
+        + (q.pn ? `<div class=fb style="grid-column:1/-1"><small>البارت</small><b dir=ltr style="word-break:break-word">${e(q.pn)}</b></div>` : '')
+        + `</div>`
+      : `<div class=sm>الكود اللي اتقرا</div><div dir=ltr style="font-weight:800;font-size:16px;word-break:break-all;margin:2px 0 8px">${e(pick.code)}</div>`;
     if (!pick.hits.length) {
       // مفيش صنف قريب: يختار الصنف بنفسه والكود يتحفظ على طول
       box.innerHTML = `<div style="margin-top:12px;border-top:1px solid var(--line);padding-top:10px">${head}<button class=btn style="margin:0 0 10px" onclick="A.bcNew()">سجّله كصنف جديد</button><input id=bcq autocomplete=off placeholder="دوّر باسم الصنف أو رقم القطعة" oninput="A.bcFind(this.value)" style="width:100%;height:44px;border:1px solid var(--line);border-radius:12px;padding:0 12px;font:inherit;background:var(--card);color:var(--tx);margin:0 0 4px"><div id=bcres>${bcList(bcRecent(S()))}</div><div class=row style="margin-top:10px"><button class="btn sec" onclick="A.bcNo()">مش ده</button></div><div class=sm style="margin-top:10px;text-align:center;cursor:pointer" onclick="A.bcFull()">مفيش حاجة؟ دوّر في كل الأصناف</div></div>`;
@@ -379,7 +635,8 @@ const bestCode = list => {
   A.bcNew = () => {
     const p = pick; if (!p) return;
     pick = null;
-    try { if (window.A && window.A.snFromCode) return window.A.snFromCode(p.code); } catch (x) { }
+    // v434: بيفتح «صنف جديد» على طول والخانات مليانة من تفصيل الملصق
+    try { if (window.A && window.A.snFromCode) return window.A.snFromCode(p.code, true); } catch (x) { }
     H().toast('مش متاح دلوقتي — افتح «إذن بالسريال»');
   };
   A.bcFind = v => { if (!pick) return; const el = document.getElementById('bcres'); if (el) el.innerHTML = bcList(bcFilter(S(), v)); };
@@ -423,8 +680,9 @@ const bestCode = list => {
     if (!cands.length) {
       const seen = {};
       const push = h => { if (h && h.id && !seen[h.id]) { seen[h.id] = 1; cands.push(h); } };
-      (C ? nearHits(s, C) : []).forEach(push);
+      // v434: نتيجة تفصيل الملصق (بالبارت الأول وبعده بالاسم) قبل مطابقة الكود كله
       QRfind(q).forEach(push);
+      (C ? nearHits(s, C) : []).forEach(push);
       cands = cands.slice(0, 6);
     }
     pick = { code: txt, hits: cands, i: 0 };
@@ -548,7 +806,8 @@ const bestCode = list => {
   const JY = () => String(new Date().getFullYear());
   const jardObj = () => { const s = S(); s.settings = s.settings || {}; s.settings.jard = s.settings.jard || {}; const y = JY(); s.settings.jard[y] = s.settings.jard[y] || { counts: {} }; return s.settings.jard[y]; };
   const jardSrc = () => { const s = S(); return (s.equip && s.equip.length) ? s.equip.filter(i => !i.deleted_at) : (s.items || []).filter(i => !i.deleted_at); };
-  const jardSysOf = i => (i.name_ar || i.name_en) ? X.eqStock([i], [i.name_ar, i.name_en]).net : X.stock(i).net;
+  // نفس رقم الكارت بالظبط: نفس الدالة ونفس المفاتيح
+  const jardSysOf = i => X.balance(X.keyOf(i, X.relatedItems(i))).net;
   const jardList = () => jardSrc().map(i => {
     const c = jardObj().counts[i.id], act = (c == null || c === '') ? null : +c, sys = jardSysOf(i);
     return { i, sys, act, diff: act == null ? null : act - sys };
@@ -564,8 +823,8 @@ const bestCode = list => {
   };
   const jardSns = i => {
     const out = new Set(), add = v => { const t = String(v == null ? '' : v).trim(); if (t) out.add(t); };
-    if (i.name_ar || i.name_en) X.eqStock([i], [i.name_ar, i.name_en]).sns.forEach(add);
-    else (S().ids || []).filter(z => z.item_id === i.id && z.kind !== 'SECTION' && z.kind !== 'SHELF').forEach(z => add(z.value));
+    X.balance(X.keyOf(i, X.relatedItems(i))).sns.forEach(add);
+    (S().ids || []).filter(z => z.item_id === i.id && z.kind !== 'SECTION' && z.kind !== 'SHELF').forEach(z => add(z.value));
     return [...out];
   };
   const jn = i => ({ m: i.name_en || i.name_ar || i.name || '', s: (i.name_en && i.name_ar) ? i.name_ar : (i.name_en ? '' : (i.code || '')) });
@@ -1451,7 +1710,7 @@ ${jardPaper(false)}
   // قراءة الخارجي من السيرفر: بتتجرّب كل مرة يترسم التاب أو يترجع من الكاش المحفوظ، بفاصل ١٥ ثانية
   function exReload() {
     if (!CLOUD()) return;
-    if (EXC.tryAt && Date.now() - EXC.tryAt < 15000) return;
+    if (EXC.tryAt && Date.now() - EXC.tryAt < 60000) return;
     EXC.tryAt = Date.now();
     const onExt = () => (location.hash || '').indexOf('#/ext') === 0;
     // ما نعيدش الرسم غير لو البيانات اتغيرت فعلاً (عشان الصفحة ما ترجعش لفوق كل ١٥ ثانية)

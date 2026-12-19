@@ -84,6 +84,21 @@
     if (LNOISE.test(nm)) nm = nm.split(/\s*[·|]\s*/).filter(x => !LNOISE.test(x)).join(' ').trim();
     return { name: nm, part_no: g('part_no'), serial: g('serial'), date_code: g('date_code'), qty: g('qty'), brand: g('brand'), origin: g('origin') };
   };
+  // v434: ترجمة اسم صنف إنجليزي لعربي — احتياطي بس، بعد قاموس المصطلحات المحلي.
+  // بيرجع نص فاضي لو مفيش مفتاح أو الخدمة ما ردّتش، من غير أي رسالة خطأ.
+  const TRP = 'Translate this warehouse/industrial equipment item name from English to short Egyptian-Arabic Arabic (a noun phrase, e.g. "FUEL FILTER" -> "فلتر وقود"). Return ONLY JSON: {"ar":"..."}. Keep it short and common. If you are not sure, return "". Never add sizes, brands or numbers. Name: ';
+  V.translateName = async function (en) {
+    const nm = String(en || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+    if (!nm || !V.key()) return '';
+    try {
+      const r = await gpost(() => ({ contents: [{ parts: [{ text: TRP + nm }] }], generationConfig: { temperature: 0, maxOutputTokens: 60, responseMimeType: 'application/json' } }));
+      if (!r.ok) return '';
+      const j = await r.json(), t = (((j.candidates || [])[0] || {}).content || {}).parts;
+      if (!t || !t[0]) return '';
+      let o; try { o = JSON.parse(String(t[0].text).replace(/^```json|```$/g, '').trim()); } catch (x) { return ''; }
+      return String((o && o.ar) || '').replace(/\s+/g, ' ').trim();
+    } catch (x) { return ''; }
+  };
   V.askGemini = async function (dataUrl) {
     const b64 = dataUrl.split(',')[1];
     const r = await gpost(extra => ({ contents: [{ parts: [{ text: PROMPT + FOCUS[ST.focus || 'full'] }, { inline_data: { mime_type: 'image/jpeg', data: b64 } }] }], generationConfig: Object.assign({ temperature: 0, responseMimeType: 'application/json' }, extra) }));
