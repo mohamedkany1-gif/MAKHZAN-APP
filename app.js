@@ -1,5 +1,5 @@
 (function () {
-  window.APP_VER = 'v445';
+  window.APP_VER = 'v447';
   const e = U.e, app = document.getElementById('app');
   const S = { items: [], ids: [], docs: [], lines: [], settings: {}, F: null, filter: 'all', q: '', iq: '', itype: '', sq: '', tplOpen: false };
   const A = window.A = window.A || {};
@@ -485,8 +485,11 @@
   } catch (x) { }
   try { window.addEventListener('unhandledrejection', ev => { try { const r = ev && ev.reason; errBar((r && (r.message || r)) || 'وعد فشل'); } catch (x) { } }); } catch (x) { }
 
-  // the home avatar letter: green while the server is actually reachable. Any real connection failure spins it into a red dot at once; a light check every 12s (4s timeout, never blocks the UI) brings it back with the same sequence. navigator.onLine stays an extra signal
+  // the home avatar letter: green while the server is actually reachable. A real probe runs the moment the app opens,
+  // then once a second while the dot is red and every 15s while it is green (2s timeout, never blocks the UI).
+  // navigator.onLine stays an extra signal only.
   let NT = [], SRV = true, SRV_SEQ = 0;
+  const BOOT_AT = Date.now();
   // النقطة الحمرا = وضع الأوفلاين بس. مبنربطهاش بـ navigator.onLine (أندرويد بيقول غلط) ولا بفحص السيرفر
   const netDown = () => (!!(window.DB && DB.offline && DB.offline())) || SRV === false;
   const netTint = () => {
@@ -527,8 +530,17 @@
       el.dataset.n = String(n);
       // جرّبنا كل حاجة: ندّي المحفوظ على الموبايل فرصة أخيرة، وبعدها علامة بدل الصورة
       if (n <= 2) { el.dataset.ci = '0'; el.removeAttribute('src'); el.removeAttribute('data-loaded'); try { hydrate(); } catch (x) { } return; }
-      el.removeAttribute('data-p');
       if (el.dataset.fb) { el.src = el.dataset.fb; el.removeAttribute('data-fb'); return; }
+      // v447: نمسح النسخة المحفوظة ونجرب الشبكة مرة واحدة، وبعدها نسيبها لـretryMisses (٣ محاولات)
+      const p0 = el.dataset.p || '';
+      const u0 = (p0 && A._cands) ? (A._cands(p0)[0] || '') : '';
+      const re0 = parseInt(el.dataset.re || '0', 10) || 0;
+      if (u0 && re0 < 1) {
+        el.dataset.re = '1';
+        try { if ('caches' in window) caches.open('sigma-media').then(c => c.delete(u0)).catch(() => { }); } catch (x) { }
+        try { el.dataset.loaded = '1'; el.src = u0 + '?r=' + Date.now(); } catch (x) { }
+        return;
+      }
       el.dataset.miss = '1';
     } catch (x) { }
   };
@@ -615,7 +627,7 @@
     try { const d = (e && e.detail) || {}; if (d.done) toast('اترفع ' + d.done + ' حاجة على السيرفر ✓', 4500); if (d.left) toast('فاضل ' + d.left + ' حاجة مستنية الرفع' + (d.err ? ' · ' + String(d.err).slice(0, 70) : ''), 8000); } catch (x) { }
   });
   // مش بنحول أحمر غير لما السيرفر يفشل مرتين ورا بعض، عشان أول فحص على نت بطيء ميعملش وميض أوفلاين
-  let SRV_FAIL = 0, SRV_BUSY = false, SRV_OK_AT = 0;
+  let SRV_FAIL = 0, SRV_BUSY = false, SRV_BUSY_AT = 0, SRV_OK_AT = 0;
   // نجاح أي فحص = النت رجع: بنطفي علامة الأوفلاين (إلا لو محمد اختارها بإيده) فالنقطة بتبقى خضرا على طول
   const srvAlive = () => {
     try {
@@ -626,21 +638,34 @@
     } catch (x) { }
     SRV_FAIL = 0; SRV_OK_AT = Date.now(); netSet(true);
   };
+  // v446: في أول ثانيتين ونص من الفتح، الفشل البطيء (شبكة بتسيء لحظة) مايتحسبش — بس الفشل السريع
+  // (السيرفر/الشبكة مش موجودين خالص) بيتحسب، عشان النقطة تبقى حمرا فورًا لو السيرفر فعلاً واقف
+  const srvFail = ms => {
+    try {
+      const quick = ms < 700;
+      if (!quick && Date.now() - BOOT_AT < 2500) return;
+      if (++SRV_FAIL >= 2) netSet(false);
+    } catch (x) { }
+  };
   const srvCheck = async () => {
     // بنفحص حتى لو أندرويد بيقول مفيش نت — العلامة دي ساعات بتفضل غلط
-    if (document.hidden || SRV_BUSY) return;
+    if (!(window.ERP_CONFIG || {}).SUPABASE_URL) return false;
+    // فحص عالق ما يقفلش المؤشر للأبد: لو عدّى 3 ثواني بنعتبره ميت ونكمل
+    if (SRV_BUSY && Date.now() - SRV_BUSY_AT < 3000) return false;
+    if (document.hidden) return false;
     // فيه طلب حقيقي نجح في آخر ثانيتين؟ يبقى مفيش داعي لفحص زيادة
-    if (SRV_OK_AT && Date.now() - SRV_OK_AT < 2000) return;
-    SRV_BUSY = true;
+    if (SRV_OK_AT && Date.now() - SRV_OK_AT < 2000) return true;
+    SRV_BUSY = true; SRV_BUSY_AT = Date.now();
+    const t0 = Date.now();
     try {
       const ctl = new AbortController(); const tm = setTimeout(() => { try { ctl.abort(); } catch (x) { } }, 2000);
       // v444: الفحص على نقطة موجودة دايمًا في المشروع (/rest/v1/) بدل ملف ممكن يتمسح من التخزين
       const r = await fetch(window.ERP_CONFIG.SUPABASE_URL + '/rest/v1/', { method: 'HEAD', cache: 'no-store', signal: ctl.signal });
       clearTimeout(tm);
-      // أي رد = النت شغال (حتى لو 404). النجاح بيتقبل دايمًا
-      if (r) srvAlive();
-      else if (++SRV_FAIL >= 2) netSet(false);
-    } catch (x) { if (++SRV_FAIL >= 2) netSet(false); }
+      // أي رد = النت شغال (حتى لو 401/404). النجاح بيتقبل دايمًا
+      if (r) { srvAlive(); return true; }
+      srvFail(Date.now() - t0); return false;
+    } catch (x) { srvFail(Date.now() - t0); return false; }
     finally { SRV_BUSY = false; }
   };
   // any real failed call to the server flips the dot at once (success alone does not flip it back; the checker does, so it never flickers)
@@ -658,8 +683,25 @@
   };
   window.addEventListener('lsfull', () => { try { toast('مساحة التخزين على الموبايل قربت تتملي — الكاش مش بيتحدث', 6000); } catch (x) { } });
   window.addEventListener('online', () => { srvCheck(); }); window.addEventListener('offline', netTint);
+  // v446: بدل setInterval كل 60 ثانية: أول ما التطبيق يفتح بنسأل السيرفر فورًا، وبعدها لوب بيلف لوحده —
+  // كل ثانية والنقطة حمرا (عشان تخضر أول ما السيرفر يرد)، وكل 15 ثانية وهي خضرا
+  // كل ثانية بنبص: النقطة حمرا (أو فحص فشل مرة) → نسأل السيرفر كل ثانية، وهي خضرا → كل 15 ثانية بس
+  let SRV_T = 0, SRV_OKPROBE = 0;
+  const srvTick = async () => {
+    let wait = 1000;
+    try {
+      if (netDown() || !SRV_OKPROBE || (Date.now() - SRV_OKPROBE >= 15000)) {
+        const ok = await srvCheck();
+        if (ok) SRV_OKPROBE = Date.now();
+      }
+      const quiet = !netDown() && SRV_OKPROBE && (Date.now() - SRV_OKPROBE < 15000);
+      wait = quiet ? 15000 : 1000;
+    } catch (x) { wait = 1000; }
+    SRV_T = setTimeout(srvTick, wait);
+  };
+  srvTick();
   document.addEventListener('visibilitychange', () => { if (!document.hidden) { srvCheck(); try { clearTimeout(window.__ubT); window.__ubT = setTimeout(() => { try { checkBuild(); } catch (x) { } }, 4000); } catch (x) { } } });
-  setInterval(srvCheck, 60000);
+  // (المؤقت الثابت اتشال — srvLoop فوق بيغطيه)
   // phone system back (called from the APK): go back one screen inside the app; at the home screen tell the APK to leave
   A.sysBack = () => {
     try {
@@ -2607,7 +2649,8 @@ ${dev ? '' : '<div class=lgl><span onclick="A.forgot()">كلم مدير المخ
       let SLOW = false;
       const wd = setTimeout(() => {
         SLOW = true;
-        try { netSet(false); } catch (x) { }
+        // v446: الشاشة تقول «مفيش نت» من غير ما نصبغ النقطة حمرا من غير دليل — الفحص الحقيقي هو اللي يقرر
+        try { srvCheck(); } catch (x) { }
         try { toastQuick('مفيش نت — بتشوف آخر نسخة محفوظة', 2500); } catch (x) { }
       }, 2000);
       try {

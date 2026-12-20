@@ -255,9 +255,10 @@
 
   const eqCard = r => {
     const q = qtyOf(r);
-    // v445: العدد بيظهر في الكارت دايمًا — مفيش شيب «خرج» بدل الرقم (طلب محمد ١٩-١٢)
     const b = q.moved
-      ? `<span class="stb in">العدد</span> <b style="font-size:16px"><bdi dir=ltr>${q.net}</bdi></b>`
+      ? (q.net > 0
+        ? `<span class="stb in">العدد</span> <b style="font-size:16px">${q.net}</b>`
+        : `<span class="stb out">خرج</span> <span class=sm>الرصيد ${q.net}</span>`)
       : '<span class="stb none">مفيش رصيد مسجل</span>';
 
     return `<div class=eqc onclick="A.go('#/equip/${r.id}')">${(r.gallery && r.gallery.length > 1 ? r.gallery.length : PH(r).length) > 1 ? `<span class=eqgc>${(r.gallery && r.gallery.length > 1 ? r.gallery.length : PH(r).length)} صور</span>` : ''}${img(r, 1, true)}<b>${e(r.name_ar)}${r.name_en ? ` - <bdi dir=ltr style="color:#6b7790;font-weight:600;font-size:13px;display:inline-block;max-width:100%">${e(r.name_en)}</bdi>` : ''}</b>${typeLn(r)}<p>${e(r.function_text || '')}</p><div style="margin-top:6px">${b}</div><button class="btn sm" style="margin:8px 0 0;width:100%" onclick="event.stopPropagation();A.eqMoveId('${r.id}')">${q.moved ? '+ استلام كمية' : '+ سجّل الكمية'}</button></div>`;
@@ -366,6 +367,66 @@
     if (NOPH_R(r)) return { kind: 'none', path: '', url: '' };
     return { kind: 'none', path: '', url: '' };
   };
+  // ===== v447: صور المخزن تتخزن أوفلاين لوحدها =====
+  // اللي بيتعرض أونلاين بيتحفظ في كاش الـSW، والباقي (تحت الشاشة أو صورة لسه اتضافت) بيتحمّل في الخلفية بالراحة
+  const PRE = { done: new Set(), q: [], busy: false, sig: '' };
+  const mediaCache = () => (('caches' in window) ? caches.open('sigma-media') : Promise.reject(new Error('no caches')));
+  const netOK = () => { try { return !(navigator.onLine === false) && !(window.DB && DB.offline && DB.offline()); } catch (x) { return false; } };
+  Q.imgUrls = () => {
+    const out = [];
+    try { for (const r of (S().equip || [])) { const o = Q.photoOf(r); if (!o || o.kind !== 'own') continue; const u = o.url || pubUrl(o.path); if (u) out.push(u); } } catch (x) { }
+    return out;
+  };
+  const prePump = async () => {
+    if (PRE.busy) return;
+    PRE.busy = true;
+    try {
+      const c = await mediaCache();
+      while (PRE.q.length) {
+        if (!netOK()) return;                      // وقف لحد ما النت يرجع
+        const u = PRE.q.shift();
+        if (!u || PRE.done.has(u)) continue;
+        try {
+          const hit = await c.match(u, { ignoreSearch: true });
+          if (!hit) { const r = await fetch(u, { cache: 'no-store' }); if (r && r.ok) await c.put(u, r.clone()); }
+          PRE.done.add(u);
+        } catch (x) { }
+        await new Promise(r => setTimeout(r, 300)); // بالراحة: مفيش ضغط على النت ولا على الواجهة
+      }
+    } catch (x) { } finally { PRE.busy = false; }
+  };
+  Q.precache = () => {
+    try {
+      if (!('caches' in window)) return;
+      const urls = Q.imgUrls();
+      if (!urls.length) return;
+      const sig = urls.join('|');
+      if (sig === PRE.sig) return;                  // نفس الصور: مفيش داعي نعيد
+      PRE.sig = sig;
+      for (const u of urls) if (!PRE.done.has(u) && PRE.q.indexOf(u) < 0) PRE.q.push(u);
+      setTimeout(() => { try { prePump(); } catch (x) { } }, 1200);
+    } catch (x) { }
+  };
+  // إعادة محاولة اللي فشل (٣ مرات بالكتير) — بتمسح النسخة المحفوظة الأول عشان الكاش القديم ما يفضلش يرجّع صورة مكسورة
+  Q.retryMisses = async () => {
+    try {
+      if (!netOK()) return;
+      for (const im of [...document.querySelectorAll('img[data-miss]')]) {
+        const n = parseInt(im.dataset.rty || '0', 10) || 0;
+        if (n >= 3) continue;
+        const p = im.dataset.p || ''; if (!p) continue;
+        const u = (A._cands ? A._cands(p)[0] : '') || ''; if (!u) continue;
+        im.dataset.rty = String(n + 1);
+        delete im.dataset.miss; delete im.dataset.n; delete im.dataset.ci;
+        try { im.style.background = ''; im.title = ''; } catch (x) { }
+        try { const c = await mediaCache(); await c.delete(u); } catch (x) { }
+        try { im.dataset.loaded = '1'; im.src = u + '?r=' + Date.now(); } catch (x) { }
+      }
+    } catch (x) { }
+  };
+  try { window.addEventListener('online', () => setTimeout(() => { try { Q.retryMisses(); Q.precache(); } catch (x) { } }, 900)); } catch (x) { }
+  try { document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(() => { try { Q.retryMisses(); } catch (x) { } }, 900); }); } catch (x) { }
+
   const img = (r, th, noCat) => {
     const o = Q.photoOf(r);
     if (o.kind === 'own') {
@@ -564,6 +625,8 @@
 
     try { Q.patchImgs(); } catch (x) { }
     Q.progressive();
+    // v447: بعد ما القايمة ترسم، نحمّل صور المخزن الباقية في الخلفية (أونلاين بس وبالراحة)
+    try { Q.precache(); } catch (x) { }
   };
 
   // زرار إضافة عايم فوق شريط التنقل — بيفتح شيت فيه الاختيارين، فمش محتاج تنزل لآخر القايمة
