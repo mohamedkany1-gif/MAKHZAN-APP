@@ -1,5 +1,5 @@
 (function () {
-  window.APP_VER = 'v447';
+  window.APP_VER = 'v448';
   const e = U.e, app = document.getElementById('app');
   const S = { items: [], ids: [], docs: [], lines: [], settings: {}, F: null, filter: 'all', q: '', iq: '', itype: '', sq: '', tplOpen: false };
   const A = window.A = window.A || {};
@@ -344,9 +344,15 @@
         if (routeSeq !== ROUTE_SEQ || (location.hash || '#/home').replace(/^#\/?/, '').split('/')[0] !== h[0]) return;
       }
       // v437: أي شاشة محتاجة بيانات المعدات بتستناها هنا مرة واحدة بس (بدل تحميلها مع كل فتحة)
+      // v448: تاب المخزن نفسه ما يستناش: القايمة بترسم فورًا من اللقطة المحفوظة (أو هيكل التحميل)
+      // والبيانات بتوصل بعدها في الخلفية. الانتظار قبل أي رسم كان بيخلي أول ضغطة على التاب
+      // من غير أي أثر لحد ما الشبكة ترد، فمحمد كان بيدوس مرتين وتلاتة. باقي الشاشات بتستنى زي ما هي.
       if (window.Equip && !(S.equip && S.equip.length) && NEED_EQ.test(h[0])) {
-        try { await Promise.race([Equip.load(), new Promise(r => setTimeout(r, 8000))]); } catch (x) { }
-        if (routeSeq !== ROUTE_SEQ) return;
+        if (h[0] === 'items') { try { Equip.load().catch(() => { }); } catch (x) { } }
+        else {
+          try { await Promise.race([Equip.load(), new Promise(r => setTimeout(r, 8000))]); } catch (x) { }
+          if (routeSeq !== ROUTE_SEQ) return;
+        }
       }
       if (h[0] === 'home') return home();
       if (h[0] === 'docs') return docs();
