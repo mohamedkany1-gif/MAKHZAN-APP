@@ -700,9 +700,17 @@
     try {
       const r0 = Object.assign({}, row, { workspace_id: DB.ws, updated_at: now() });
       if (r0.deleted_at == null) delete r0.deleted_at;
+      // v451: الشغل يتكتب في الكاش المحلي في نفس اللحظة، زي ما بيحصل في الحفظ العادي على السيرفر.
+      // قبل كده كان بيتحط في الطابور بس، فأول ما الشاشة تعيد القراءة (بعد ٤٠٠ مللي) تلاقي البنود مش موجودة
+      // في الكاش وتطلع المعاينة فاضية والإجمالي صفر، مع إن الشغل محفوظ ومرفوع فعلاً.
+      cRow(t, r0);
       enq({ t, id: r0.id, op: 'up', row: r0 });
-      if (rows && rows.length) enq({ t: 'document_lines', id: 'batch:' + uid(), op: 'up', rows: rows.map(r => Object.assign({}, r, { workspace_id: DB.ws, updated_at: now() })) });
-      (gone || []).forEach(oid => enq({ t: 'document_lines', id: oid, op: 'del', val: now() }));
+      if (rows && rows.length) {
+        const rr = rows.map(r => Object.assign({}, r, { workspace_id: DB.ws, updated_at: now() }));
+        rr.forEach(r => cRow('document_lines', r));
+        enq({ t: 'document_lines', id: 'batch:' + uid(), op: 'up', rows: rr });
+      }
+      (gone || []).forEach(oid => { cRow('document_lines', { id: oid, deleted_at: now() }); enq({ t: 'document_lines', id: oid, op: 'del', val: now() }); });
       DB.queuedCount++;
       offFire();
       return true;
@@ -1381,3 +1389,4 @@
   // الرجوع أونلاين: بنبعت سجل الأخطاء اللي اتجمّع والنت مقطوع
   try { window.addEventListener('online', () => { try { DB.flushErrors(); } catch (x) { } }); } catch (x) { }
 })();
+

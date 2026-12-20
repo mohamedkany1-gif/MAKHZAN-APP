@@ -1,5 +1,5 @@
 (function () {
-  window.APP_VER = 'v450';
+  window.APP_VER = 'v455';
   const e = U.e, app = document.getElementById('app');
   const S = { items: [], ids: [], docs: [], lines: [], settings: {}, F: null, filter: 'all', q: '', iq: '', itype: '', sq: '', tplOpen: false };
   const A = window.A = window.A || {};
@@ -162,7 +162,15 @@
     saveBootCache();
     return true;
   }
-  const linesOf = id => PERF.lineMap.get(id) || [];
+  // v451: لو الخريطة الجاهزة لسه ما اتبنتش، نقرا البنود من البيانات نفسها بدل ما نرجع فاضي
+  // v451: البنود تتقرا من البيانات نفسها لو الخريطة الجاهزة لسه ما اتبنتش أو فاضية،
+  // عشان صفحة الإذن ما ترسمش فاضية في اللحظة اللي بعد الحفظ.
+  const linesOf = id => {
+    const m = PERF.lineMap.get(id);
+    if (m && m.length) return m;
+    const f = S.lines.filter(l => l.document_id === id && !l.deleted_at);
+    return f.length ? f : (m || []);
+  };
   const idsOf = id => PERF.idMap.get(id) || [];
   const sortDocs = a => a.slice().sort((x, y) => String(y.doc_date || '').localeCompare(String(x.doc_date || '')) || (parseInt(y.doc_no) || 0) - (parseInt(x.doc_no) || 0));
 
