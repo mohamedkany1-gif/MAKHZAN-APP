@@ -490,7 +490,7 @@ input,select,textarea{background:#fff;color:var(--tx);border:1px solid #CBD3DF;b
 .hv-top{padding:22px 18px 6px;display:flex;justify-content:space-between;align-items:center}.hv-top h1{font-size:22px;font-weight:800;color:#0F1B2D}.hv-top small{display:block;color:#6b7690;font-size:12.5px}
 .hv-av{width:44px;height:44px;border-radius:50%;background:#0F1B2D;color:#22C55E;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:18px;cursor:pointer;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
 .hv-sr{margin:8px 18px 0;background:#f1f4f9;border-radius:16px;padding:13px 14px;display:flex;gap:10px;color:#7a869e;font-size:14px;align-items:center;cursor:pointer}
-.hv-big{margin:16px 18px 0;display:flex;flex-direction:column;gap:10px}
+.hv-big{margin:16px 18px 0;display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:stretch}
 .hv-row{display:flex;align-items:center;gap:14px;border-radius:20px;padding:16px;cursor:pointer}.hv-row.in{background:#F59E0B;color:#1d1300}.hv-row.out{background:#0F1B2D;color:#fff}.hv-row.ext{background:#0E7490;color:#fff}.hv-row.ext .hv-ic{background:rgba(255,255,255,.16)}
 .hv-ic{width:50px;height:50px;border-radius:16px;background:rgba(255,255,255,.22);display:flex;align-items:center;justify-content:center}.hv-row.out .hv-ic{background:rgba(255,255,255,.12)}.hv-ic svg{width:28px;height:28px}
 .hv-t{flex:1}.hv-t b{font-size:19px;font-weight:800;display:block}.hv-t span{font-size:12.5px;opacity:.8}.hv-ch{opacity:.6}
@@ -831,3 +831,35 @@ img[data-miss]{animation:none}
 @keyframes tinOk{from{opacity:0;transform:translate(-50%,-10px) scale(.9)}to{opacity:1;transform:translate(-50%,0) scale(1)}}
 @media (prefers-reduced-motion: reduce){.popin,.popfade,.toast.t-ok{animation:none}}
 
+
+/* v471: شاشة تصوير ورقة الإذن (بديل 1) */
+.psw{padding:0 14px}
+.psc{position:relative;overflow:hidden;background:var(--nv,#0F1B2D);border-radius:22px;padding:26px 18px 22px;text-align:center;box-shadow:0 10px 26px rgba(15,27,45,.28)}
+.psc:before{content:"";position:absolute;right:-60px;top:-70px;width:220px;height:220px;border-radius:50%;background:radial-gradient(circle,rgba(245,158,11,.30),rgba(245,158,11,0) 70%);pointer-events:none}
+.psc-i{position:relative;width:96px;height:96px;margin:6px auto 0;border-radius:26px;border:1px solid rgba(245,158,11,.45);background:rgba(245,158,11,.10);display:flex;align-items:center;justify-content:center;color:#F59E0B}
+.psc-i svg{width:46px;height:46px}
+.psc-t{display:block;position:relative;color:#fff;font-size:22px;font-weight:800;margin-top:18px}
+.psc-s{position:relative;color:#b9c4d8;font-size:13.5px;line-height:1.95;margin:8px auto 0;max-width:300px}
+.psc-b{position:relative;display:flex;align-items:center;justify-content:center;height:52px;margin:18px 0 0;border-radius:14px;background:#F59E0B;color:#0F1B2D;font-size:16px;font-weight:800;cursor:pointer}
+.psc-b:active{opacity:.85}
+.psc2{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px}
+.psc2-b{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;min-height:104px;background:#fff;border:1px solid var(--line);border-radius:18px;color:var(--tx);font-size:14px;font-weight:800;cursor:pointer;font-family:inherit}
+.psc2-b i{color:var(--tx);display:block}
+.psc2-b svg{width:26px;height:26px;display:block}
+.psc2-b:active{opacity:.8}
+
+
+
+
+/* v473: كارتين استلام/تسليم — مقاسات من صورة المرجع (720x1600) */
+.hv-big{margin:16px 18px 0;display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:stretch}
+.hv-card{width:100%;aspect-ratio:312/408;border-radius:26px;padding:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;cursor:pointer;overflow:hidden}
+.hv-card.in{background:#F59E0B;color:#0F1B2D}
+.hv-card.out{background:#0F1B2D;color:#fff}
+.hv-card:active{opacity:.92}
+.hv-cic{width:37.2%;aspect-ratio:1;border-radius:26%;display:flex;align-items:center;justify-content:center;flex:none;margin-bottom:8.7%}
+.hv-card.in .hv-cic{background:rgba(255,255,255,.26)}
+.hv-card.out .hv-cic{background:rgba(255,255,255,.13)}
+.hv-cic svg{width:59%;height:59%;display:block}
+.hv-card b{font-size:clamp(17px,5vw,20px);font-weight:800;line-height:1.25;display:block}
+.hv-card span{font-size:clamp(11px,3.2vw,14px);line-height:1.43;opacity:.88;display:block;margin-top:8.7%;padding:0;width:58%;max-width:58%}
