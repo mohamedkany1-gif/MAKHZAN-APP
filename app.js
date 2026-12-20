@@ -1,5 +1,5 @@
 (function () {
-  window.APP_VER = 'v449';
+  window.APP_VER = 'v450';
   const e = U.e, app = document.getElementById('app');
   const S = { items: [], ids: [], docs: [], lines: [], settings: {}, F: null, filter: 'all', q: '', iq: '', itype: '', sq: '', tplOpen: false };
   const A = window.A = window.A || {};
@@ -176,7 +176,7 @@
   const LOGO = '<svg viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg" aria-label="MAKHZAN"><rect width="512" height="512" rx="112" fill="#0F1B2D"/><g fill="#F59E0B"><rect x="100" y="88" width="30" height="336" rx="8"/><rect x="382" y="88" width="30" height="336" rx="8"/><rect x="100" y="176" width="312" height="24" rx="8"/><rect x="100" y="282" width="312" height="24" rx="8"/><rect x="100" y="388" width="312" height="24" rx="8"/></g><g fill="#fff"><rect x="150" y="118" width="76" height="58" rx="8"/><rect x="244" y="134" width="56" height="42" rx="8"/><rect x="318" y="108" width="46" height="68" rx="8"/><rect x="150" y="224" width="58" height="58" rx="8"/><rect x="226" y="204" width="90" height="78" rx="8"/><rect x="150" y="330" width="96" height="58" rx="8"/><rect x="268" y="316" width="70" height="72" rx="8"/></g></svg>';
   const LOGO_A = '<svg viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg" aria-label="MAKHZAN"><rect width="512" height="512" rx="112" fill="#0F1B2D"/><g class="sh" fill="#F59E0B"><rect x="100" y="88" width="30" height="336" rx="8"/><rect x="382" y="88" width="30" height="336" rx="8"/><rect x="100" y="176" width="312" height="24" rx="8"/><rect x="100" y="282" width="312" height="24" rx="8"/><rect x="100" y="388" width="312" height="24" rx="8"/></g><rect class="bx" style="--i:0" x="150" y="330" width="96" height="58" rx="8" fill="#fff"/><rect class="bx" style="--i:1" x="268" y="316" width="70" height="72" rx="8" fill="#fff"/><rect class="bx" style="--i:2" x="150" y="224" width="58" height="58" rx="8" fill="#fff"/><rect class="bx" style="--i:3" x="226" y="204" width="90" height="78" rx="8" fill="#fff"/><rect class="bx" style="--i:4" x="150" y="118" width="76" height="58" rx="8" fill="#fff"/><rect class="bx" style="--i:5" x="244" y="134" width="56" height="42" rx="8" fill="#fff"/><rect class="bx" style="--i:6" x="318" y="108" width="46" height="68" rx="8" fill="#fff"/></svg>';
   const SIG = '<div class=msig>' + LOGO + '</div>';
-  const top = (h, p) => `<div class=top><h1>${e(h)}</h1>${p ? '<p>' + p + '</p>' : ''}</div>` ;
+  const top = (h, p, x) => `<div class=top><h1>${e(h)}</h1>${p ? '<p>' + p + '</p>' : ''}${x ? `<button type=button class=tx aria-label="إغلاق" onclick="${x}">✕</button>` : ''}</div>` ;
   const TESTMODE = () => !!(window.ERP_CONFIG && window.ERP_CONFIG.TEST_MODE);
   let LAST_FULL = '';
   function setPage(html, on) {
@@ -965,12 +965,16 @@
   A.dsPick = (i, id) => {
     const it = (S.items || []).find(function (x) { return x.id === id; }); if (!it) return;
     const l = S.F.lines[i]; if (!l) return;
-    l.description = it.name; l.item_id = it.id; Draft.touch();
+    // v450: اختيار الصنف بيربط البند بالصنف بس — مش بيمسح الاسم اللي مكتوب.
+    // قبل كده كان بيحط اسم الصنف (الإنجليزي) مكان النص العربي اللي اتقرى من الورقة.
+    const had = String(l.description || '').trim();
+    if (!had) l.description = it.name;
+    l.item_id = it.id; Draft.touch();
     const tas = document.querySelectorAll('#lines textarea.ldesc');
-    if (tas[i]) { tas[i].value = it.name; try { tas[i].classList.remove('yl'); } catch (x) { } }
+    if (tas[i]) { tas[i].value = l.description; try { tas[i].classList.remove('yl'); } catch (x) { } }
     const box = document.getElementById('dsug' + i); if (box) box.innerHTML = '';
     const bal = itemStock(it.id, it.name);
-    try { toast(bal > 0 ? 'الرصيد الحالي: ' + bal : 'الصنف ده رصيده صفر'); } catch (x) { }
+    try { toast((had ? 'اتربط بصنف المخزن: ' + it.name + ' · ' : '') + (bal > 0 ? 'الرصيد الحالي: ' + bal : 'الصنف ده رصيده صفر')); } catch (x) { }
   };
   const apprAll = () => { S.settings = S.settings || {}; S.settings.appr = S.settings.appr || {}; return S.settings.appr; };
   const apprOf = id => apprAll()[id] || null;
@@ -1046,6 +1050,13 @@
   }
 
   A.backFromDoc = () => { S._docsList = true; try { history.back(); } catch (x) { location.hash = '#/docs'; } };
+  // v450: زر X في رأس الإذن: يقفل الشاشة ويرجّع لقايمة الأذون.
+  // أي شغل لسه مكتوب بيتحفظ كمسودة الأول (زي ما بيحصل وانت بتكتب)، فمفيش حاجة بتضيع.
+  A.closeDoc = () => {
+    try { if (S.F && Draft.on()) { const F = S.F, has = (F.lines || []).some(l => String(l.description || '').trim() || String(l.sn || '').trim()) || !!((F.doc || {}).doc_no || (F.doc || {}).customer); if (has) Draft.save(); } } catch (x) { }
+    S.F = null; Extras.flags = null;
+    A.go('#/docs');
+  };
   A.draftTrash = () => {
     const F = S.F; if (!F || !F.doc) return;
     const k = Draft.key(F), t = F.doc.doc_type, w = F.doc.wo_type;
@@ -1280,7 +1291,7 @@ ${resumeCard}
     const draftBar = '';   // من غير أي إشعار فوق الإذن
     const trashBar = (S.trashOpen && S.trashOpen === d.id) ? `<div class=card style="border:1.5px solid #F59E0B;background:#FFF8E7;margin:12px 14px 0"><div class=sm>الإذن ده في السلة. تقدر تعدله أو ترجّعه.</div><button class="btn sm" style="margin-top:6px" onclick="A.undel('documents','${d.id}')">استعادة الإذن</button></div>` : '';
     const _loc = d.doc_type === 'extwh' ? (U.exwhName(d.wo_type) || '') : '';
-    setPage(top((d.isNew ? 'إذن جديد · ' : 'تعديل · ') + dt.ar + (_loc ? ' · ' + _loc : ''), 'كل حاجة تتعدل بعد الحفظ') + `${draftBar}${trashBar}${Extras.banner()}${d.isNew && !(Extras.flags) ? `<div class=qrb style="margin:12px 14px 0" onclick="A.psFor('${d.doc_type}')"><i>${'<svg viewBox="0 0 24 24" fill=none stroke=currentColor stroke-width=1.8 stroke-linecap=round stroke-linejoin=round><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx=12 cy=13 r=3.5 /></svg>'}</i><span>املا الإذن من صورة الورقة</span></div>` : ''}
+    setPage(top((d.isNew ? 'إذن جديد · ' : 'تعديل · ') + dt.ar + (_loc ? ' · ' + _loc : ''), 'كل حاجة تتعدل بعد الحفظ', 'A.closeDoc()') + `${draftBar}${trashBar}${Extras.banner()}${d.isNew && !(Extras.flags) ? `<div class=qrb style="margin:12px 14px 0" onclick="A.psFor('${d.doc_type}')"><i>${'<svg viewBox="0 0 24 24" fill=none stroke=currentColor stroke-width=1.8 stroke-linecap=round stroke-linejoin=round><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx=12 cy=13 r=3.5 /></svg>'}</i><span>املا الإذن من صورة الورقة</span></div>` : ''}
 <div class=card><div class=row><div><label>رقم الإذن (NO)</label><input value="${e(d.doc_no)}" oninput="A.f('doc_no',this.value)" ${d.doc_type === 'pr' ? '' : 'inputmode=numeric'}></div><div><label>السنة</label><input value="${e(d.doc_year)}" oninput="A.f('doc_year',this.value)" inputmode=numeric></div></div>
 <div class=row><div><label>رقم السيستم (تكتبه بنفسك)</label><input placeholder="اتركه فاضي" value="${e(d.sys_no || '')}" oninput="A.f('sys_no',this.value)"></div><div><label>التاريخ</label><input class="${Extras.fl('doc_date').trim()}" type=date value="${e(d.doc_date || '')}" oninput="A.f('doc_date',this.value)"></div></div>
 <label>الموقع</label><div class="sfld"><input id=siteinp class="${Extras.fl('site').trim()}" value="${e(d.site || '')}" placeholder="اكتب اسم الموقع أو دوس السهم" autocomplete=off oninput="A.siteType(this.value)" onfocus="A.siteOpen()"><span class="sfld-a" onclick="A.siteTog()">▾</span></div><div id=sitelist class=slist></div>
@@ -2000,8 +2011,9 @@ ${qtyRow(l, i)}
       const near = nearItem(l.description);
       if (!near || near.exact) continue;
       const pct = Math.round(near.score * 100);
-      if (confirm('«' + String(l.description).trim() + '» قريب من الصنف الموجود «' + near.item.name + '» (تشابه ' + pct + '%).\n\nتحب أستخدم الصنف الموجود بدل ما يتعمل صنف جديد؟')) {
-        l.description = near.item.name; l.item_id = near.item.id;
+      if (confirm('«' + String(l.description).trim() + '» قريب من الصنف الموجود «' + near.item.name + '» (تشابه ' + pct + '%).\n\nأربط البند بالصنف الموجود من غير ما أغيّر الاسم اللي مكتوب؟')) {
+        // v450: ربط بس. النص اللي اتقرى أو اتكتب بيفضل زي ما هو — مش بنحط اسم الصنف الإنجليزي مكانه
+        l.item_id = near.item.id;
       }
     }
     // (٣) العدد لازم يكون رقم موجب
@@ -2040,78 +2052,79 @@ ${qtyRow(l, i)}
     const dRow = Object.assign({}, d, { created_at: d.created_at || new Date().toISOString() });
     const dSend = Object.assign({}, d);
     const writeAll = async () => {
-      await Promise.all([
-        DB.save('documents', dSend, { isNew: isNew }),
-        DB.saveMany('document_lines', rows),
-        Promise.all(gone.map(oid => DB.remove('document_lines', oid)))
-      ]);
+      // v450: الإذن الأول وبعده بنوده — مش مع بعض.
+      // قبل كده كانوا بيتبعتوا في نفس اللحظة، فساعات البنود توصل قبل الإذن نفسه والسيرفر يرفضها
+      // (foreign key على document_id) ويقول «فيه بند مش موجود في المخزن». الضغطة التانية كانت بتنجح
+      // لأن الإذن بقى موجود. الترتيب ده بيشيل السبب من أصله.
+      await DB.save('documents', dSend, { isNew: isNew });
+      await DB.saveMany('document_lines', rows);
+      if (gone.length) await Promise.all(gone.map(oid => DB.remove('document_lines', oid)));
     };
     // الحفظ ما بيقولش «اتحفظ» غير بعد ما الكتابة تخلص: يا نجحت على السيرفر، يا استنت في الطابور، يا اترفضت.
     const q0 = DB.queuedCount || 0;
     // v432: المسودة تتشال قبل ما نستنى السيرفر — لو البرنامج اتقفل أو النت قطع في نص الحفظ،
     // الإذن يكون اتسجل والمسودة ما ترجعش تظهر تاني. ولو الحفظ ما تمّش بنرجّعها (في finally تحت).
     try { Draft.clear(dk); } catch (x) { }
-    let settled = false;   // الإذن اتسجل فعلاً (على السيرفر أو في طابور الرفع)
+    let settled = false;   // الإذن اتسجل فعلاً (على الموبايل في الطابور، أو على السيرفر)
     saveBtnBusy(true);
+    // v450: الحفظ بقى فوري. الإذن وبنوده بيتسجلوا على الموبايل ويتحطوا في طابور الرفع في نفس اللحظة،
+    // والشاشة بتروح للمعاينة على طول — من غير انتظار للشبكة ومن غير «النت بطيء… لسه بيحاول».
+    // الرفع بيحصل في الخلفية: دلوقتي لو النت شغال، وأول ما يرجع لو مش شغال.
+    // والبند ما بيتشالش من الطابور غير لما السيرفر يقبله فعلاً، فمفيش حفظ بيضيع.
     try {
-      try { await writeAll(); settled = true; }
-      catch (e1) {
-        // الجدول لسه مفيهوش الأعمدة الجديدة: نحفظ من غيرها بدل ما الحفظ يفشل (وبنفتكرها عشان ما نكررهاش كل حفظ)
-        const m1 = String((e1 && e1.message) || '');
-        if (!noAudit() && (/عمود/.test(m1) || /column/i.test(m1))) {
-          try { localStorage.setItem('no_audit', '1'); } catch (x) { }
-          AUDF.forEach(k => { delete dSend[k]; });
-          await writeAll();
-          settled = true;
-        } else throw e1;
-      }
-    } catch (e2) {
-      // الإذن مسجل بالفعل على السيرفر: مش بندمج ومش بنكتب فوق حد — بنوقّف ونقول للمستخدم
-      if (e2 && e2.dup) {
-        saveBtnBusy(false);
-        const f = (e2.dup && e2.dup.found) || null;
-        const num = f && f.doc_no ? (' برقم ' + f.doc_no + (f.doc_year ? '/' + f.doc_year : '')) : '';
-        const dt = f && f.doc_date ? (' بتاريخ ' + U.fmtDate(f.doc_date)) : '';
-        const msg = 'الإذن ده مسجل بالفعل' + num + dt + '.\n\nموافق = افتح الإذن الموجود\nإلغاء = غيّر رقم المستند';
-        if (f && f.id && confirm(msg)) {
-          settled = true;
-          S.F = null; Extras.flags = null;
-          try { Draft.clear(dk); } catch (x) { }
-          A.go('#/doc/' + f.id);
+      if (isNew && !dSend.doc_key) { const k = DB.docKey(dSend); if (k) dSend.doc_key = k; }
+      settled = DB.queueSave('documents', dSend, rows, gone) !== false;
+    } catch (e0) { settled = false; }
+    if (!settled) {
+      // مفيش طابور (مساحة الموبايل خلصت أو خطأ): بنكتب على السيرفر ونستنى، زي الأول بالظبط
+      try {
+        try { await writeAll(); settled = true; }
+        catch (e1) {
+          // الجدول لسه مفيهوش الأعمدة الجديدة: نحفظ من غيرها بدل ما الحفظ يفشل (وبنفتكرها عشان ما نكررهاش كل حفظ)
+          const m1 = String((e1 && e1.message) || '');
+          if (!noAudit() && (/عمود/.test(m1) || /column/i.test(m1))) {
+            try { localStorage.setItem('no_audit', '1'); } catch (x) { }
+            AUDF.forEach(k => { delete dSend[k]; });
+            await writeAll();
+            settled = true;
+          } else throw e1;
+        }
+      } catch (e2) {
+        // الإذن مسجل بالفعل على السيرفر: مش بندمج ومش بنكتب فوق حد — بنوقّف ونقول للمستخدم
+        if (e2 && e2.dup) {
+          saveBtnBusy(false);
+          const f = (e2.dup && e2.dup.found) || null;
+          const num = f && f.doc_no ? (' برقم ' + f.doc_no + (f.doc_year ? '/' + f.doc_year : '')) : '';
+          const dt = f && f.doc_date ? (' بتاريخ ' + U.fmtDate(f.doc_date)) : '';
+          const msg = 'الإذن ده مسجل بالفعل' + num + dt + '.\n\nموافق = افتح الإذن الموجود\nإلغاء = غيّر رقم المستند';
+          if (f && f.id && confirm(msg)) {
+            settled = true;
+            S.F = null; Extras.flags = null;
+            try { Draft.clear(dk); } catch (x) { }
+            A.go('#/doc/' + f.id);
+            return;
+          }
+          toast('الإذن مسجل بالفعل' + num + dt + ' — غيّر رقم المستند واحفظ تاني', 9000);
+          try {
+            const el = document.querySelector('input[oninput*="doc_no"]');
+            if (el) { el.focus(); if (el.select) el.select(); }
+          } catch (x) { }
           return;
         }
-        toast('الإذن مسجل بالفعل' + num + dt + ' — غيّر رقم المستند واحفظ تاني', 9000);
-        try {
-          const el = document.querySelector('input[oninput*="doc_no"]');
-          if (el) { el.focus(); if (el.select) el.select(); }
-        } catch (x) { }
-        return;
-      }
-      const m2 = String((e2 && e2.message) || '');
-      const serverSaid = /عمود|column|صلاحية|الجلسة|تكرار|خانة|قيمة|مش موجود|صنف/.test(m2);
-      if (serverSaid) {
-        // السيرفر رفض: مفيش حاجة اتسجلت. الإذن يفضل مفتوح زي ما هو والرسالة تفضل ظاهرة.
+        // مفيش طابور ومفيش سيرفر: مفيش حاجة اتسجلت فعلاً — بنقولها بصراحة وما بنقولش «اتحفظ»
         saveBtnBusy(false);
-        toast('الحفظ اترفض: ' + m2, 8000);
+        toast('مش قادر يحفظ دلوقتي: ' + String((e2 && e2.message) || e2 || ''), 8000);
+        if (S.F) { try { Draft.save(); } catch (x) { } }
         return;
       }
-      // الشبكة قطعت في نص الحفظ: الشغل بيتحفظ على الموبايل ويتحط في الطابور
-      try { DB.queueSave('documents', dSend, rows, gone); } catch (x) { }
-      settled = true;
-      quickApply({ docs: mergeRows(S.docs, [dRow]), lines: mergeRows(S.lines.filter(l => !gone.includes(l.id)), rows) });
-      S.F = null; Extras.flags = null; Draft.clear(dk);
-      toast('اتحفظ على الموبايل — هيتسجل لما النت يرجع', 7000);
-      A.go('#/doc/' + d.id);
-      return;
-    } finally {
-      // السيرفر رفض الحفظ، أو الرقم مكرر واتلغى: المسودة ترجع زي ما كانت
-      if (!settled && S.F) { try { Draft.save(); } catch (x) { } }
     }
-    const queued = (DB.queuedCount || 0) > q0;
     quickApply({ docs: mergeRows(S.docs, [dRow]), lines: mergeRows(S.lines.filter(l => !gone.includes(l.id)), rows) });
     S.F = null; Extras.flags = null; Draft.clear(dk);
-    toast(queued ? 'اتحفظ على الموبايل — هيتسجل لما النت يرجع' : 'اتحفظ ✓', queued ? 7000 : 2400);
+    saveBtnBusy(false);
+    toast('اتحفظ ✓', 2400);
     A.go('#/doc/' + d.id);
+    // الرفع في الخلفية — مش بنستنى نتيجته عشان الحفظ يبقى فوري
+    try { DB.flush().catch(() => { }); } catch (x) { }
   });
 
   // stretch the blank ruled rows so the sheet fills the A4 page (screen preview and print/PDF alike)
@@ -2157,7 +2170,7 @@ ${qtyRow(l, i)}
     const lines = linesOf(id), others = S.docs.filter(x => x.id !== id && x.doc_type === d.doc_type && (x.wo_type || '') === (d.wo_type || '') && x.doc_no === d.doc_no && x.doc_year === d.doc_year && d.doc_no).sort((a, b) => a.revision - b.revision);
     const html = Sheet.sheetHTML(d, lines, S.settings); $('#printRoot').innerHTML = `<div class=scale>${html}</div>`;
     try { if (window.U && U.pdfWarm) U.pdfWarm(); } catch (x) { }
-    setPage(top((U.DOC_TYPES[d.doc_type] || {}).ar + ' · ' + (d.doc_no || '—'), (d.revision > 1 ? 'مراجعة ' + d.revision + ' · ' : '') + U.fmtDate(d.doc_date)) + `
+    setPage(top((U.DOC_TYPES[d.doc_type] || {}).ar + ' · ' + (d.doc_no || '—'), (d.revision > 1 ? 'مراجعة ' + d.revision + ' · ' : '') + U.fmtDate(d.doc_date), 'A.closeDoc()') + `
 <div class=card><div class=hd><b>بيانات الإذن</b><span class=ok>${e((U.DOC_TYPES[d.doc_type]||{}).en||'')}</span></div><div class=fgrid><div class=fb><small>رقم الإذن</small><b>${e(d.doc_no||'—')}</b></div><div class=fb><small>التاريخ</small><b>${e(U.fmtDate(d.doc_date))}</b></div><div class=fb><small>العميل</small><b>${e(d.customer||'—')}</b></div><div class=fb><small>عدد البنود</small><b>${lines.length}</b></div><div class=fb><small>المعدة</small><b>${e(d.eq_description||'—')}</b></div><div class=fb><small>رقم النظام</small><b>${e(d.sys_no||'—')}</b></div>${d.created_by_name ? `<div class=fb><small>أنشأه</small><b>${e(d.created_by_name)}</b></div>` : ''}${d.updated_by_name ? `<div class=fb><small>آخر تعديل</small><b>${e(d.updated_by_name)}</b></div>` : ''}</div></div>
 ${d.doc_type === 'pr' ? apprCard(d) : ''}<div class=row style="margin:0 14px"><button class="btn red" style="margin:6px 0" onclick="A.print()">طباعة PDF</button><button class="btn red" style="margin:6px 0" onclick="A.xlsx('${id}')">تصدير إكسيل</button></div>
 <div class=card style="padding:8px"><div class=hd><b>معاينة الورقة</b><button class="btn sm sec" style="margin:0" onclick="A.sheetFull('${id}')">ملء الشاشة</button></div><div class="scale pvbox" data-fit>${html}</div><div class=sm style="margin-top:6px">اسحب الورقة لرؤية باقيها، أو افتحها ملء الشاشة وقرّب بإصبعين.</div></div>
@@ -2803,3 +2816,4 @@ ${dev ? '' : '<div class=lgl><span onclick="A.forgot()">كلم مدير المخ
 
   boot();
 })();
+

@@ -11,10 +11,17 @@
   // خانة العميل في الورقة: سطرين لو فيه موقع (من الموقع / من العميل)، وإلا زي الأول
   const cuCell = doc => doc.site ? (e(doc.site) + (doc.customer ? '<br>' + e(doc.customer) : '')) : e(doc.customer || '');
   const nameCell = (main, khaled) => e(main) + (khaled ? `<br><span class=fm-k>${e(KHALED)}</span>` : '');
+  // v450: نفس قاعدة ورقة الأذن — اتجاه الخانة من النص نفسه، والأرقام معزولة
+  const AR = /[\u0600-\u06FF]/;
+  const descCell = l => {
+    const ar = AR.test(String(l.description || ''));
+    const tail = (l.pn ? ' <bdi class=pnx dir=ltr>MN:' + e(l.pn) + '</bdi>' : '') + (l.sn ? ' <bdi class=pnx dir=ltr>SN:' + e(l.sn) + '</bdi>' : '');
+    return '<td class=fm-d style="direction:' + (ar ? 'rtl' : 'ltr') + '">' + e(l.description || '') + tail + '</td>';
+  };
 
   function woHTML(doc, lines, settings, T) {
     const wt = WO_TYPES[doc.wo_type] || WO_TYPES.SP, N = 24, tot = lines.length;
-    const rows = lines.map((l, i) => `<tr${l.struck ? ' class=struck' : ''}><td>${i + 1}</td><td class=fm-d>${e(l.description + (l.pn ? ' MN:' + l.pn : '') + (l.sn ? ' SN:' + l.sn : ''))}</td><td>${l.qty != null && l.qty !== '' ? e(l.qty) : ''}</td><td>${e(l.unit || '')}</td><td>${l.origin === 'CH' ? '✓' : ''}</td><td>${l.origin === 'W' ? '✓' : ''}</td><td>${e(l.notes || '')}</td></tr>`).join('');
+    const rows = lines.map((l, i) => `<tr${l.struck ? ' class=struck' : ''}><td>${i + 1}</td>${descCell(l)}<td>${l.qty != null && l.qty !== '' ? e(l.qty) : ''}</td><td>${e(l.unit || '')}</td><td>${l.origin === 'CH' ? '✓' : ''}</td><td>${l.origin === 'W' ? '✓' : ''}</td><td>${e(l.notes || '')}</td></tr>`).join('');
     return `<div class="sheet fm fm-wo">${hdr3(T, '', false)}
 <table class="fm-t"><tr class=fm-r2><td class="fm-title" style="width:33%">WORK ORDER</td><td class=fm-b style="width:21%">${e(wt.label)}</td><td class=fm-b style="width:13%">${e(doc.doc_no || '')}${doc.doc_no ? '/' + e(doc.doc_year || '') : ''}</td><td class=fm-b style="width:12%">PAGE<br>${e(doc.page_no || '1/1')}</td><td class=fm-b>SIGMA WORK SHOP</td></tr></table>
 <table class="fm-t"><tr><td class=fm-lb style="width:21%">Date</td><td class=fm-b>${e(dmy(doc.doc_date, '/', false))}</td><td class="fm-ar" style="width:11%">التاريخ</td></tr>
@@ -29,7 +36,7 @@ ${sigRows(['Responsible Sigma Base', 'Coordinated by', 'Requested By', 'CONFIRM'
 
   function prHTML(doc, lines, settings, T, logo) {
     const N = 25;
-    const rows = lines.map((l, i) => `<tr${l.struck ? ' class=struck' : ''}><td>${i + 1}</td><td class=fm-d>${e(l.description + (l.pn ? ' MN:' + l.pn : '') + (l.sn ? ' SN:' + l.sn : ''))}</td><td>${l.qty != null && l.qty !== '' ? e(l.qty) : ''}</td><td>${l.meters ? e(l.meters) : ''}</td><td>${l.tons ? e(l.tons) : ''}</td></tr>`).join('');
+    const rows = lines.map((l, i) => `<tr${l.struck ? ' class=struck' : ''}><td>${i + 1}</td>${descCell(l)}<td>${l.qty != null && l.qty !== '' ? e(l.qty) : ''}</td><td>${l.meters ? e(l.meters) : ''}</td><td>${l.tons ? e(l.tons) : ''}</td></tr>`).join('');
     return `<div class="sheet fm fm-pr"><table class="fm-t f"><tr><td class=fm-ph><div class=fm-pl><img src="${e(logo)}"></div><div class=fm-pc><span class=fm-pa>شركة <b>سيجمــا</b> للخدمات البترولية (منطقة حرة)</span><span class=fm-pf>PUF-10-01</span></div><div class=fm-pi><img src="iso.png" alt=""></div></td></tr></table>
 <table class="fm-t"><tr><td class="fm-title2" style="width:28%">Purchasing Request</td><td class=fm-b style="width:51%">${e(doc.doc_no || '')}</td><td class="fm-ar">طلب شراء من السوق المحلي</td></tr></table>
 <table class="fm-t"><tr><td class=fm-lb style="width:13%">Date</td><td class=fm-b>${e(dmy(doc.doc_date, '-', false))}</td><td class="fm-ar" style="width:12.7%">التاريـــــخ</td></tr>
@@ -44,7 +51,7 @@ ${sigRows(['R.S.B', 'CONFIRM', Sheet.mlabel(doc)], [e(doc.rsb_name || T.confirm_
 
   function retHTML(doc, lines, settings, T, logo) {
     const N = 24, tot = Sheet.totals(lines);
-    const rows = lines.map((l, i) => `<tr${l.struck ? ' class=struck' : ''}><td>${i + 1}</td><td>${e(l.pr || '')}</td><td class=fm-d>${e(l.description + (l.pn ? ' MN:' + l.pn : '') + (l.sn ? ' SN:' + l.sn : ''))}</td><td>${l.qty != null && l.qty !== '' ? e(l.qty) : ''}</td><td>${l.meters ? e(l.meters) : ''}</td><td>${l.tons ? e(l.tons) : ''}</td></tr>`).join('');
+    const rows = lines.map((l, i) => `<tr${l.struck ? ' class=struck' : ''}><td>${i + 1}</td><td>${e(l.pr || '')}</td>${descCell(l)}<td>${l.qty != null && l.qty !== '' ? e(l.qty) : ''}</td><td>${l.meters ? e(l.meters) : ''}</td><td>${l.tons ? e(l.tons) : ''}</td></tr>`).join('');
     const fillRows = Array(Math.max(0, N - lines.length)).fill(0).map((_, k) => `<tr class=fm-fr><td>${lines.length + k + 1}</td><td></td><td></td><td></td><td></td><td></td></tr>`).join('');
     const v = String(doc.vehicle_no || '').trim(), sp = v.indexOf(' '), v1 = sp > 0 ? v.slice(0, sp) : v, v2 = sp > 0 ? v.slice(sp + 1) : '';
     return `<div class="sheet fm fm-rt">${hdr3(T, logo, true)}
@@ -64,3 +71,4 @@ ${sigRows(['R.S.B', 'CONFIRM', Sheet.mlabel(doc)], [e(doc.rsb_name || T.confirm_
 
   window.Forms = { WO_TYPES, HOSSAM, KHALED, woHTML, prHTML, retHTML, has: t => t === 'wo' || t === 'pr' || t === 'return' };
 })();
+

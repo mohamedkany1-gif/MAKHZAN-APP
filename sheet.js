@@ -20,7 +20,7 @@
     const dt = U.DOC_TYPES[doc.doc_type] || U.DOC_TYPES.delivery;
     const many = lines.length > 24;
     const tot = totals(lines);
-    const rows = lines.map((l, i) => `<tr${l.struck ? ' class=struck' : ''}><td>${i + 1}</td><td>${e(l.pr || '')}</td><td class=d style="unicode-bidi:plaintext">${e(l.description + (l.pn ? ' MN:' + l.pn : '') + (l.sn ? ' SN:' + l.sn : ''))}</td><td>${l.qty != null && l.qty !== '' ? e(l.qty) : ''}</td><td>${l.meters ? e(l.meters) : ''}</td><td>${l.tons ? e(l.tons) : ''}</td></tr>`).join('');
+    const rows = lines.map((l, i) => `<tr${l.struck ? ' class=struck' : ''}><td>${i + 1}</td><td>${e(l.pr || '')}</td>${descCell(l)}<td>${l.qty != null && l.qty !== '' ? e(l.qty) : ''}</td><td>${l.meters ? e(l.meters) : ''}</td><td>${l.tons ? e(l.tons) : ''}</td></tr>`).join('');
     const MINROWS = 24, fillN = Math.max(0, MINROWS - lines.length), fillRows = Array(fillN).fill('<tr class=fillr><td></td><td></td><td></td><td></td><td></td><td></td></tr>').join('');
     return `<div class="sheet${many ? ' many' : ''}">
 <table class=t><tr class=hdr><td class=l><b class=serif>SIGMA</b> ${e(T.company_en.replace(/^SIGMA\s*/i, ''))}<br>${e(T.dept_en)}</td><td class=logo><img src="${e(logo)}"><br><b>${e(T.branch)}</b></td><td class="ar r">${e(T.company_ar)}<br>${e(T.dept_ar)}</td></tr></table>
@@ -42,6 +42,15 @@
   // ---------- Excel export (ExcelJS) : same boxes/proportions as the printed sheet ----------
   const PX = [60, 65, 155, 55, 60, 56, 59, 50, 65, 15, 68, 37, 30, 67];
   const lineDesc = l => (l.description || '') + (l.pn ? ' MN:' + l.pn : '') + (l.sn ? ' SN:' + l.sn : '');
+  // v450: اتجاه خانة الوصف بيتحدد من النص نفسه (فيه عربي = من اليمين)، مش من أول حرف في السطر.
+  // قبل كده كان unicode-bidi:plaintext، فسطر يبدأ برقم أو حرف لاتيني كان بيقلب اتجاهه كله
+  // والعربي يروح الطرف التاني من الصف. والأرقام (MN/SN) بقت معزولة في bdi عشان ما تتقسمش.
+  const AR = /[\u0600-\u06FF]/;
+  const descCell = l => {
+    const ar = AR.test(String(l.description || ''));
+    const tail = (l.pn ? ' <bdi class=pnx dir=ltr>MN:' + e(l.pn) + '</bdi>' : '') + (l.sn ? ' <bdi class=pnx dir=ltr>SN:' + e(l.sn) + '</bdi>' : '');
+    return '<td class=d style="direction:' + (ar ? 'rtl' : 'ltr') + '">' + e(l.description || '') + tail + '</td>';
+  };
   async function exportDocXlsx(doc, lines, settings) {
     const T = tpl(settings && settings.template), dt = U.DOC_TYPES[doc.doc_type] || U.DOC_TYPES.delivery;
     await window.Lib.load('exceljs'); const wb = new ExcelJS.Workbook(); wb.creator = 'Sigma Store';
@@ -111,3 +120,4 @@
 
   window.Sheet = { DEFAULT_TPL, tpl, sheetHTML, exportDocXlsx, parseDocXlsx, totals, mlabel };
 })();
+
