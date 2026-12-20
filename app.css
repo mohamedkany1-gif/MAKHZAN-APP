@@ -60,6 +60,8 @@ input[type=file]{padding:10px;font-size:13px}
 .sheet td.d{direction:rtl;font-size:13px}
 /* v450: MN/SN جزء مستقل: بيتكتب من الشمال لليمين وما بيتقسمش على سطرين */
 .sheet .pnx{direction:ltr;unicode-bidi:isolate}
+/* v458: «تالف» عنصر مستقل ملزوق في أقصى يمين خانة الوصف، والباقي إنجليزي زي ما هو */
+.sheet .talf{float:right;margin-inline-start:10px;font-weight:700;direction:rtl;unicode-bidi:isolate}
 /* v450: زر الإغلاق (X) في رأس شاشة الإذن — نفس شكل مقاس أزرار الإغلاق التانية في البرنامج */
 .top .tx{position:absolute;left:16px;top:calc(50% - 21px);width:42px;height:42px;border:1px solid var(--line);border-radius:12px;background:#fff;color:var(--tx);font:800 19px/1 system-ui;display:flex;align-items:center;justify-content:center;padding:0;cursor:pointer;box-shadow:0 1px 2px rgba(15,27,45,.06);-webkit-tap-highlight-color:transparent}
 .top .tx:active{opacity:.75}.sheet .lab{background:#eee;font-weight:700}.sheet .ar{direction:rtl;font-weight:700}

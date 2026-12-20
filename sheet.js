@@ -47,9 +47,12 @@
   // والعربي يروح الطرف التاني من الصف. والأرقام (MN/SN) بقت معزولة في bdi عشان ما تتقسمش.
   const AR = /[\u0600-\u06FF]/;
   const descCell = l => {
-    const ar = AR.test(String(l.description || ''));
+    // v458: «تالف» بتطلع عنصر لوحده في أقصى يمين الخانة، مش وسط النص الإنجليزي
+    let dsc = String(l.description || ''), talf = '';
+    if (dsc.indexOf('تالف') >= 0) { talf = 'تالف'; dsc = dsc.replace(/تالف/g, ' ').replace(/\s+/g, ' ').trim(); }
+    const ar = AR.test(dsc);
     const tail = (l.pn ? ' <bdi class=pnx dir=ltr>MN:' + e(l.pn) + '</bdi>' : '') + (l.sn ? ' <bdi class=pnx dir=ltr>SN:' + e(l.sn) + '</bdi>' : '');
-    return '<td class=d style="direction:' + (ar ? 'rtl' : 'ltr') + '">' + e(l.description || '') + tail + '</td>';
+    return '<td class=d style="direction:' + (ar ? 'rtl' : 'ltr') + '">' + (talf ? '<span class=talf>' + talf + '</span>' : '') + e(dsc) + tail + '</td>';
   };
   async function exportDocXlsx(doc, lines, settings) {
     const T = tpl(settings && settings.template), dt = U.DOC_TYPES[doc.doc_type] || U.DOC_TYPES.delivery;

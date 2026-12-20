@@ -5,14 +5,14 @@
 // بينزّل نسخة جديدة وبياخد السيطرة (نفس السلوك القديم).
 // صور الكتالوج ليها كاش مستقل، وبتتأكد من نفسها كل 6 ساعات بس.
 
-const V = 'sigma-store-v455';
+const V = 'sigma-store-v459';
 
 const FILES = [
   'index.html','app.css','config.js','logo.png','iso.png',
   'icon-192.png','icon-512.png','icon-maskable-512.png',
   'apple-touch-icon.png','manifest.json','logo.js','fittings.js',
   'util.js','data.js','sheet.js','forms.js','app.js','ptr.js',
-  'vision.js','local.js','equip.js','extras.js','cairo.woff2',
+  'vision.js','local.js','equip.js','glossary.js','extras.js','cairo.woff2',
   'sig.png'
 ];
 

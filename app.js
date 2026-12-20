@@ -1,9 +1,10 @@
 (function () {
-  window.APP_VER = 'v455';
+  window.APP_VER = 'v459';
   const e = U.e, app = document.getElementById('app');
   const S = { items: [], ids: [], docs: [], lines: [], settings: {}, F: null, filter: 'all', q: '', iq: '', itype: '', sq: '', tplOpen: false };
   const A = window.A = window.A || {};
   const $ = s => document.querySelector(s);
+  let LAST_LINES = null;   // v458: آخر بنود اترسمت لصفحة إذن — ملء الشاشة بترسم منها لو الحالة اتغيرت
   const PERF = { lineMap: new Map(), idMap: new Map(), photoUrls: new Map(), photoJobs: new Map(), timers: Object.create(null), resizeFrame: 0 };
   // سرعة التنقل: كل شاشة اتزرعت بنفس البيانات بتتحفظ كعُقد DOM جاهزة، والرجوع ليها بيلزقها بدل ما يتبني من الأول
   // كاش قصير لبيانات السيرفر اللي بتظهر في الرئيسية والإعدادات (من غير ما نستنى الشبكة كل مرة)
@@ -2031,6 +2032,7 @@ ${qtyRow(l, i)}
       const q = U.num(l.qty);
       if (q == null) { if (String(l.qty == null ? '' : l.qty).trim() !== '') badQty.push('• ' + String(l.description || l.sn).trim() + ' — العدد «' + l.qty + '» مش رقم'); continue; }
       if (q < 0) badQty.push('• ' + String(l.description || l.sn).trim() + ' — العدد بالسالب (' + q + ')');
+      else if (!(q > 0)) badQty.push('• ' + String(l.description || l.sn).trim() + ' — العدد ناقص، اكتبه');
     }
     if (badQty.length) { alert('العدد لازم يكون رقم موجب:\n\n' + badQty.join('\n')); return; }
     // (٤) أي حركة تطلع الرصيد بالسالب بتتوقف: صرف، أو تعديل/شطب إذن دخول أو مرتجع (v435)
@@ -2162,7 +2164,10 @@ ${qtyRow(l, i)}
   A.sheetFull = id => {
     const d = S.docs.find(x => x.id === id) || (S.trashDocs || []).find(x => x.id === id); if (!d) return;
     const o = document.createElement('div'); o.className = 'pvfull';
-    o.innerHTML = '<button class=pvx>إغلاق</button><div class=pvin>' + Sheet.sheetHTML(d, linesOf(id), S.settings) + '</div>';
+    // v458: نفس مصدر المعاينة الصغيرة بالظبط. [] مش إجابة: لو الحالة فاضية بنرجع لآخر بنود اترسمت
+    let ls = linesOf(id);
+    if (!ls || !ls.length) ls = (LAST_LINES && LAST_LINES.id === id && LAST_LINES.lines.length) ? LAST_LINES.lines : (S.lines || []).filter(l => l.document_id === id && !l.deleted_at);
+    o.innerHTML = '<button class=pvx>إغلاق</button><div class=pvin>' + Sheet.sheetHTML(d, ls, S.settings) + '</div>';
     document.body.appendChild(o);
     o.querySelector('.pvx').onclick = () => o.remove();
     const fsh = o.querySelector('.sheet');
@@ -2176,6 +2181,8 @@ ${qtyRow(l, i)}
     if (id === 'first' && S.docs[0]) id = S.docs[0].id;
     const d = S.docs.find(x => x.id === id); if (!d) return A.go('#/docs');
     const lines = linesOf(id), others = S.docs.filter(x => x.id !== id && x.doc_type === d.doc_type && (x.wo_type || '') === (d.wo_type || '') && x.doc_no === d.doc_no && x.doc_year === d.doc_year && d.doc_no).sort((a, b) => a.revision - b.revision);
+    // v458: بنحتفظ بالبنود اللي الصفحة اترسمت بيها، عشان «ملء الشاشة» ترسم نفس الحاجة بالظبط
+    if (lines && lines.length) LAST_LINES = { id: d.id, lines: lines.slice() };
     const html = Sheet.sheetHTML(d, lines, S.settings); $('#printRoot').innerHTML = `<div class=scale>${html}</div>`;
     try { if (window.U && U.pdfWarm) U.pdfWarm(); } catch (x) { }
     setPage(top((U.DOC_TYPES[d.doc_type] || {}).ar + ' · ' + (d.doc_no || '—'), (d.revision > 1 ? 'مراجعة ' + d.revision + ' · ' : '') + U.fmtDate(d.doc_date), 'A.closeDoc()') + `

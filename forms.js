@@ -14,9 +14,11 @@
   // v450: نفس قاعدة ورقة الأذن — اتجاه الخانة من النص نفسه، والأرقام معزولة
   const AR = /[\u0600-\u06FF]/;
   const descCell = l => {
-    const ar = AR.test(String(l.description || ''));
+    let dsc = String(l.description || ''), talf = '';
+    if (dsc.indexOf('تالف') >= 0) { talf = 'تالف'; dsc = dsc.replace(/تالف/g, ' ').replace(/\s+/g, ' ').trim(); }
+    const ar = AR.test(dsc);
     const tail = (l.pn ? ' <bdi class=pnx dir=ltr>MN:' + e(l.pn) + '</bdi>' : '') + (l.sn ? ' <bdi class=pnx dir=ltr>SN:' + e(l.sn) + '</bdi>' : '');
-    return '<td class=fm-d style="direction:' + (ar ? 'rtl' : 'ltr') + '">' + e(l.description || '') + tail + '</td>';
+    return '<td class=fm-d style="direction:' + (ar ? 'rtl' : 'ltr') + '">' + (talf ? '<span class=talf>' + talf + '</span>' : '') + e(dsc) + tail + '</td>';
   };
 
   function woHTML(doc, lines, settings, T) {
