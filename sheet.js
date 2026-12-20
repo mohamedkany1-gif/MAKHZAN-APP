@@ -41,7 +41,7 @@
 
   // ---------- Excel export (ExcelJS) : same boxes/proportions as the printed sheet ----------
   const PX = [60, 65, 155, 55, 60, 56, 59, 50, 65, 15, 68, 37, 30, 67];
-  const lineDesc = l => (l.description || '') + (l.pn ? ' MN:' + l.pn : '') + (l.sn ? ' SN:' + l.sn : '');
+  const lineDesc = l => String(l.description || '').replace(/\n+/g, ' - ') + (l.pn ? ' MN:' + l.pn : '') + (l.sn ? ' SN:' + l.sn : '');
   // v450: اتجاه خانة الوصف بيتحدد من النص نفسه (فيه عربي = من اليمين)، مش من أول حرف في السطر.
   // قبل كده كان unicode-bidi:plaintext، فسطر يبدأ برقم أو حرف لاتيني كان بيقلب اتجاهه كله
   // والعربي يروح الطرف التاني من الصف. والأرقام (MN/SN) بقت معزولة في bdi عشان ما تتقسمش.
@@ -49,10 +49,10 @@
   const descCell = l => {
     // v458: «تالف» بتطلع عنصر لوحده في أقصى يمين الخانة، مش وسط النص الإنجليزي
     let dsc = String(l.description || ''), talf = '';
-    if (dsc.indexOf('تالف') >= 0) { talf = 'تالف'; dsc = dsc.replace(/تالف/g, ' ').replace(/\s+/g, ' ').trim(); }
+    if (dsc.indexOf('تالف') >= 0) { talf = 'تالف'; dsc = dsc.replace(/تالف/g, ' ').replace(/[^\S\n]+/g, ' ').replace(/\n{2,}/g, '\n').trim(); }
     const ar = AR.test(dsc);
     const tail = (l.pn ? ' <bdi class=pnx dir=ltr>MN:' + e(l.pn) + '</bdi>' : '') + (l.sn ? ' <bdi class=pnx dir=ltr>SN:' + e(l.sn) + '</bdi>' : '');
-    return '<td class=d style="direction:' + (ar ? 'rtl' : 'ltr') + '">' + (talf ? '<span class=talf>' + talf + '</span>' : '') + e(dsc) + tail + '</td>';
+    return '<td class=d style="direction:' + (ar ? 'rtl' : 'ltr') + ';white-space:pre-line">' + (talf ? '<span class=talf>' + talf + '</span>' : '') + e(dsc) + tail + '</td>';
   };
   async function exportDocXlsx(doc, lines, settings) {
     const T = tpl(settings && settings.template), dt = U.DOC_TYPES[doc.doc_type] || U.DOC_TYPES.delivery;
