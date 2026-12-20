@@ -1,5 +1,5 @@
 (function () {
-  window.APP_VER = 'v459';
+  window.APP_VER = 'v460';
   const e = U.e, app = document.getElementById('app');
   const S = { items: [], ids: [], docs: [], lines: [], settings: {}, F: null, filter: 'all', q: '', iq: '', itype: '', sq: '', tplOpen: false };
   const A = window.A = window.A || {};
@@ -1508,7 +1508,7 @@ ${qtyRow(l, i)}
     await saveSet(n ? 'رجّعت ' + n + ' موقع للقايمة' : 'القايمة كاملة أصلاً', setUndo(snap));
     A.siteList('');
   };
-  A.l = (i, k, v) => { if (k === 'qty' && typeof v === 'string' && v.indexOf('-') >= 0) v = v.replace(/-/g, ''); S.F.lines[i][k] = v; if (k === 'description') { try { A.dsug(i, v); } catch (x) { } } try { event.target.classList.remove('yl'); } catch (x) { } Extras.clr(k, i); if (['qty', 'struck'].includes(k)) { const t = Sheet.totals(S.F.lines); $('#tot').textContent = t || 0; $('#words').textContent = U.tafqeet(t) + ' فقط · قطعة لا غير'; } Draft.touch(); };
+  A.l = (i, k, v) => { if (k === 'qty' && typeof v === 'string' && v.indexOf('-') >= 0) v = v.replace(/-/g, ''); S.F.lines[i][k] = v; if (k === 'description') { try { A.dsug(i, v); } catch (x) { } try { if (S.F.lines[i] && S.F.lines[i].ar0 && String(v || '').trim()) Extras.learnPair(S.F.lines[i].ar0, v); } catch (x) { } } try { event.target.classList.remove('yl'); } catch (x) { } Extras.clr(k, i); if (['qty', 'struck'].includes(k)) { const t = Sheet.totals(S.F.lines); $('#tot').textContent = t || 0; $('#words').textContent = U.tafqeet(t) + ' فقط · قطعة لا غير'; } Draft.touch(); };
   A.addLine = () => { S.F.lines.push(blankLine()); renderForm(); Draft.touch(); setTimeout(() => window.scrollTo(0, document.body.scrollHeight / 2), 50); };
 
   // اختيار البنود من المخزن (الرئيسي والخارجي) من جوه الإذن نفسه
