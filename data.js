@@ -349,6 +349,14 @@
     if (typeof o.img_thumb === 'string' && /^(blob:|data:)/.test(o.img_thumb)) delete o.img_thumb;
     if (typeof o.img_full === 'string' && /^(blob:|data:)/.test(o.img_full)) delete o.img_full;
     delete o._oldPhoto; delete o.isNew;
+    // v474: Postgres بيرفض النص الفاضي "" في أعمدة date/timestamp/numeric
+    // («invalid input syntax for type date: ""»). أي خانة فاضية في عمود من النوع ده بتتبعت null.
+    const isBlank = v => v === '' || (typeof v === 'string' && !v.trim());
+    const DATEK = /^(doc_date|date|due_date|next_date|last_date|from_date|to_date|issue_date|expiry_date|created_at|updated_at|deleted_at|moved_at|start_at|end_at|at|ts|time)$/i;
+    const NUMK = /^(qty|qty_in|qty_out|total_qty|meters|tons|weight|length|width|height|price|cost|amount|total|rate|revision|doc_year|line_no|seq|days|count)$/i;
+    for (const k of Object.keys(o)) {
+      if ((DATEK.test(k) || NUMK.test(k)) && isBlank(o[k])) o[k] = null;
+    }
     // created_at مطلوب (not null) في جداول زي document_lines. لو مش موجود بنحطه دلوقتي،
     // ولو الجدول مفيهوش العمود أصلاً الـ upHeal بيشيله لوحده.
     if (o.created_at == null) o.created_at = now();
@@ -365,6 +373,28 @@
     for (let k = 0; k < 8; k++) {
       const r = await sb.from(t).upsert(cur);
       if (!r || !r.error) return { r: r, dropped: dropped };
+      // v474: لو الرفض سببه نوع عمود (تاريخ/رقم) وفيه نص فاضي، نحوّله null ونعيد المحاولة
+      // (شبكة أمان لأي عمود تاريخ/رقم مش موجود في القايمة اللي فوق)
+      const _msg = String(r.error.message || r.error.details || r.error.hint || '');
+      // v474: السيرفر رفض null لأن العمود NOT NULL → نبعت الصف من غير العمود ده خالص (يسيب الافتراضي)
+      const _nn = /null value in column "([A-Za-z0-9_]+)"/i.exec(_msg);
+      if (_nn && hasCol(cur, _nn[1])) { dropped.push(_nn[1] + '(not null)'); cur = dropCol(cur, _nn[1]); continue; }
+      const _tm = /invalid input syntax for type\s+([a-z ]+)/i.exec(_msg);
+      if (_tm) {
+        const _ty = _tm[1].toLowerCase(), _isDate = /date|time/.test(_ty), _isNum = /int|numeric|double|real|decimal|float/.test(_ty);
+        let _ch = false;
+        const _fix = row => {
+          const c = Object.assign({}, row);
+          for (const k of Object.keys(c)) {
+            if (typeof c[k] !== 'string' || c[k].trim()) continue;
+            if (_isDate && /(date|_at$|^at$|time|day|month|year)/i.test(k)) { c[k] = null; _ch = true; }
+            else if (_isNum && /(qty|num|no$|amount|price|cost|total|rate|count|year|revision|weight|tons|meters|length|width|height|days|seq)/i.test(k)) { c[k] = null; _ch = true; }
+          }
+          return c;
+        };
+        const _nxt = Array.isArray(cur) ? cur.map(_fix) : _fix(cur);
+        if (_ch) { cur = _nxt; continue; }
+      }
       const col = colFromErr(r.error.message || r.error.details || r.error.hint);
       if (!col || !hasCol(cur, col)) return { r: r, dropped: dropped };
       dropped.push(col); cur = dropCol(cur, col);

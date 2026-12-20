@@ -1,5 +1,5 @@
 (function () {
-  window.APP_VER = 'v473';
+  window.APP_VER = 'v475';
   const e = U.e, app = document.getElementById('app');
   const S = { items: [], ids: [], docs: [], lines: [], settings: {}, F: null, filter: 'all', q: '', iq: '', itype: '', sq: '', tplOpen: false };
   const A = window.A = window.A || {};
@@ -1167,9 +1167,6 @@
     }).catch(() => { });
     const age = lb ? (Date.now() - new Date(lb)) / 36e5 : null;
     const bk = lb ? `آخر نسخة احتياطية: ${new Date(lb).toLocaleString('ar-EG')}` : 'لسه مفيش نسخة احتياطية';
-    // v473: عدّاد «النهاردة» — من نفس بيانات الأذون الموجودة (مفيش كود بيانات جديد)
-    const _td = U.today(), _tds = S.docs.filter(d => d.doc_date === _td);
-    const nIn = _tds.filter(d => d.doc_type === 'entry').length, nOut = _tds.filter(d => d.doc_type === 'delivery').length;
     const recent = sortDocs(S.docs).slice(0, 5);
     const dirk = t => ['entry', 'return'].includes(t) ? 'in' : 'out';
     const ops = recent.map(d => { const ls = linesOf(d.id).filter(l => !l.struck), l0 = ls[0] || {}, k = dirk(d.doc_type); return `<div class=op onclick="A.go('#/doc/${d.id}')"><span class="tpb ${k === 'in' ? 'i' : 'o'}">${e((U.DOC_TYPES[d.doc_type] || {}).ar || '')}</span><div><b>${e(l0.description || d.eq_description || d.customer || ('إذن ' + (d.doc_no || '')))}</b><span class=g>${e(d.doc_no || '')} · ${ls.length} بند${l0.sn ? ' · SN ' + e(l0.sn) : ''} · ${e(U.fmtDate(d.doc_date))}</span></div></div>`; }).join('');
