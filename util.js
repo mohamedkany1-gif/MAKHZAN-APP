@@ -157,7 +157,10 @@
     fit(); requestAnimationFrame(measure); setTimeout(measure, 260);
     let gen = null;
     const build = () => { if (!gen) gen = U.pdf(name, html); return gen; };
-    setTimeout(() => { try { build().catch(() => { }); } catch (e) { } }, 60);
+    // v468: بناء الـPDF كان بيبدأ بعد 60 مللي من الفتح وبيزاحم رسم المعاينة (كانت بتفتح بطيئة).
+    // دلوقتي بيتبني في وقت فراغ، ولو المستخدم دوس «مشاركة» قبل كده بيتبني وقتها.
+    const idle = window.requestIdleCallback ? window.requestIdleCallback : (f => setTimeout(f, 700));
+    idle(() => { try { build().catch(() => { }); } catch (e) { } }, { timeout: 1500 });
     let d0 = 0, z0 = 1;
     const dist = e => Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
     bd.addEventListener('touchstart', e => { if (e.touches.length === 2) { d0 = dist(e); z0 = z; } }, { passive: true });

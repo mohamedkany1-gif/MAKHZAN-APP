@@ -5,7 +5,7 @@
 // بينزّل نسخة جديدة وبياخد السيطرة (نفس السلوك القديم).
 // صور الكتالوج ليها كاش مستقل، وبتتأكد من نفسها كل 6 ساعات بس.
 
-const V = 'sigma-store-v467';
+const V = 'sigma-store-v468';
 
 const FILES = [
   'index.html','app.css','config.js','logo.png','iso.png',
@@ -13,7 +13,7 @@ const FILES = [
   'apple-touch-icon.png','manifest.json','logo.js','fittings.js',
   'util.js','data.js','sheet.js','forms.js','app.js','ptr.js',
   'vision.js','local.js','equip.js','glossary.js','extras.js','cairo.woff2',
-  'sig.png'
+  'sig.png','exceljs.js'
 ];
 
 // v437: في الأول كنا بننزّل ~2 ميجا مكتبات في الخلفية مع أول فتحة بعد أي تحديث (إكسل، PDF،

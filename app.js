@@ -1,5 +1,5 @@
 (function () {
-  window.APP_VER = 'v467';
+  window.APP_VER = 'v468';
   const e = U.e, app = document.getElementById('app');
   const S = { items: [], ids: [], docs: [], lines: [], settings: {}, F: null, filter: 'all', q: '', iq: '', itype: '', sq: '', tplOpen: false };
   const A = window.A = window.A || {};
@@ -288,9 +288,15 @@
     BOOT_ROUTE = false;
     // التنقل ما يستناش الشبكة: مسودة الإذن بس هي اللي محتاجة السيرفر قبل الرسم، والباقي يكمّل في الخلفية
     if (!Draft._synced) {
-      const needDraft = /^#\/(doc|types)(\/|$)/.test(location.hash || '');
-      if (needDraft) { try { await Draft.sync(); Draft._synced = true; } catch (x) { } }
-      else { Draft._synced = true; try { Draft.sync(); } catch (x) { } }
+      // v468: مفيش انتظار للسيرفر قبل الرسم. المسودة بتتزامن في الخلفية، ولو رجعت بعد ما الصفحة رسمت
+      // بنعيد رسم الرئيسية مرة واحدة بس (وبس لو مفيش فورم مفتوح) — قبل كده أول ضغطة على كارت
+      // في الرئيسية كانت بتستنى طلب السيرفر 4-5 ثواني.
+      Draft._synced = true;
+      try {
+        Promise.resolve(Draft.sync()).then(() => {
+          try { const h = location.hash || '#/home'; if (routeSeq === ROUTE_SEQ && /^#\/(home|docs)\/?$/.test(h) && !(S.F && S.F.doc && S.F.doc.doc_type)) route(); } catch (x) { }
+        }).catch(() => { });
+      } catch (x) { }
     }
     // لو المستخدم اختار تبويب تاني أثناء تجهيز المسودة، تجاهل التنقل القديم.
     if (routeSeq !== ROUTE_SEQ) return;
@@ -715,6 +721,16 @@
     SRV_T = setTimeout(srvTick, wait);
   };
   srvTick();
+  // v468: أول لمسة والنت راجع = فحص فوري بدل ما نستنى اللفة الجاية (كانت بتاخد لحد 3 ثواني)
+  let TOUCH_PROBE = 0;
+  const probeNow = () => { try { if (!netDown()) return; const t = Date.now(); if (t - TOUCH_PROBE < 900) return; TOUCH_PROBE = t; srvCheck(); } catch (x) { } };
+  ['touchstart', 'pointerdown', 'keydown'].forEach(ev => document.addEventListener(ev, probeNow, { passive: true, capture: true }));
+  // v468: تجهيز CSS بتاع الـPDF (الخط + ستايل الورقة) في وقت فراغ بعد ما التطبيق يقوم،
+  // عشان أول ضغطة على «طباعة PDF» متدفعش تمنه
+  try {
+    const warmPdf = () => { try { if (window.U && U.pdfWarm) U.pdfWarm(); } catch (x) { } };
+    if (window.requestIdleCallback) requestIdleCallback(warmPdf, { timeout: 6000 }); else setTimeout(warmPdf, 3000);
+  } catch (x) { }
   document.addEventListener('visibilitychange', () => { if (!document.hidden) { srvCheck(); try { clearTimeout(window.__ubT); window.__ubT = setTimeout(() => { try { checkBuild(); } catch (x) { } }, 4000); } catch (x) { } } });
   // (المؤقت الثابت اتشال — srvLoop فوق بيغطيه)
   // phone system back (called from the APK): go back one screen inside the app; at the home screen tell the APK to leave
@@ -2171,7 +2187,15 @@ ${qtyRow(l, i)}
     document.body.appendChild(o);
     o.querySelector('.pvx').onclick = () => o.remove();
     const fsh = o.querySelector('.sheet');
-    if (fsh) { A.fitSheet(fsh, false); fsh.style.zoom = String(Math.min(1, (window.innerWidth - 12) / 794)); }
+    const base = Math.min(1, (window.innerWidth - 12) / 794);
+    let pz = 1, pd0 = 0, pz0 = 1;
+    const applyZ = () => { if (fsh) fsh.style.zoom = String(Math.max(0.25, Math.min(6, base * pz))); };
+    if (fsh) { A.fitSheet(fsh, false); applyZ(); }
+    // v468: التقريب بإصبعين رجع (كان شغال وبطَل) — بنزوّم الورقة نفسها والإيد بتسحب عادي
+    const pdist = e => Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+    o.addEventListener('touchstart', e => { if (e.touches.length === 2) { pd0 = pdist(e); pz0 = pz; } }, { passive: true });
+    o.addEventListener('touchmove', e => { if (e.touches.length === 2 && pd0) { e.preventDefault(); pz = Math.max(0.6, Math.min(6, pz0 * pdist(e) / pd0)); applyZ(); } }, { passive: false });
+    o.addEventListener('touchend', e => { if (e.touches.length < 2) pd0 = 0; }, { passive: true });
     document.body.style.overflow = 'hidden';
     const kill = () => { o.remove(); document.body.style.overflow = ''; window.removeEventListener('hashchange', kill); };
     o.querySelector('.pvx').onclick = kill;

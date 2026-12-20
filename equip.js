@@ -13,6 +13,7 @@
   };
   const Q = window.Equip = {};
   let EF = null, q = '', GI = 0, GII = 0;
+  let PAINTED = false;   // v468: على مستوى الملف — كانت متعرّفة جوه Q.main ومستخدمة في مكان تاني
   const TB = 'equipment';
 
   // المعدة ممكن يكون ليها أكتر من صورة: الأولى هي صورة المعدة، والباقي صور الأجزاء الداخلية.
@@ -541,7 +542,7 @@
   // never leave a blank page: show a loading card with the tab bar at once, and a readable error with retry if loading fails or hangs
   Q.main = async function () {
     const h0 = location.hash, mine = {};
-    let PAINTED = false;
+    PAINTED = false;
     Q._cur = h0; Q._tok = mine;
     let tm;
     try {
