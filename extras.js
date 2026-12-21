@@ -881,8 +881,9 @@ const bestCode = list => {
     PS.busy = true; renderPS(); X.ptReset();
     try {
       const b = await U.resizeImage(f, 2200, 0.75); PT.prep = Math.round(performance.now() - PT.t0); X.ptTick();   // v470: دقة أعلى للصورة الكاملة
+      const _tf = performance.now();
       const dataUrl = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(b); });
-      PS.du = dataUrl;
+      PS.du = dataUrl; X.ptMark('file', performance.now() - _tf);
       // v470: صورة تانية (رأس الورقة) وصورة تالتة (البنود) بدقة الصورة الأصلية من غير تصغير
       // v480: القص بيتعمل بس لو حقل فوق مش مقروء أو بند مش واضح — مش قبل كل قراءة
       const mkh = () => X.crop(dataUrl, 0, 0.30, 1500, 0.85);
@@ -1069,7 +1070,7 @@ const bestCode = list => {
     const uu = ul(o.unclear);
     // v467: تاريخ مش متأكد منه أو معلّم «مش واضح» = مفيش تاريخ خالص. ممنوع تاريخ مخترع.
     const dateSafe = (uu.includes('doc_date_raw') || uu.includes('doc_date')) ? '' : date;
-    const r = { doc_date: dateSafe, customer: t(o.customer), driver: t(o.driver), vehicle_no: t(o.vehicle_no), vehicle_note: t(o.vehicle_note), eq_description: t(o.eq_description), lines }; r.fl = {}; ['doc_date', 'customer', 'eq_description'].forEach(k => { if (!r[k] || uu.includes(k)) r.fl[k] = 1; });
+    const r = { doc_date: dateSafe, rawDate: t(o.doc_date_raw != null ? o.doc_date_raw : o.doc_date), customer: t(o.customer), driver: t(o.driver), vehicle_no: t(o.vehicle_no), vehicle_note: t(o.vehicle_note), eq_description: t(o.eq_description), lines }; r.fl = {}; ['doc_date', 'customer', 'eq_description'].forEach(k => { if (!r[k] || uu.includes(k)) r.fl[k] = 1; });
     ['driver', 'vehicle_no', 'vehicle_note'].forEach(k => { if (uu.includes(k)) r.fl[k] = 1; });
     return r;
   };
@@ -1101,9 +1102,10 @@ const bestCode = list => {
   const PLINES = 'You read the TABLE OF ITEMS of a photo of a paper warehouse permit from an oilfield equipment store. Return ONLY JSON: {"lines":[{"description":"","desc_ar":"","qty":number,"unit":"","sn":"","pn":"","unclear":["names among description, qty, sn, pn that are blurry or doubtful"]}]}. Read every item line in order, exactly as it is written, including the sizes and dimensions written under an item name (put them in the same item description on a second line). A line with only S/N or M.N or M.W or MODEL belongs to the item above it: put the value in sn or pn and do not create a new line. Write every description in ENGLISH using the technical terms of an oilfield equipment store; the only word that stays Arabic is تالف. desc_ar is the same description exactly as written on the paper in Arabic in logical reading order. qty is the number in the quantity column; if that column is empty but the unit says عدد or No, use 1. Never invent a value: if something is not readable leave it empty and add it to that line unclear list.';
 
   // ---------- v480: قياس كل مرحلة في قراءة الإذن (مؤقت، بيتشال بعد ما نعرف الأرقام) ----------
-  const PT = { t0: 0, prep: 0, crop: 0, kb: 0, calls: [], parse: 0, done: 0, iv: 0 };
+  const PT = { t0: 0, prep: 0, crop: 0, kb: 0, calls: [], parse: 0, done: 0, iv: 0, file: 0, gloss: 0, body: 0 };
+  X.ptMark = function (k, ms) { PT[k] = Math.round(ms); X.ptTick(); };
   X.ptReset = function () {
-    PT.t0 = performance.now(); PT.prep = 0; PT.crop = 0; PT.kb = 0; PT.calls = []; PT.parse = 0; PT.done = 0;
+    PT.t0 = performance.now(); PT.prep = 0; PT.crop = 0; PT.kb = 0; PT.calls = []; PT.parse = 0; PT.done = 0; PT.file = 0; PT.gloss = 0; PT.body = 0;
     if (PT.iv) { clearInterval(PT.iv); PT.iv = 0; }
     PT.iv = setInterval(X.ptTick, 250);
   };
@@ -1111,6 +1113,9 @@ const bestCode = list => {
     const s = ms => (Math.round(ms) / 1000).toFixed(1) + 'ث';
     const p = [];
     if (PT.prep) p.push('تحضير ' + s(PT.prep));
+    if (PT.file > 80) p.push('ملف ' + s(PT.file));
+    if (PT.gloss > 80) p.push('مصطلحات ' + s(PT.gloss));
+    if (PT.body > 80) p.push('تجهيز الطلب ' + s(PT.body));
     if (PT.crop) p.push('قص ' + s(PT.crop));
     if (PT.kb) p.push(Math.round(PT.kb) + ' ك.ب');
     PT.calls.forEach((c, i) => p.push((PT.calls.length > 1 ? 'قراءة' + (i + 1) : 'قراءة') + ' ' + s(c)));
@@ -1131,7 +1136,11 @@ const bestCode = list => {
   };
   X.ptKb = function (b) { if (b > PT.kb) PT.kb = b; };
   X.readPermit = async function (dataUrl, headUrl, bodyUrl, fullFn) {
-    try { await gEnsure(); } catch (x) { }
+    // v483: الرأس والبنود ممكن يجوا كدوال بتتعمل وقت الحاجة (قص من الصورة المصغّرة)
+    const HO = async () => (typeof headUrl === 'function' ? await headUrl() : headUrl);
+    const BO = async () => (typeof bodyUrl === 'function' ? await bodyUrl() : bodyUrl);
+    // v482: ملف المصطلحات مش بيوقف الإرسال — بيتحمّل في الخلفية، وبنستناه ٣٠٠ مللي بالكتير وقت الترتيب
+    const _tg = performance.now(); try { gEnsure(); } catch (x) { } X.ptMark('gloss', performance.now() - _tg);
     const BUSY = st => st === 429 || st === 500 || st === 502 || st === 503 || st === 504;
     const hdrs = () => ({ 'Content-Type': 'application/json', 'x-goog-api-key': Vision.key() });
     const urlOf = m => 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(m) + ':generateContent';
@@ -1166,7 +1175,9 @@ const bestCode = list => {
     };
     const once = async (prompt, list) => {
       const ctl = new AbortController(), tm = setTimeout(() => { try { ctl.abort(); } catch (x) { } }, 120000);   // v480: احتياط أخير بس، مش قطع
+      const _tb = performance.now();
       const body = JSON.stringify({ contents: [{ parts: parts(prompt, list) }], generationConfig: { temperature: 0, responseMimeType: 'application/json' } });
+      try { X.ptMark('body', performance.now() - _tb); } catch (e) { }
       try { X.ptKb(body.length / 1024); } catch (e) { }
       try {
         let r = await fetch(urlOf(Vision.model()), { method: 'POST', signal: ctl.signal, headers: hdrs(), body });
@@ -1204,12 +1215,37 @@ const bestCode = list => {
     };
     const J = t => { try { return JSON.parse(String(t).replace(/^```json|```$/g, '').trim()) || {}; } catch (x) { return {}; } };
 
-    const _t1 = performance.now();
-    const _txt1 = await ask(PPROMPT, [dataUrl]);   // v480b: صورة واحدة بس — الصور التانية بتتبعت وقت الحاجة
-    PT.calls.push(Math.round(performance.now() - _t1)); X.ptTick();
+    // v483: الرأس بيتقرا من قصّة مكبّرة مخصوص، وبالتوازي مع قراءة الصفحة كلها.
+    // التاريخ اللي بيتكتب بالإيد بيتوه في الصفحة كلها لما تكون صغيرة — القصّة دي بتكبّره.
+    const timed = async (p, l) => { const t = performance.now(); try { return await ask(p, l); } finally { PT.calls.push(Math.round(performance.now() - t)); X.ptTick(); } };
+    const headP = headUrl ? (async () => { try { return await timed(PHEAD, [await HO()]); } catch (e) { return ''; } })() : Promise.resolve('');
+    const _txt1 = await timed(PPROMPT, [dataUrl]);
+    const _txtH = await headP;
+    try { await Promise.race([gEnsure(), new Promise(r => setTimeout(r, 300))]); } catch (e) { }
     const _t2 = performance.now();
     let main = X.parsePermit(_txt1);
     PT.parse = Math.round(performance.now() - _t2); PT.path = 'صورة صغيرة'; X.ptTick();
+    // v483: دمج قراءة الرأس — التاريخ ورقم الإذن والعميل من القصّة المكبّرة، والبنود من الصفحة كلها.
+    // الرقم الخام بيتحفظ عشان يبان لو الرقم اللي اتقرا مش مطابق.
+    try {
+      const hd = _txtH ? J(_txtH) : null;
+      if (hd) {
+        const hRaw = String(hd.doc_date_raw == null ? '' : hd.doc_date_raw);
+        const hDate = X.parseDate(hRaw);
+        const mRaw = String(main.rawDate == null ? '' : main.rawDate);
+        main.rawDateMain = mRaw;
+        if (hRaw) main.rawDate = hRaw;
+        if (hDate && (!main.doc_date || hDate !== main.doc_date)) { main.doc_date = hDate; delete main.fl.doc_date; main.dateFrom = 'head'; }
+        else if (hDate && hDate === main.doc_date) { delete main.fl.doc_date; main.dateFrom = 'both'; }
+        else if (!hDate && hRaw) { main.doc_date = ''; main.fl.doc_date = 1; main.dateFrom = 'head-bad'; }   // الرأس فيها أرقام مش تاريخ صحيح: مفيش اختراع
+        else if (!hDate && main.doc_date) { main.fl.doc_date = 1; main.dateFrom = 'main-only'; }
+        if (hd.doc_no && /^[0-9]{1,8}$/.test(String(hd.doc_no).trim())) main.doc_no = String(hd.doc_no).trim();
+        [['customer', 'customer'], ['driver', 'driver'], ['vehicle_no', 'vehicle_no'], ['vehicle_note', 'vehicle_note']].forEach(([k]) => {
+          const v = String(hd[k] == null ? '' : hd[k]).trim();
+          if (v && !main[k]) { main[k] = v; delete main.fl[k]; }
+        });
+      }
+    } catch (e) { }
     // v480: شبكة أمان — لو القراءة رجعت فاضية أو ناقصة (مفيش بنود، أو مفيش تاريخ وعميل)،
     // بنبعت نسخة أكبر/أوضح مرة واحدة ونقرا تاني. السرعة الأول، والدقة مش بتضيع.
     const thin = m => !m || !(m.lines || []).length || (!m.doc_date && !m.customer);
@@ -1221,19 +1257,6 @@ const bestCode = list => {
         PT.calls.push(Math.round(performance.now() - _t5)); PT.path = 'صورة كاملة'; X.ptTick();
         if (thin(main) || (m2.lines || []).length > (main.lines || []).length) main = m2;
       } catch (e) { }
-    }
-
-    // صورة الرأس: لو أي حقل فوق ناقص، نسأل صورة الرأس لوحدها ونكمّل الناقص بس
-    if (headUrl && (!main.doc_date || !main.customer)) {
-      try {
-        const _t3 = performance.now(); const _h = await ask(PHEAD, [headUrl]); PT.calls.push(Math.round(performance.now() - _t3)); X.ptTick();
-        const h = J(_h);
-        const one = X.parsePermit(JSON.stringify({ doc_date_raw: h.doc_date_raw || '', customer: h.customer || '', driver: h.driver || '', vehicle_no: h.vehicle_no || '', vehicle_note: h.vehicle_note || '', eq_description: h.eq_description || '', unclear: [], lines: [] }));
-        [['doc_date', 'doc_date'], ['customer', 'customer'], ['driver', 'driver'], ['vehicle_no', 'vehicle_no'], ['vehicle_note', 'vehicle_note'], ['eq_description', 'eq_description']].forEach(([k]) => {
-          if (!main[k] && one[k]) { main[k] = one[k]; delete main.fl[k]; }
-        });
-        if (h.doc_no && /^[0-9]{1,8}$/.test(String(h.doc_no).trim())) main.doc_no = String(h.doc_no).trim();
-      } catch (x) { }
     }
 
     // صورة البنود: لو فيه بند ناقص، محاولة تانية على البنود بدقتها الأصلية
