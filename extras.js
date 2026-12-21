@@ -1252,26 +1252,25 @@ const bestCode = list => {
     const body = () => JSON.stringify({ contents: [{ parts: [{ text: PPROMPT }, { inline_data: { mime_type: (PS && PS.mime) || 'image/jpeg', data: imgData } }] }], generationConfig: { temperature: 0, responseMimeType: 'application/json' } });
     // v495: نفس مسار v460 بالظبط — lite الأول (أسرع)، والباقي احتياطي لو الخدمة رفضت.
     // مفيش thinkingConfig خالص: جوجل بترفضها على موديلات 3 (400 متقطع).
-    const CHAIN = (function () {
-      const cur = (window.Vision && Vision.model) ? Vision.model() : 'gemini-3.5-flash-lite';
-      const base = ['gemini-3.6-flash', cur];
-      return base.filter((m, i2, a) => m && a.indexOf(m) === i2);
-    })();
+    const cur = (window.Vision && Vision.model) ? Vision.model() : 'gemini-3.5-flash-lite';
+    const CHAIN = ['gemini-3.6-flash', cur].filter((m, i2, a) => m && a.indexOf(m) === i2);
     let r;
     try {
       for (const m of CHAIN) {
-        const _t0 = performance.now();
-        // v497: كل محاولة ليها سقفها لوحدها — موديل متعلّق مياكلش وقت القراءة كلها
-        const c2 = new AbortController(), t2 = setTimeout(() => { try { c2.abort(); } catch (e3) { } }, (m === CHAIN[0] && m !== cur) ? 12000 : 14000);
-        let rr;
-        try { rr = await fetch(urlOf(m), { method: 'POST', signal: c2.signal, headers: hdrs(), body: body() }); }
-        catch (e2) { rr = { ok: false, status: 0, json: async () => ({}) }; }
-        clearTimeout(t2);
-        try { PT.calls.push(Math.round(performance.now() - _t0)); X.ptTick(); } catch (e2) { }
-        r = rr;
-        if (rr.ok) break;
-        // أي فشل (400/404/429/5xx/انتهى الوقت) → الموديل اللي بعده فورًا
-        continue;
+        // v500: لو جوجل ردت مشغولة (503/429) أو الشبكة قطعت، بنعيد على نفس الموديل مرة قبل ما ننزل لغيره
+        for (let k = 0; k < 2; k++) {
+          const _t0 = performance.now();
+          const c2 = new AbortController(), t2 = setTimeout(() => { try { c2.abort(); } catch (e3) { } }, (m === CHAIN[0] && m !== cur) ? 12000 : 14000);
+          let rr;
+          try { rr = await fetch(urlOf(m), { method: 'POST', signal: c2.signal, headers: hdrs(), body: body() }); }
+          catch (e2) { rr = { ok: false, status: 0, json: async () => ({}) }; }
+          clearTimeout(t2);
+          try { PT.calls.push(Math.round(performance.now() - _t0)); X.ptTick(); } catch (e2) { }
+          r = rr;
+          if (rr.ok) break;
+          if (k === 0) { await new Promise(z => setTimeout(z, 800)); }
+        }
+        if (r && r.ok) break;
       }
     } catch (e) {
       clearTimeout(tm);
