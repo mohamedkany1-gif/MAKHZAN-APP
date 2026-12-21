@@ -1,5 +1,5 @@
 (function () {
-  window.APP_VER = 'v479';
+  window.APP_VER = 'v480';
   const e = U.e, app = document.getElementById('app');
   const S = { items: [], ids: [], docs: [], lines: [], settings: {}, F: null, filter: 'all', q: '', iq: '', itype: '', sq: '', tplOpen: false };
   const A = window.A = window.A || {};
@@ -202,6 +202,11 @@
     if (FULL === LAST_FULL && app.firstElementChild) { STASH_KEY = h; return; }
     LAST_FULL = FULL;
     app.innerHTML = FULL;
+    // v480: نحفظ رسمة الرئيسية — الفتحة الجاية بترسمها قبل ما الملفات الكبيرة تتحمّل
+    try {
+      const hh = (location.hash || '#/home').replace(/^#\/?/, '').split('/')[0];
+      if (hh === 'home' && FULL.indexOf('hv-card') > -1 && FULL.length < 200000) localStorage.setItem('sg_home_html', FULL);
+    } catch (x) { }
     if (y0 > 0) setTimeout(() => { try { app.style.minHeight = ''; } catch (x) { } }, 1800);
     STASH_KEY = h;
     // الشاشة ترسم الأول، وبعد أول إطار نحمّل الصور — عشان الضغطة تحس إنها فتحت على طول
@@ -2646,7 +2651,7 @@ ${dev ? '' : '<div class=lgl><span onclick="A.forgot()">كلم مدير المخ
     try { window.__LAUNCH = true; setTimeout(() => { window.__LAUNCH = false; }, 6000); } catch (x) { }
     // البرنامج بيفتح على قايمة المعدات: لو الموبايل فتح على كارت معدة (من آخر مرة)، نرجّعه للقايمة قبل أي رسم
     try { if (/^#\/equip\/[^/]+$/.test(location.hash || '')) history.replaceState(null, '', location.pathname + location.search + '#/items'); } catch (x) { }
-    app.innerHTML = '<div class=card>بحمّل...<div id=bst class=sm style="margin-top:6px"></div></div>';
+    if (!window.__CACHED_HOME) app.innerHTML = '<div class=card>بحمّل...<div id=bst class=sm style="margin-top:6px"></div></div>';
     let bootStep = 'بداية التشغيل';
     const bstep = n => { bootStep = n; const el = document.getElementById('bst'); if (el) el.textContent = n; };
     DB.step = bstep;
@@ -2744,7 +2749,12 @@ ${dev ? '' : '<div class=lgl><span onclick="A.forgot()">كلم مدير المخ
           const sig = dataSig();
           await reload(true);
           setTimeout(() => { try { setLoad(); } catch (x) { } }, 1500);
-          if (dataSig() !== sig && STASHABLE.test(location.hash || '#/home') && !/^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || '')) { STASH_KEY = ''; await route(); }
+          if (dataSig() !== sig && STASHABLE.test(location.hash || '#/home') && !/^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || '')) {
+            // v480: مش بنستبدل الصفحة تحت صباع محمد — لو فيه ضغطة في آخر ٩٠٠ مللي ثانية، بنستنى لحد ما تخلص
+            const wt = (window.__LAST_TAP || 0) + 900 - Date.now();
+            if (wt > 0) await new Promise(r => setTimeout(r, wt));
+            STASH_KEY = ''; await route();
+          }
         } else if (r && r.noAccess) { done(); return noAcc(); }
         else if (bad === 'pw') { done(); LG_FIELDS = true; return loginScreen('الدخول التلقائي مش شغال دلوقتي. اكتب الاسم وكلمة السر.'); }
         // مفيش رسائل: الحرف بيتحول أحمر لوحده، وبنحاول تاني في صمت
@@ -2779,6 +2789,8 @@ ${dev ? '' : '<div class=lgl><span onclick="A.forgot()">كلم مدير المخ
     // v476: موديل التعرّف بيتحمّل في الخلفية بعد ما الشاشة تفتح — مش وقت التصوير
     setTimeout(() => { try { window.Vision && Vision.warm && Vision.warm(); } catch (x) { } }, 15000);
     try { window.__APP_UI = 1; } catch (x) { }
+    // v480: لو محمد داس وهو لسه بيفتح، الضغطة اتنفذت هنا
+    try { window.__replayTap && window.__replayTap(); } catch (x) { }
     try { window.__splashDone && window.__splashDone(); } catch (x) { }
     setTimeout(() => { DB.lastBackupAt().then(lb => { if (!lb || Date.now() - new Date(lb) > 864e5) return DB.makeBackup('auto'); }).catch(x => console.warn('auto backup', x)); }, 2500);
     // v437: مفيش تحميل للمعدات في الخلفية مع كل فتحة — بتتحمّل أول ما تفتح شاشة محتاجاها (route تحت)

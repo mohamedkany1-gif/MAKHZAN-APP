@@ -175,7 +175,133 @@ white-space:nowrap
 </style>
 
 <link rel="preload" href="cairo.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="app.css">
+<style id=crit>
+html,body{overflow-anchor:none}
+/* مخزني - app theme (navy + amber), print sheet below is untouched */
+:root{--bg:#0a0e1a;--bg2:#10162a;--card:#131a2e;--line:#232c4a;--tx:#eef1fb;--mut:#8a93b0;--am:#ff5d6a;--amt:#fff;--gr:#6ee7a8;--grb:#10302a;--rd:#d92d3a;--nv:#1b2340}
+html,body{background:var(--bg);color:var(--tx);overflow-x:hidden}
+body{direction:rtl;max-width:520px;margin:0 auto;min-height:100vh;padding-bottom:96px}
+.nav{position:fixed;bottom:0;left:50%;transform:translateX(-50%);width:100%;max-width:520px;background:var(--bg);border-top:1px solid var(--line);display:flex;justify-content:space-around;padding:10px 0 16px;font-size:12px;color:var(--mut);z-index:5}
+.nav a{text-align:center;text-decoration:none;color:inherit;flex:1;display:flex;flex-direction:column;align-items:center;gap:4px}
+.nav a i{display:flex;font-style:normal;width:46px;height:30px;border-radius:15px;align-items:center;justify-content:center}
+.nav svg{width:22px;height:22px}
+.nav a.on{color:var(--am);font-weight:800}
+.nav a.on i{background:var(--bg2)}
+.tmode{margin:8px 12px 0;background:#fff1d6;color:#8a5a00;border:1px solid #f0c66b;border-radius:12px;padding:8px 12px;font-size:12.5px;font-weight:700;text-align:center}
+/* ---- login / lock ---- */
+body.lg{background:var(--bg)}
+.nav{background:#fff;box-shadow:0 -2px 10px rgba(30,45,80,.06)}
+.nav a.on{color:var(--rd)}
+.nav a.on i{background:#fdecee}
+/* ===== direction A: dark gradient ===== */
+body{background:var(--bg)}
+html{background:var(--bg)}
+.nav{position:fixed;bottom:14px;left:14px;right:14px;transform:none;width:auto;max-width:492px;margin:0 auto;border-radius:24px;border:1px solid var(--line);background:#131a2e;box-shadow:0 10px 30px rgba(0,0,0,.5);padding:8px 0 10px}
+.nav a{color:var(--mut)}
+.nav a.on{color:#ff5d6a;filter:drop-shadow(0 0 8px rgba(255,93,106,.8))}
+.nav a.on i{background:none}
+/* ===== MAKHZAN light design (final, overrides dark theme) ===== */
+:root{--bg:#F3F5F8;--bg2:#EEF1F6;--card:#fff;--line:#E1E6EE;--tx:#0F1B2D;--mut:#556070;--am:#F59E0B;--amt:#0F1B2D;--gr:#15803d;--grb:#DCFCE7;--rd:#F59E0B;--nv:#0F1B2D}
+body{font-family:'Cairo','Noto Sans Arabic',Tahoma,sans-serif}
+html,body{background:var(--bg);color:var(--tx)}
+.nav{left:0;right:0;bottom:0;width:100%;max-width:520px;margin:0 auto;transform:none;border-radius:0;border:0;border-top:1px solid var(--line);background:#fff;box-shadow:none;padding:8px 8px 12px}
+.nav a{color:#556070;font-size:12px}
+.nav a.on{color:#0F1B2D;filter:none;font-weight:800}
+.nav a.on i{background:#FDE7B0}
+body.lg{background:#0F1B2D}
+.hv-top{padding:22px 18px 6px;display:flex;justify-content:space-between;align-items:center}
+.hv-top h1{font-size:22px;font-weight:800;color:#0F1B2D}
+.hv-top small{display:block;color:#6b7690;font-size:12.5px}
+.hv-av{width:44px;height:44px;border-radius:50%;background:#0F1B2D;color:#22C55E;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:18px;cursor:pointer;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+.hv-sr{margin:8px 18px 0;background:#f1f4f9;border-radius:16px;padding:13px 14px;display:flex;gap:10px;color:#7a869e;font-size:14px;align-items:center;cursor:pointer}
+.hv-big{margin:16px 18px 0;display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:stretch}
+.hv-row{display:flex;align-items:center;gap:14px;border-radius:20px;padding:16px;cursor:pointer}
+.hv-row.in{background:#F59E0B;color:#1d1300}
+.hv-row.out{background:#0F1B2D;color:#fff}
+.hv-row.ext{background:#0E7490;color:#fff}
+.hv-row.ext .hv-ic{background:rgba(255,255,255,.16)}
+.hv-ic{width:50px;height:50px;border-radius:16px;background:rgba(255,255,255,.22);display:flex;align-items:center;justify-content:center}
+.hv-row.out .hv-ic{background:rgba(255,255,255,.12)}
+.hv-ic svg{width:28px;height:28px}
+.hv-t{flex:1}
+.hv-t b{font-size:19px;font-weight:800;display:block}
+.hv-t span{font-size:12.5px;opacity:.8}
+.hv-ch{opacity:.6}
+.hv-mini{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;margin:12px 18px 0}
+.hv-mini div{border:1.5px solid #e3e8f0;border-radius:16px;padding:12px 4px;text-align:center;font-size:12.5px;font-weight:700;display:flex;flex-direction:column;align-items:center;gap:6px;cursor:pointer;color:#0F1B2D}
+.hv-mini svg{color:#a35f00}
+.hv-st{margin:18px 18px 0;background:#f6f8fb;border-radius:20px;padding:14px 16px;display:flex;justify-content:space-between}
+.hv-st div{text-align:center;flex:1}
+.hv-st b{font-size:21px;font-weight:800;display:block;color:#0F1B2D}
+.hv-st span{font-size:11.5px;color:#6b7690}
+.hv-st .hz b{color:#0b7a43}
+.hv-h{margin:22px 18px 8px;display:flex;justify-content:space-between;align-items:center;font-weight:800;font-size:17px;color:#0F1B2D}
+.hv-h a{font-size:13px;color:#a35f00;font-weight:700;cursor:pointer}
+.hv-tl{margin:0 18px;position:relative}
+.hv-tl:before{content:'';position:absolute;right:15px;top:6px;bottom:6px;width:2px;background:#e8ecf3}
+.hv-it{display:flex;gap:14px;padding:9px 0;position:relative;cursor:pointer}
+.hv-dot{width:32px;height:32px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;z-index:1;border:3px solid #fff}
+.hv-dot.o{background:#F59E0B;color:#1d1300}
+.hv-dot.i{background:#2bb673;color:#fff}
+.hv-dot svg{width:15px;height:15px}
+.hv-c{flex:1;min-width:0;border-bottom:1px solid #eef1f6;padding-bottom:9px}
+.hv-c b{font-size:15.5px;display:block;overflow-wrap:anywhere;color:#0F1B2D}
+.hv-g{font-size:12px;color:#6b7690;margin-top:1px}
+.hv-k{float:left;font-size:11.5px;color:#6b7690}
+.hv-more{margin:14px 18px 12px;border:1.5px dashed #cdd5e3;border-radius:16px;padding:12px;display:flex;flex-wrap:wrap;gap:8px 18px;justify-content:center;font-weight:700;font-size:14px;color:#44506a}
+.hv-more span{cursor:pointer}
+/* ---- Android edge-to-edge: the native side sets --sbh / --nbh (status bar / nav bar height) ---- */
+:root{--sbh:0px;--nbh:0px}
+body{padding-top:var(--sbh);padding-bottom:calc(96px + var(--nbh))}
+.nav{bottom:var(--nbh)}
+/* ---- Android shell: header pinned, bottom bar flush to the screen edge, only content scrolls ---- */
+:root{--toph:0px;--navh:96px}
+html{background:var(--bg)}
+body{background:var(--bg);padding-top:var(--toph,0px);padding-bottom:var(--navh,96px)}
+.nav{bottom:0!important;padding-bottom:calc(4px + var(--nbh))!important}
+/* no blue tap flash or long-press selection box on buttons and tappable items (text fields stay selectable) */
+html{-webkit-tap-highlight-color:transparent}
+button,.btn,.chip,.lgb,.tile,.nav,.nav *,[onclick],label[for]{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+/* no text selection / copy anywhere except typing fields */
+body,body *{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+/* connection state on the home avatar: green letter online, red dot offline (spins between them only when the state changes) */
+.hv-av{position:relative}
+.hv-av .av-k{display:inline-block;transition:transform .24s ease-out,opacity .24s ease-out}
+.hv-av .av-d{position:absolute;left:50%;top:50%;width:14px;height:14px;margin:-7px 0 0 -7px;border-radius:50%;background:#EF4444;opacity:0;transform:rotate(0deg) scale(0);transition:transform .24s ease-out,opacity .24s ease-out,background-color .28s ease-out}
+.hv-av.off .av-k{transform:rotate(360deg) scale(.1);opacity:0}
+.hv-av.off .av-d{transform:rotate(360deg) scale(1);opacity:1}
+.hv-av.avok .av-d{background:#22C55E}
+.hv-av.off .av-d{background:#EF4444}
+/* دايرة الاسم: شكل 3 — سكويركل بتدرّج كحلي وإطار داخلي أمبر، وحرف K */
+.hv-av{width:44px;height:44px;border-radius:15px;background:linear-gradient(140deg,#243352,#0F1B2D);color:#fff;font-size:20px;font-weight:800;box-shadow:0 6px 16px rgba(15,27,45,.18)}
+.hv-av:before{content:'';position:absolute;inset:4px;border-radius:11px;border:1.5px solid rgba(245,158,11,.6);pointer-events:none}
+.hv-av .av-k{font-family:Cairo,system-ui,sans-serif;line-height:1;transform:translateY(1px)}
+.hv-av.off{background:#0F1B2D}
+/* نقطة الحالة على الدايرة: خضرا متصلة / حمرا لما النت يقطع — والحرف K يفضل ظاهر */
+.hv-av .av-d{left:auto;right:-3px;bottom:-3px;top:auto;margin:0;width:12px;height:12px;border-radius:50%;border:2px solid #fff;background:#22C55E;opacity:1;transform:none;transition:background-color .26s ease-out,transform .26s ease-out}
+.hv-av.off .av-k{transform:none;opacity:1}
+.hv-av.off .av-d{background:#EF4444;transform:none;opacity:1}
+.hv-av.avok .av-d{background:#22C55E}
+.hv-av.avok .av-d{background:#22C55E}
+.hv-av.off .av-d{background:#EF4444}
+/* أيقونة الهيدر: تاخد وضعها مع الاسم الكبير مش طالعة لفوق، ومسافة فوقها تبيّن حوافها */
+.hv-top{align-items:flex-end;padding-top:40px}
+.hv-top .hv-av{margin-bottom:1px}
+/* v473: كارتين استلام/تسليم — مقاسات من صورة المرجع (720x1600) */
+.hv-big{margin:16px 18px 0;display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:stretch}
+.hv-card{width:100%;aspect-ratio:312/408;border-radius:26px;padding:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;cursor:pointer;overflow:hidden}
+.hv-card.in{background:#F59E0B;color:#0F1B2D}
+.hv-card.out{background:#0F1B2D;color:#fff}
+.hv-card:active{opacity:.92}
+.hv-cic{width:37.2%;aspect-ratio:1;border-radius:26%;display:flex;align-items:center;justify-content:center;flex:none;margin-bottom:8.7%}
+.hv-card.in .hv-cic{background:rgba(255,255,255,.26)}
+.hv-card.out .hv-cic{background:rgba(255,255,255,.13)}
+.hv-cic svg{width:59%;height:59%;display:block}
+.hv-card b{font-size:clamp(17px,5vw,20px);font-weight:800;line-height:1.25;display:block}
+.hv-card span{font-size:clamp(11px,3.2vw,14px);line-height:1.43;opacity:.88;display:block;margin-top:8.7%;padding:0;width:58%;max-width:58%}
+</style>
+<link rel="stylesheet" href="app.css" media="print" onload="this.media='all'">
+<noscript><link rel="stylesheet" href="app.css"></noscript>
 </head>
 
 <body>
@@ -205,7 +331,7 @@ if(s.parentNode)s.parentNode.removeChild(s);
 function done(){
 if(gone)return;
 
-var w=900-(Date.now()-t0);
+var w=(window.__SKEL?250:250)-(Date.now()-t0);   // v480: الشاشة بقت جاهزة بدري — مش لازم نقعد ٩٠٠ مللي
 
 setTimeout(function(){
 if(gone)return;
@@ -286,7 +412,55 @@ setTimeout(done,8000);
 })();
 </script>
 
-<div id="app"></div>
+<div id="app"><div class=hv><div class=hv-top><div><small>المخزن الرئيسي</small><h1>أهلاً</h1></div><div class=hv-av><span class=av-k>K</span><i class=av-d></i></div></div>
+<div class=hv-sr data-act="A.go('#/search')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><span>دوّر على صنف أو إذن أو SN</span></div>
+<div class=hv-big><div class="hv-card in" data-act="A.psFor('entry')"><div class=hv-cic><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.6v12"/><path d="M5.6 8.8 12 15.2l6.4-6.4"/><path d="M5.4 20h13.2"/></svg></div><b>استلام</b><span>صوّر المعدة وسجّلها في المخزن</span></div><div class="hv-card out" data-act="A.psFor('delivery')"><div class=hv-cic><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21.4v-12"/><path d="M5.6 15.2 12 8.8l6.4 6.4"/><path d="M5.4 4h13.2"/></svg></div><b>تسليم</b><span>صوّر المعدة وسلّمها للعميل</span></div></div>
+<div class=hv-mini><div data-act="A.go('#/scan')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg> تعرّف بالكاميرا</div><div data-act="A.go('#/qr')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h3v3h-3zM20 14v6h-3"/></svg> مسح كود</div><div data-act="A.go('#/types')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg> إذن جديد</div><div data-act="A.go('#/sn')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6v12M8 6v12M12 6v12M16 6v12M20 6v12"/></svg> إذن بالسريال</div></div></div><div class="nav"><a href="#/home" class="on"><i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/></svg></i>الرئيسية</a><a href="#/items"><i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg></i>المخزن</a><a href="#/ext"><i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg></i>خارجي</a><a href="#/docs"><i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h8l5 5v13H6z"/><path d="M14 3v5h5"/><path d="M9 13h6M9 17h6"/></svg></i>العمليات</a><a href="#/settings"><i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/></svg></i>حسابي</a></div></div>
+<script>
+/* v480: الرئيسية بترسم من نسختها المحفوظة على طول، قبل ما أي ملف كبير يتحمّل.
+   وأي ضغطة تحصل قبل ما البرنامج يبقى جاهز بتتسجل وتتنفذ أول ما يبقى جاهز — مش بتضيع. */
+(function(){
+  try{
+    var raw = localStorage.getItem('sg_home_html') || '';
+    if(!raw || raw.length < 200 || raw.length > 200000) return;
+    var box = document.getElementById('app');
+    if(!box) return;
+    box.innerHTML = raw;
+    [].forEach.call(box.querySelectorAll('[onclick]'), function(el){
+      el.setAttribute('data-act', el.getAttribute('onclick'));
+      el.removeAttribute('onclick');
+    });
+    window.__CACHED_HOME = 1;
+  }catch(e){}
+})();
+window.__TAPQ = [];
+(function(){
+  function act(el){ while(el && el.getAttribute){ if(el.getAttribute('data-act')) return el.getAttribute('data-act'); el = el.parentElement; } return ''; }
+  // v480: لو الضغطة على زرار بيفتح شاشة، بنغيّر العنوان على طول — الشاشة تفتح أول ما البرنامج يبقى جاهز،
+  // من غير ما محمد يدوس تاني. أي زرار تاني بيتسجل ويتنفذ أول ما البرنامج يبقى جاهز.
+  function nav(code){
+    var m = /^A\.go\('(#[^']*)'\)/.exec(code);
+    if(m){ location.hash = m[1]; return true; }
+    m = /^A\.psFor\('(\w+)'\)/.exec(code);
+    if(m){ try{ sessionStorage.setItem('sg_pstype', m[1]); }catch(e){} location.hash = '#/pscan'; return true; }
+    return false;
+  }
+  document.addEventListener('pointerdown', function(ev){
+    window.__LAST_TAP = Date.now();
+    if(window.__APP_UI) return;
+    var a = act(ev.target); if(!a) return;
+    if(nav(a)) { try{ ev.preventDefault(); }catch(e){} return; }
+    window.__TAPQ.push(a);
+    try{ ev.preventDefault(); }catch(e){}
+  }, true);
+  window.__replayTap = function(){
+    var q = window.__TAPQ; if(!q || !q.length) return;
+    var a = q[q.length-1]; window.__TAPQ = [];
+    try{ (new Function(a)).call(window); }catch(e){}
+  };
+})();
+</script>
+
 <div id="printRoot"></div>
 
 <script>
@@ -333,10 +507,10 @@ return P[n];
 <script src="forms.js"></script>
 <script src="extras.js"></script>
 <script src="app.js"></script>
-<script src="ptr.js"></script>
-<script src="vision.js"></script>
-<script src="equip.js"></script>
-<script src="local.js"></script>
+<script defer src="ptr.js"></script>
+<script defer src="vision.js"></script>
+<script defer src="equip.js"></script>
+<script defer src="local.js"></script>
 <script>
 </script>
 
