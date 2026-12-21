@@ -47,7 +47,7 @@
   // فكل محاولة تفشل والبديل يفشل، والشاشة تقعد على «لسه بيحاول» ومفيش نتيجة.
   // المهلة دي احتياط أخير بس (٩٠ ثانية) — مش حاجة طبيعية بتحصل.
   const fto = async (u, o, ms) => {
-    const c = new AbortController(); const t = setTimeout(() => c.abort(), ms || 90000);
+    const c = new AbortController(); const t = setTimeout(() => c.abort(), ms || 10000);
     try { return await fetch(u, Object.assign({}, o, { signal: c.signal })); }
     catch (x) { return { status: 503, ok: false, headers: { get: () => null }, json: async () => ({ error: { message: 'انتهى الوقت' } }), clone() { return this; } }; }
     finally { clearTimeout(t); }
@@ -58,7 +58,7 @@
   const gpost = async function (mk) {
     const h = { 'Content-Type': 'application/json', 'x-goog-api-key': V.key() };
     const th = m => (/lite/.test(m) ? {} : THINK()); // flash-lite مش بيدعم التفكير، فمنبعتلوش الإعداد ونوفر وقت
-    const post = (m, extra) => fto(gurl(m), { method: 'POST', headers: h, body: JSON.stringify(mk(extra)) }, 90000);   // v480: مفيش قطع عند ٥ ثواني — القراءة تكمّل لحد ما ترجع
+    const post = (m, extra) => fto(gurl(m), { method: 'POST', headers: h, body: JSON.stringify(mk(extra)) }, 10000);   // v486: مهلة v475 زي ما كانت
     let r = await post(V.model(), th(V.model()));
     if (r.status === 400 && localStorage.getItem('sg_vthink') !== '0') { noThink(); r = await post(V.model(), {}); }
     if (r.status === 400 || r.status === 404) {

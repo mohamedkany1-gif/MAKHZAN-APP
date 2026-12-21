@@ -880,20 +880,21 @@ const bestCode = list => {
     if (!Vision.key()) { PS.err = 'الصورة اتاخدت. مفيش مفتاح قراءة، فمقدرتش أقرا البنود. سجّل المفتاح من الإعدادات، أو اكتب البنود بإيدك.'; renderPS(); return; }
     PS.busy = true; renderPS(); X.ptReset();
     try {
-      const b = await U.resizeImage(f, 2200, 0.75); PT.prep = Math.round(performance.now() - PT.t0); X.ptTick();   // v470: دقة أعلى للصورة الكاملة
-      const _tf = performance.now();
+      const b = await U.resizeImage(f, 2200);   // v475: دقة أعلى للصورة الكاملة
+      PT.prep = Math.round(performance.now() - PT.t0); X.ptTick();
       const dataUrl = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(b); });
-      PS.du = dataUrl; X.ptMark('file', performance.now() - _tf);
-      // v470: صورة تانية (رأس الورقة) وصورة تالتة (البنود) بدقة الصورة الأصلية من غير تصغير
-      // v480: القص بيتعمل بس لو حقل فوق مش مقروء أو بند مش واضح — مش قبل كل قراءة
-      const mkh = () => X.crop(dataUrl, 0, 0.30, 1500, 0.85);
-      const mkb = () => X.crop(dataUrl, 0.28, 1, 1500, 0.85);
-      PS.head = ''; PS.body = '';
-      const fullFn = async () => {
-        const b2 = await U.resizeImage(f, 2600, 0.92);
-        return await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(b2); });
-      };
-      PS.r = await X.readPermit(dataUrl, mkh, mkb, fullFn);
+      PS.du = dataUrl;
+      // v475: صورة الرأس وصورة البنود بدقة الصورة الأصلية من غير تصغير
+      let head = '', body = '';
+      try {
+        const _tc = performance.now();
+        const raw = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(f); });
+        head = await X.crop(raw, 0, 0.30);
+        body = await X.crop(raw, 0.28, 1);
+        PT.crop = Math.round(performance.now() - _tc); X.ptKb((head.length + body.length) * 0.75 / 1024); X.ptTick();
+      } catch (x) { }
+      PS.head = head; PS.body = body;
+      PS.r = await X.readPermit(dataUrl, head, body);
     } catch (x) { PS.err = /[\u0600-\u06FF]/.test(String(x && x.message)) ? String(x.message) : 'القراءة ما رجعتش نتيجة. جرّب تاني على نفس الصورة.'; }
     X.ptEnd();
     PS.busy = false; renderPS();
@@ -908,11 +909,12 @@ const bestCode = list => {
         PS.du = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(b); });
         try { PS.head = await X.crop(PS.du, 0, 0.30, 1500, 0.82); PS.body = await X.crop(PS.du, 0.28, 1, 1500, 0.82); } catch (x) { }
       }
-      const fullFn2 = async () => {
-        const b2 = await U.resizeImage(PS.file, 2600, 0.92);
-        return await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(b2); });
-      };
-      PS.r = await X.readPermit(PS.du, () => X.crop(PS.du, 0, 0.30, 1500, 0.85), () => X.crop(PS.du, 0.28, 1, 1500, 0.85), PS.file ? fullFn2 : null);
+      if (!PS.du && PS.file) {
+        const b = await U.resizeImage(PS.file, 2200);
+        PS.du = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(b); });
+        try { const raw = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(PS.file); }); PS.head = await X.crop(raw, 0, 0.30); PS.body = await X.crop(raw, 0.28, 1); } catch (x) { }
+      }
+      PS.r = await X.readPermit(PS.du, PS.head, PS.body);
     } catch (x) { PS.err = /[\u0600-\u06FF]/.test(String(x && x.message)) ? String(x.message) : 'القراءة ما رجعتش نتيجة. جرّب تاني على نفس الصورة.'; } X.ptEnd(); PS.busy = false; renderPS(); });
   // v474: قارئ تاريخ واحد بيغطي كل الصيغ اللي بتتكتب على الأوراق:
   // يوم/شهر/سنة بأي فاصل (٢٥/٩/٢٥ · 25-9-2025 · 25.9.25 · 2025/09/25) وأسماء الشهور عربي وإنجليزي (٢٥ سبتمبر ٢٠٢٥ · 25 Sep 2025 · Sep 25 2025).
@@ -1136,17 +1138,12 @@ const bestCode = list => {
     X.ptTick();
   };
   X.ptKb = function (b) { if (b > PT.kb) PT.kb = b; };
-  X.readPermit = async function (dataUrl, headUrl, bodyUrl, fullFn) {
-    // v483: الرأس والبنود ممكن يجوا كدوال بتتعمل وقت الحاجة (قص من الصورة المصغّرة)
-    const HO = async () => (typeof headUrl === 'function' ? await headUrl() : headUrl);
-    const BO = async () => (typeof bodyUrl === 'function' ? await bodyUrl() : bodyUrl);
-    // v482: ملف المصطلحات مش بيوقف الإرسال — بيتحمّل في الخلفية، وبنستناه ٣٠٠ مللي بالكتير وقت الترتيب
-    const _tg = performance.now(); try { gEnsure(); } catch (x) { } X.ptMark('gloss', performance.now() - _tg);
+  X.readPermit = async function (dataUrl, headUrl, bodyUrl) {
+    try { await gEnsure(); } catch (x) { }
     const BUSY = st => st === 429 || st === 500 || st === 502 || st === 503 || st === 504;
     const hdrs = () => ({ 'Content-Type': 'application/json', 'x-goog-api-key': Vision.key() });
     const urlOf = m => 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(m) + ':generateContent';
-    // v480b: حارس قبل الإرسال — البيانات لازم تكون base64 خام لصورة JPEG حقيقية.
-    // أي حاجة تانية (دالة، رقم، نص فيه مسافات) بتوقف الإرسال برسالة عربي واضحة بدل خطأ سيرفر إنجليزي.
+    // حارس قبل الإرسال: البيانات لازم تكون base64 خام لصورة حقيقية
     const b64 = d => {
       const s = String(d == null ? '' : d);
       const i = s.indexOf(',');
@@ -1160,8 +1157,7 @@ const bestCode = list => {
       if (b0 === 0xFF && b1 === 0xD8) mime = 'image/jpeg';
       else if (b0 === 0x89 && head.slice(1, 4) === 'PNG') mime = 'image/png';
       else if (head.slice(0, 4) === 'RIFF' && head.slice(8, 12) === 'WEBP') mime = 'image/webp';
-      if (!mime) return null;                       // مش صورة حقيقية
-      if (bytes < 2000) return null;
+      if (!mime || bytes < 2000) return null;
       return { data: body, bytes, mime };
     };
     const parts = (prompt, list) => {
@@ -1175,11 +1171,8 @@ const bestCode = list => {
       return out;
     };
     const once = async (prompt, list) => {
-      const ctl = new AbortController(), tm = setTimeout(() => { try { ctl.abort(); } catch (x) { } }, 120000);   // v480: احتياط أخير بس، مش قطع
-      const _tb = performance.now();
+      const ctl = new AbortController(), tm = setTimeout(() => { try { ctl.abort(); } catch (x) { } }, 45000);
       const body = JSON.stringify({ contents: [{ parts: parts(prompt, list) }], generationConfig: { temperature: 0, responseMimeType: 'application/json' } });
-      try { X.ptMark('body', performance.now() - _tb); } catch (e) { }
-      try { X.ptKb(body.length / 1024); } catch (e) { }
       try {
         let r = await fetch(urlOf(Vision.model()), { method: 'POST', signal: ctl.signal, headers: hdrs(), body });
         if (!r.ok && (r.status === 400 || r.status === 404)) {
@@ -1190,10 +1183,10 @@ const bestCode = list => {
           }
         }
         if (BUSY(r.status)) {
-          const alts = (window.Vision && Vision.models ? Vision.models() : []).filter(m => m !== Vision.model()).slice(0, 3);
+          const alts = (window.Vision && Vision.models ? Vision.models() : []).filter(m => m !== Vision.model()).slice(0, 1);   // v486: بديل واحد بس
           for (const m of alts) { const r2 = await fetch(urlOf(m), { method: 'POST', signal: ctl.signal, headers: hdrs(), body }); r = r2; if (!BUSY(r2.status)) break; }
         }
-        if (!r.ok) { const e = new Error('الخدمة رجّعت خطأ ' + r.status); e.status = r.status; try { e.detail = String(((await r.json()).error || {}).message || ''); } catch (x) { } throw e; }
+        if (!r.ok) { const e = new Error('الخدمة رجّعت خطأ ' + r.status); e.status = r.status; try { const mm = (await r.json()).error.message; if (mm) e.message += ': ' + mm; } catch (x) { } throw e; }
         const j = await r.json(), p = (((j.candidates || [])[0] || {}).content || {}).parts;
         if (!p || !p[0]) throw new Error('الرد فاضي');
         return p[0].text;
@@ -1201,13 +1194,13 @@ const bestCode = list => {
     };
     // v470: إعادة محاولة تلقائية (٣ محاولات) بنفس الصور قبل ما نعرض أي خطأ
     const ask = async (prompt, list) => {
-      let last = null;
+      let last = null; const T0 = performance.now(); const BUDGET = 75000;   // v486: سقف إجمالي للمحاولات كلها
       for (let n = 0; n < 3; n++) {
+        if (n && performance.now() - T0 > BUDGET) break;
         try { return await once(prompt, list); }
         catch (e) {
           last = e; const st = e && e.status;
           if (st && st >= 400 && st < 500 && st !== 429) break;   // ٤٠٠/٤٠١ مش هتتحل بإعادة المحاولة
-          if ((e && e.name) === 'AbortError') break;   // v480: إحنا اللي قطعنا — إعادة المحاولة بتضيّع وقت أكتر
           await new Promise(r => setTimeout(r, 700 * (n + 1)));
         }
       }
@@ -1216,24 +1209,28 @@ const bestCode = list => {
     };
     const J = t => { try { return JSON.parse(String(t).replace(/^```json|```$/g, '').trim()) || {}; } catch (x) { return {}; } };
 
-    // v485: طلب واحد بس — الصفحة كلها + شريط مكبّر من رأس الورقة (التاريخ ورقم الإذن) جوه نفس الطلب.
-    // مفيش قراءة تانية ولا إعادة تلقائية.
     const timed = async (p, l) => { const t = performance.now(); try { return await ask(p, l); } finally { PT.calls.push(Math.round(performance.now() - t)); X.ptTick(); } };
-    let _strip = '';
-    try { const _ts = performance.now(); _strip = await X.crop(dataUrl, 0.11, 0.40, 950, 0.72); PT.strip = Math.round(performance.now() - _ts); X.ptTick(); } catch (e) { }
-    const _txt1 = await timed(PPROMPT, [dataUrl, _strip]);
-    try { await Promise.race([gEnsure(), new Promise(r => setTimeout(r, 300))]); } catch (e) { }
     const _t2 = performance.now();
-    let main = X.parsePermit(_txt1);
-    PT.parse = Math.round(performance.now() - _t2); PT.path = 'صورة صغيرة'; X.ptTick();
-    // v484: مفيش قراءة رأس منفصلة — التاريخ جوه نفس الرد، والخام محفوظ للمراجعة
-    if (!main.doc_date) { main.fl = main.fl || {}; main.fl.doc_date = 1; }
+    const main = X.parsePermit(await timed(PPROMPT, [dataUrl, headUrl]));
+    PT.parse = Math.round(performance.now() - _t2); PT.path = 'مسار v475'; X.ptTick();
+
+    // صورة الرأس: لو أي حقل فوق ناقص، نسأل صورة الرأس لوحدها ونكمّل الناقص بس
+    if (headUrl && (!main.doc_date || !main.customer)) {
+      try {
+        const h = J(await timed(PHEAD, [headUrl]));
+        const one = X.parsePermit(JSON.stringify({ doc_date_raw: h.doc_date_raw || '', customer: h.customer || '', driver: h.driver || '', vehicle_no: h.vehicle_no || '', vehicle_note: h.vehicle_note || '', eq_description: h.eq_description || '', unclear: [], lines: [] }));
+        [['doc_date', 'doc_date'], ['customer', 'customer'], ['driver', 'driver'], ['vehicle_no', 'vehicle_no'], ['vehicle_note', 'vehicle_note'], ['eq_description', 'eq_description']].forEach(([k]) => {
+          if (!main[k] && one[k]) { main[k] = one[k]; delete main.fl[k]; }
+        });
+        if (h.doc_no && /^[0-9]{1,8}$/.test(String(h.doc_no).trim())) main.doc_no = String(h.doc_no).trim();
+      } catch (x) { }
+    }
+
     // صورة البنود: لو فيه بند ناقص، محاولة تانية على البنود بدقتها الأصلية
     const flagged = main.lines.filter(l => Object.keys(l.fl || {}).length).length;
     if (bodyUrl && flagged) {
       try {
-        const _t4 = performance.now(); const _b2 = await ask(PLINES, [bodyUrl]); PT.calls.push(Math.round(performance.now() - _t4)); X.ptTick();
-        const o2 = J(_b2);
+        const o2 = J(await timed(PLINES, [bodyUrl]));
         const r2 = X.parsePermit(JSON.stringify(Object.assign({}, o2, { lines: Array.isArray(o2.lines) ? o2.lines : [] })));
         if (r2.lines.length === main.lines.length) {
           main.lines.forEach((l, i) => {
