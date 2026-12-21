@@ -885,9 +885,8 @@ const bestCode = list => {
     if (!Vision.key()) { PS.err = 'الصورة اتاخدت. مفيش مفتاح قراءة، فمقدرتش أقرا البنود. سجّل المفتاح من الإعدادات، أو اكتب البنود بإيدك.'; renderPS(); return; }
     PS.busy = true; renderPS(); X.ptReset();
     try {
-      // v491: قص الورقة + تكبير + ضغط لحد ١٠٠ ك.ب — نفس مساحة v460 أو أقل
-      let b = await U.cropPaper(f, 1900, 200).catch(() => null);
-      if (!b) b = await U.resizeImage(f, 1600);
+      // v496: زي v460 بالظبط — تصغير بس، من غير قص (القص كان بيقص جزء من الورقة فالموديل يقرا غلط)
+      const b = await U.resizeImage(f, 1600);
       PT.prep = Math.round(performance.now() - PT.t0); X.ptTick();
       const dataUrl = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(b); });
       PS.du = dataUrl;
@@ -902,8 +901,7 @@ const bestCode = list => {
     try {
       // v470: لو التصغير نفسه فشل قبل كده، نعيد بناء الصور من نفس الملف المصوّر — الصورة مش بتضيع
       if (!PS.du && PS.file) {
-        let b = await U.cropPaper(PS.file, 1900, 200).catch(() => null);
-        if (!b) b = await U.resizeImage(PS.file, 1600);
+        const b = await U.resizeImage(PS.file, 1600);
         PS.du = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(b); });
       }
       PS.r = await X.readPermit(PS.du);
