@@ -331,7 +331,7 @@ if(s.parentNode)s.parentNode.removeChild(s);
 function done(){
 if(gone)return;
 
-var w=(window.__SKEL?250:250)-(Date.now()-t0);   // v480: الشاشة بقت جاهزة بدري — مش لازم نقعد ٩٠٠ مللي
+var w=0-(Date.now()-t0);   // v480: مفيش مؤقت ثابت — الشاشة تقعد لحد ما الرئيسية تبقى جاهزة، وبس
 
 setTimeout(function(){
 if(gone)return;
@@ -380,6 +380,8 @@ var hold=false;
 try{ hold=(navigator.onLine!==false)&&(localStorage.getItem("sg_boot_v1")!=="1"); }catch(e){ hold=false; }
 var forceFinish=false;
 window.__splashDone=function(){ if(hold&&!forceFinish)return; done(); };
+/* v480: سقف ثانية واحدة — لو الجاهزية اتأخرت، الشاشة تتشال والضغطة بتتسجل زي ما هي */
+setTimeout(function(){ forceFinish=true; done(); },1000);
 window.__splashFinish=function(){ forceFinish=true; done(); };
 /* the splash stays until the first real screen is drawn (anything in #app except the boot loading card);
    safety fallback after 8s so it can never stay forever */

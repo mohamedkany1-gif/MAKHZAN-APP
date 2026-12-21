@@ -893,7 +893,7 @@ const bestCode = list => {
         return await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(b2); });
       };
       PS.r = await X.readPermit(dataUrl, mkh, mkb, fullFn);
-    } catch (x) { PS.err = 'القراءة فشلت: ' + (x.message || x) + '. تقدر تعمل الإذن بإيدك.'; }
+    } catch (x) { PS.err = /[\u0600-\u06FF]/.test(String(x && x.message)) ? String(x.message) : 'القراءة ما رجعتش نتيجة. جرّب تاني على نفس الصورة.'; }
     X.ptEnd();
     PS.busy = false; renderPS();
   });
@@ -912,7 +912,7 @@ const bestCode = list => {
         return await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(b2); });
       };
       PS.r = await X.readPermit(PS.du, () => X.crop(PS.du, 0, 0.30, 1500, 0.85), () => X.crop(PS.du, 0.28, 1, 1500, 0.85), PS.file ? fullFn2 : null);
-    } catch (x) { PS.err = 'القراءة فشلت: ' + (x.message || x) + '. تقدر تعمل الإذن بإيدك.'; } X.ptEnd(); PS.busy = false; renderPS(); });
+    } catch (x) { PS.err = /[\u0600-\u06FF]/.test(String(x && x.message)) ? String(x.message) : 'القراءة ما رجعتش نتيجة. جرّب تاني على نفس الصورة.'; } X.ptEnd(); PS.busy = false; renderPS(); });
   // v474: قارئ تاريخ واحد بيغطي كل الصيغ اللي بتتكتب على الأوراق:
   // يوم/شهر/سنة بأي فاصل (٢٥/٩/٢٥ · 25-9-2025 · 25.9.25 · 2025/09/25) وأسماء الشهور عربي وإنجليزي (٢٥ سبتمبر ٢٠٢٥ · 25 Sep 2025 · Sep 25 2025).
   // بيدوّر على أول تاريخ صحيح جوه النص، ولو مفيش بيرجّع '' — مفيش تخمين.
@@ -1135,7 +1135,35 @@ const bestCode = list => {
     const BUSY = st => st === 429 || st === 500 || st === 502 || st === 503 || st === 504;
     const hdrs = () => ({ 'Content-Type': 'application/json', 'x-goog-api-key': Vision.key() });
     const urlOf = m => 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(m) + ':generateContent';
-    const parts = (prompt, list) => [{ text: prompt }].concat(list.filter(Boolean).map(d => ({ inline_data: { mime_type: 'image/jpeg', data: String(d).split(',')[1] } })));
+    // v480b: حارس قبل الإرسال — البيانات لازم تكون base64 خام لصورة JPEG حقيقية.
+    // أي حاجة تانية (دالة، رقم، نص فيه مسافات) بتوقف الإرسال برسالة عربي واضحة بدل خطأ سيرفر إنجليزي.
+    const b64 = d => {
+      const s = String(d == null ? '' : d);
+      const i = s.indexOf(',');
+      const body = i > -1 ? s.slice(i + 1) : s;
+      if (!body || body.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(body)) return null;
+      const bytes = body.length * 3 / 4 - (body.slice(-2) === '==' ? 2 : body.slice(-1) === '=' ? 1 : 0);
+      let head = '';
+      try { head = atob(body.slice(0, 16)); } catch (e) { return null; }
+      const b0 = head.charCodeAt(0), b1 = head.charCodeAt(1);
+      let mime = '';
+      if (b0 === 0xFF && b1 === 0xD8) mime = 'image/jpeg';
+      else if (b0 === 0x89 && head.slice(1, 4) === 'PNG') mime = 'image/png';
+      else if (head.slice(0, 4) === 'RIFF' && head.slice(8, 12) === 'WEBP') mime = 'image/webp';
+      if (!mime) return null;                       // مش صورة حقيقية
+      if (bytes < 2000) return null;
+      return { data: body, bytes, mime };
+    };
+    const parts = (prompt, list) => {
+      const out = [{ text: prompt }];
+      list.filter(Boolean).forEach(d => {
+        const b = b64(d);
+        if (!b) throw new Error('الصورة مش جاهزة للقراءة. صوّرها تاني.');
+        try { X.ptKb(b.bytes / 1024); } catch (e) { }
+        out.push({ inline_data: { mime_type: b.mime, data: b.data } });
+      });
+      return out;
+    };
     const once = async (prompt, list) => {
       const ctl = new AbortController(), tm = setTimeout(() => { try { ctl.abort(); } catch (x) { } }, 120000);   // v480: احتياط أخير بس، مش قطع
       const body = JSON.stringify({ contents: [{ parts: parts(prompt, list) }], generationConfig: { temperature: 0, responseMimeType: 'application/json' } });
@@ -1153,7 +1181,7 @@ const bestCode = list => {
           const alts = (window.Vision && Vision.models ? Vision.models() : []).filter(m => m !== Vision.model()).slice(0, 3);
           for (const m of alts) { const r2 = await fetch(urlOf(m), { method: 'POST', signal: ctl.signal, headers: hdrs(), body }); r = r2; if (!BUSY(r2.status)) break; }
         }
-        if (!r.ok) { const e = new Error('الخدمة رجّعت خطأ ' + r.status); e.status = r.status; try { const mm = (await r.json()).error.message; if (mm) e.message += ': ' + mm; } catch (x) { } throw e; }
+        if (!r.ok) { const e = new Error('الخدمة رجّعت خطأ ' + r.status); e.status = r.status; try { e.detail = String(((await r.json()).error || {}).message || ''); } catch (x) { } throw e; }
         const j = await r.json(), p = (((j.candidates || [])[0] || {}).content || {}).parts;
         if (!p || !p[0]) throw new Error('الرد فاضي');
         return p[0].text;
@@ -1177,7 +1205,7 @@ const bestCode = list => {
     const J = t => { try { return JSON.parse(String(t).replace(/^```json|```$/g, '').trim()) || {}; } catch (x) { return {}; } };
 
     const _t1 = performance.now();
-    const _txt1 = await ask(PPROMPT, [dataUrl, headUrl]);
+    const _txt1 = await ask(PPROMPT, [dataUrl]);   // v480b: صورة واحدة بس — الصور التانية بتتبعت وقت الحاجة
     PT.calls.push(Math.round(performance.now() - _t1)); X.ptTick();
     const _t2 = performance.now();
     let main = X.parsePermit(_txt1);
