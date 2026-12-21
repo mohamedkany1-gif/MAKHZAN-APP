@@ -842,7 +842,7 @@ const bestCode = list => {
     }
     renderPS();
   };
-  const PPROMPT = 'You read a photo of a paper warehouse permit (delivery / receipt / custody) from an oilfield equipment store, in Arabic and English. Return ONLY JSON: {"doc_date_raw":"","customer":"","driver":"","vehicle_no":"","vehicle_note":"","eq_description":"","unclear":["names of top-level fields among doc_date_raw, customer, driver, vehicle_no, vehicle_note, eq_description that are blurry, cut off or doubtful"],"lines":[{"description":"","desc_ar":"","qty":number,"unit":"","sn":"","pn":"","unclear":["names among description, qty, sn, pn that are blurry or doubtful"]}]}. doc_date_raw is the date EXACTLY as it is written on the paper, copied character by character: only convert Arabic-Indic or Persian digits (٠١٢٣٤٥٦٧٨٩ / ۰۱۲۳۴۵۶۷۸۹) to normal digits (0-9) and keep everything else identical (for example ٢٥/٩/٢٥ becomes 25/9/25, and 15-12-2026 stays 15-12-2026). NEVER interpret the day and the month, NEVER add or complete a year, NEVER reorder the parts, and NEVER write it as YYYY-MM-DD. If the date is not readable or you are not sure of it, leave doc_date_raw empty and add doc_date_raw to the unclear list. SEARCH THE WHOLE PAPER FOR THE DATE, not just one box: the top-right corner, the line next to the permit number, the date cell of the table, the area around the stamp, and any handwriting anywhere on the page. Accept every format you see: 25/9/25, ٢٥/٩/٢٥, 25-9-2025, 25.9.2025, 2025/09/25, 2025-09-25, 25 سبتمبر 2025, ٢٥ سبتمبر ٢٠٢٥, 25 Sep 2025, 25 Sept 25, Sep 25 2025, September 25, 2025. If the paper shows more than one date, return the OWN PERMIT date: the one written in or beside the date box, the header, or the stamp, closest to the permit number and the customer name. Ignore dates that belong to something else (a delivery deadline, a certificate or calibration expiry, a printed footer, a company registration number, or a signature date at the bottom). Return exactly one date in doc_date_raw, copied as written, never two dates and never a guess. The date must be a REAL calendar date: the month from 1 to 12, the day valid for that month, and the year four digits between 2000 and 2100 (a two-digit year like 25 means 2025, but a three-digit number like 826 is NOT a year and must never become a date). Prefer a date written next to the word التاريخ or Date, or inside the stamp, over any other number on the paper (permit number, serial, quantity, phone). If the digits you found do not form a real date, leave doc_date_raw empty and add doc_date_raw to the unclear list. Never invent a date. Convert every Arabic-Indic or Persian digit to a normal digit in every field you return (dates, quantities, sizes, serials). A line that contains only numbers or dimensions (for example 670 X 470 X 365 under a readable item) is a continuation of the item above it: append it to the description of that item and do NOT return it as a separate line. The date is written by hand as day/month/year (for example 15-12-2026 or 15/12/2026 or 15.12.2026): read the DAY first, then the MONTH, and return it as YYYY-MM-DD (2026-12-15). Never swap the day and the month, and never guess a year that is not written. driver is the driver name written at the bottom of the paper (اسم السائق); There are two separate cells at the bottom: رقم السيارة and بيان السيارة. vehicle_no is the number only, exactly as written with its slash (example: 6780/9912) and it never contains an Arabic word. vehicle_note is بيان السيارة, the word describing the vehicle, copied exactly in Arabic as written (example: تريلا). If the number cell contains an extra Arabic word before the number, put that word in vehicle_note and keep vehicle_no as the number alone. Write every item description in ENGLISH. Translate the Arabic wording to the correct technical term used in an oilfield equipment store, not a word for word translation. Preferred terms (use these exact store wordings): بول فالف = BALL VALVE, حربة إيرث نحاسية = COPPER EARTH ROD, حرية إيرث نحاسية = COPPER EARTH ROD, إيرث = COPPER EARTH ROD, إيرث نحاس = COPPER EARTH ROD, فارغ = EMPTY, بلاستيك = PLASTIC, صندوق صاج فارغ = EMPTY SHEET-METAL BOX, ستاند جديد = NEW STAND, حديد = STEEL, عداد حرارة = TEMPERATURE GAUGE, كابل ترمو = THERMOCOUPLE CABLE, كابل ترمو كوبل = THERMOCOUPLE CABLE, كابل نحوم = STRANDED CABLE, كابل مسلح = ARMOURED CABLE, صمام بوابة = GATE VALVE, عدة حرارة = TEMPERATURE GAUGE, فلتر هواء = AIR FILTER, جاسكت = GASKET, بلف إبرة = NEEDLE VALVE, بلف ابرة = NEEDLE VALVE, بوش = BOUSH, طرمبة = PUMP, موتور = MOTOR, صمام = VALVE, فلانشة = FLANGE, ماسورة = PIPE, مواسير = PIPE, ما سورة = PIPE, ستانلس = STAINLESS, بوزيشنر = POSITIONER, جوان = GASKET, لوحة = PANEL, كوع = ELBOW, تي = TEE, جلبة = SLEEVE, مسمار = BOLT, صامولة = NUT, وردة = WASHER, سير = BELT, رولمان بلي = BEARING, سيل = SEAL, خرطوم = HOSE, سلك = WIRE, عدة = TOOL, طقم = SET. The Arabic word تالف is the ONLY word that stays in Arabic exactly as written: never translate it, never replace it with an English word, and keep it inside the English description at the same place it appears on the paper (example: GASKET 2 INCH #600 تالف). Every other word of a description is written in English. Keep every size, dimension, part number and Latin word exactly as written inside the English description (example: كابل نحوم 3X4 becomes STRANDED CABLE 3X4). If the description on the paper is already English, keep it exactly as written. desc_ar is the same description exactly as written on the paper in Arabic, in correct logical reading order (the order you would type it), never reversed letter by letter; leave it empty when the paper is English. customer, site and eq_description stay in Arabic as written, in correct logical reading order, never reversed. If you cannot translate a word with confidence, keep that Arabic word inside description and add description to the unclear list. Never invent a part number, a size or a name. If a term has a different wording in the store item list, prefer the wording used for store items. A repeat mark (~~ or ~ or two apostrophes or a ditto symbol like ✓ or the words ditto / same / «نفس اللي فوق» / «كما فوق» / «زي اللي فوق») means the SAME ITEM NAME as the line above, NOT the same whole line: take only the item name (the words before the first number) from the line above, and read the sizes, numbers and specs written on that marked line ITSELF and keep them exactly as written. Example: line above is "BOUSH 1/2 X 3/4 #3000 C.S NP" and the marked line reads "~ 3/4 X 1/4 #3000 C.S NP", so that line becomes "BOUSH 3/4 X 1/4 #3000 C.S NP". If the marked line shows only the mark with no numbers or specs of its own, then it is a full copy of the line above. Set "ditto":true for every such line. A line with an empty description but a quantity or serial also means the same as the line above when it sits directly under a readable line: set "ditto":true for it too. Never invent a description for such a line, and never leave it as the mark itself. Add "ditto" to the unclear list of that line when you are not sure it is a repeat mark. If a value is not clearly readable leave it empty.  For qty: read the number from the quantity column (عدد / No). If that column has no number but the unit column says عدد or No or pcs, return qty 1. Leave qty empty only when the quantity column is truly empty and there is no such unit. For qty: copy the number that is written; if the quantity is not readable or not written, leave qty empty and add qty to that line unclear list. Never assume or default a quantity to 1. Do not guess or invent anything. Do not include prices or costs.';
+  const PPROMPT = 'You read a photo of a paper warehouse permit (delivery / receipt / custody) from an oilfield equipment store, in Arabic and English. Return ONLY JSON: {"doc_date_raw":"the date EXACTLY as written on the paper","customer":"","driver":"","vehicle_no":"","eq_description":"","unclear":["names of top-level fields among doc_date_raw, customer, driver, vehicle_no, eq_description that are blurry, cut off or doubtful"],"lines":[{"description":"","desc_ar":"","qty":number,"sn":"","pn":"","unclear":["names among description, qty, sn, pn that are blurry or doubtful"]}]}. The date is written by hand as day/month/year (for example 15-12-2026 or 15/12/2026 or 15.12.2026): read the DAY first, then the MONTH, and return it as YYYY-MM-DD (2026-12-15). Never swap the day and the month, and never guess a year that is not written. driver is the driver name written at the bottom of the paper (اسم السائق); vehicle_no is the vehicle number written beside it (رقم السيارة), copy it exactly as written including the slash (example: 6780/9912). Write every item description in ENGLISH. Translate the Arabic wording to the correct technical term used in an oilfield equipment store, not a word for word translation. Preferred terms (use these exact store wordings): بول فالف = BALL VALVE, حربة إيرث نحاسية = COPPER EARTH ROD, حرية إيرث نحاسية = COPPER EARTH ROD, إيرث = COPPER EARTH ROD, إيرث نحاس = COPPER EARTH ROD, فارغ = EMPTY, بلاستيك = PLASTIC, صندوق صاج فارغ = EMPTY SHEET-METAL BOX, ستاند جديد = NEW STAND, حديد = STEEL, عداد حرارة = TEMPERATURE GAUGE, كابل ترمو = THERMOCOUPLE CABLE, كابل ترمو كوبل = THERMOCOUPLE CABLE, كابل نحوم = STRANDED CABLE, كابل مسلح = ARMOURED CABLE, صمام بوابة = GATE VALVE, عدة حرارة = THERMOWELL, فلتر هواء = AIR FILTER, جاسكت = GASKET, بلف إبرة = NEEDLE VALVE, بلف ابرة = NEEDLE VALVE, بوش = BOUSH, طرمبة = PUMP, موتور = MOTOR, صمام = VALVE, فلانشة = FLANGE, ماسورة = PIPE, كوع = ELBOW, تي = TEE, جلبة = SLEEVE, مسمار = BOLT, صامولة = NUT, وردة = WASHER, سير = BELT, رولمان بلي = BEARING, سيل = SEAL, خرطوم = HOSE, سلك = WIRE, عدة = TOOL, طقم = SET. The Arabic word تالف is the ONLY word that stays in Arabic exactly as written: never translate it, never replace it with an English word, and keep it inside the English description at the same place it appears on the paper (example: GASKET 2 INCH #600 تالف). Every other word of a description is written in English. Keep every size, dimension, part number and Latin word exactly as written inside the English description (example: كابل نحوم 3X4 becomes STRANDED CABLE 3X4). If the description on the paper is already English, keep it exactly as written. desc_ar is the same description exactly as written on the paper in Arabic, in correct logical reading order (the order you would type it), never reversed letter by letter; leave it empty when the paper is English. customer, site and eq_description stay in Arabic as written, in correct logical reading order, never reversed. If you cannot translate a word with confidence, keep that Arabic word inside description and add description to the unclear list. Never invent a part number, a size or a name. If a term has a different wording in the store item list, prefer the wording used for store items. A repeat mark (~~ or ~ or two apostrophes or a ditto symbol like ✓ or the words ditto / same / «نفس اللي فوق» / «كما فوق» / «زي اللي فوق») means the SAME ITEM NAME as the line above, NOT the same whole line: take only the item name (the words before the first number) from the line above, and read the sizes, numbers and specs written on that marked line ITSELF and keep them exactly as written. Example: line above is "BOUSH 1/2 X 3/4 #3000 C.S NP" and the marked line reads "~ 3/4 X 1/4 #3000 C.S NP", so that line becomes "BOUSH 3/4 X 1/4 #3000 C.S NP". If the marked line shows only the mark with no numbers or specs of its own, then it is a full copy of the line above. Set "ditto":true for every such line. A line with an empty description but a quantity or serial also means the same as the line above when it sits directly under a readable line: set "ditto":true for it too. Never invent a description for such a line, and never leave it as the mark itself. Add "ditto" to the unclear list of that line when you are not sure it is a repeat mark. If a value is not clearly readable leave it empty. For qty: copy the number that is written; if the quantity is not readable or not written, leave qty empty and add qty to that line unclear list. Never assume or default a quantity to 1. Do not guess or invent anything. Do not include prices or costs.';
   X.pscanCard = () => `<div class=insa" style="display:none"></div><div class=qrb style="margin:12px 16px 0" onclick="A.go('#/pscan')"><i>${ic(ICON.cam)}</i><span>صوّر ورقة إذن وراجع بنودها</span></div>`.replace('<div class=insa" style="display:none"></div>', '');
   function pscan() {
     // v480: لو الضغطة جت قبل ما البرنامج يبقى جاهز، نوع الإذن بيتسجل في sessionStorage
@@ -851,7 +851,7 @@ const bestCode = list => {
   }
   function renderPS() {
     const has = window.Vision && Vision.key(), r = PS.r;
-    page('تصوير ورقة إذن', 'بيقرا الورقة وبيجهز البنود. أنت اللي بتراجع وتحفظ', `<div class=psw>${has ? '' : '<div class=sm style="color:#ffc857;margin-bottom:8px" onclick="A.go(\'#/settings\')">مفيش مفتاح قراءة. دوس هنا وسجّله من الإعدادات (تمييز الصور)، أو اكتب البنود بإيدك.</div>'}<div class=psc><div class=psc-i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.6"/></svg></div><b class=psc-t>صوّر ورقة الإذن</b><div class=psc-s>الكاميرا بتفتح على طول، والبنود بتتقرا وتظهرلك تراجعها قبل الحفظ</div><label class=psc-b>افتح الكاميرا<input type=file accept="image/*" capture=environment hidden onchange="A.psPick(this)"></label></div><div class=psc2><label class=psc2-b><i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="8.5" cy="9.5" r="1.6"/><path d="M4 17l5-5 4 4 3-3 4 4"/></svg></i><span>صورة من الجهاز</span><input type=file accept="image/*" hidden onchange="A.psPick(this)"></label><button class=psc2-b onclick="A.go('#/doc/new/${PS.type}')"><i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4l10-10-4-4L4 16z"/><path d="M14 6l4 4"/></svg></i><span>إذن بإيدي</span></button></div>${PS.img ? `<div class="card" style="padding:8px"><img class=ph src="${PS.img}" style="height:auto"></div>` : ''}${PS.busy ? '<div class=card><div class=sm>بيقرا الورقة... <b id=pssec dir=ltr>0 ث</b></div><div class=sm id=ptime dir=rtl style="margin-top:4px;opacity:.75"></div></div>' : ''}${PS.err ? `<div class=card><div class=sm style="color:#ff6b76">${e(PS.err)}</div>${(PS.du || PS.file) ? '<button class="btn sec sm" style="margin-top:8px" onclick="A.psRetry()">جرّب تاني على نفس الصورة</button>' : ''}</div>` : ''}</div>` +
+    page('تصوير ورقة إذن', 'بيقرا الورقة وبيجهز البنود. أنت اللي بتراجع وتحفظ', `<div class=psw>${has ? '' : '<div class=sm style="color:#ffc857;margin-bottom:8px" onclick="A.go(\'#/settings\')">مفيش مفتاح قراءة. دوس هنا وسجّله من الإعدادات (تمييز الصور)، أو اكتب البنود بإيدك.</div>'}<div class=psc><div class=psc-i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.6"/></svg></div><b class=psc-t>صوّر ورقة الإذن</b><div class=psc-s>الكاميرا بتفتح على طول، والبنود بتتقرا وتظهرلك تراجعها قبل الحفظ</div><label class=psc-b>افتح الكاميرا<input type=file accept="image/*" capture=environment hidden onchange="A.psPick(this)"></label></div><div class=psc2><label class=psc2-b><i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="8.5" cy="9.5" r="1.6"/><path d="M4 17l5-5 4 4 3-3 4 4"/></svg></i><span>صورة من الجهاز</span><input type=file accept="image/*" hidden onchange="A.psPick(this)"></label><button class=psc2-b onclick="A.go('#/doc/new/${PS.type}')"><i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4l10-10-4-4L4 16z"/><path d="M14 6l4 4"/></svg></i><span>إذن بإيدي</span></button></div>${PS.img ? `<div class="card" style="padding:8px"><img class=ph src="${PS.img}" style="height:auto"></div>` : ''}${PS.busy ? '<div class=card><div class=sm>بيقرا الورقة... <b id=pssec dir=ltr>0 ث</b></div><div class=sm id=ptime dir=rtl style="margin-top:4px;opacity:.75"></div></div>' : ''}${(!PS.busy && PS.pending && r) ? '<div class=card><div class=sm>الورقة ظهرت — بيكمّل الحقول الناقصة في الخلفية <span id=pssec2 dir=ltr></span></div></div>' : ''}${PS.err ? `<div class=card><div class=sm style="color:#ff6b76">${e(PS.err)}</div>${(PS.du || PS.file) ? '<button class="btn sec sm" style="margin-top:8px" onclick="A.psRetry()">جرّب تاني على نفس الصورة</button>' : ''}</div>` : ''}</div>` +
       (r ? `<div class=card><div class=hd><b>اللي اتقرى</b><span class=sm>${r.lines.length} بند</span></div><div class=sm dir=rtl style="opacity:.65;margin-bottom:6px">${X.ptLine()}</div><label>نوع الإذن</label><select onchange="A.psType(this.value)">${Object.entries(U.DOC_TYPES).map(([k, v]) => `<option value="${k}"${PS.type === k ? ' selected' : ''}>${v.ar}</option>`).join('')}</select><div class=fgrid style="margin-top:12px"><div class="fb${r.fl.customer ? ' yl' : ''}"><small>العميل${r.fl.customer ? ' · مش واضح' : ''}</small><b>${e(r.customer || '—')}</b></div><div class="fb${r.fl.doc_date ? ' yl' : ''}"><small>التاريخ${r.doc_date ? (r.fl.doc_date ? ' · مش واضح' : '') : ' · اكتبه'}</small><b>${e(r.doc_date || 'اكتب التاريخ')}</b></div></div>${r.lines.map((l, k) => `<div class="ln${Object.keys(l.fl).length ? ' yl' : ''}"><b>${k + 1}.</b> ${(function (dd) { const p = String(dd).split('\n'); return '<bdi dir=auto>' + e(p[0]) + '</bdi>' + p.slice(1).map(x => '<div style="margin-top:2px"><bdi dir=auto>' + e(x) + '</bdi></div>').join(''); })(l.description || '(مش واضح، سيبناه فاضي)')}${(function (ar, dd) {
           if (!ar || ar === dd) return '';
           // v465: سطر الأرقام/المقاسات بيتكتب مرة واحدة بس (في الوصف الإنجليزي)، مش تاني تحت الاسم العربي
@@ -880,25 +880,11 @@ const bestCode = list => {
     if (!Vision.key()) { PS.err = 'الصورة اتاخدت. مفيش مفتاح قراءة، فمقدرتش أقرا البنود. سجّل المفتاح من الإعدادات، أو اكتب البنود بإيدك.'; renderPS(); return; }
     PS.busy = true; renderPS(); X.ptReset();
     try {
-      // v487: نفس مسار v475 بس بحجم مضبوط — الصفحة مش بتتبعت ١.٤ ميجا
-      let b = await U.resizeImage(f, 2200, 0.8);
-      if (b && b.size > 200 * 1024) b = await U.resizeImage(b, 1700, 0.72);
+      const b = await U.resizeImage(f, 1600);   // v460: صورة واحدة بحجم ١٦٠٠
       PT.prep = Math.round(performance.now() - PT.t0); X.ptTick();
       const dataUrl = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(b); });
       PS.du = dataUrl;
-      // صورة الرأس: أوضح حاجة عندنا (هي اللي التاريخ بيتقرا منها) وبحجم محدود. البنود: محدودة كمان.
-      let head = '', body = '';
-      try {
-        const _tc = performance.now();
-        const raw = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(f); });
-        head = await X.crop(raw, 0, 0.30, 1500, 0.8);
-        if (head.length * 0.75 / 1024 > 150) head = await X.crop(raw, 0, 0.30, 1100, 0.7);
-        body = await X.crop(raw, 0.28, 1, 1300, 0.72);
-        if (body.length * 0.75 / 1024 > 150) body = await X.crop(raw, 0.28, 1, 1000, 0.65);
-        PT.crop = Math.round(performance.now() - _tc); X.ptKb((head.length + body.length) * 0.75 / 1024); X.ptTick();
-      } catch (x) { }
-      PS.head = head; PS.body = body;
-      PS.r = await X.readPermit(dataUrl, head, body);
+      PS.r = await X.readPermit(dataUrl);
     } catch (x) { PS.err = /[\u0600-\u06FF]/.test(String(x && x.message)) ? String(x.message) : 'القراءة ما رجعتش نتيجة. جرّب تاني على نفس الصورة.'; }
     X.ptEnd();
     PS.busy = false; renderPS();
@@ -909,16 +895,10 @@ const bestCode = list => {
     try {
       // v470: لو التصغير نفسه فشل قبل كده، نعيد بناء الصور من نفس الملف المصوّر — الصورة مش بتضيع
       if (!PS.du && PS.file) {
-        const b = await U.resizeImage(PS.file, 2200, 0.75);
+        const b = await U.resizeImage(PS.file, 1600);
         PS.du = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(b); });
-        try { PS.head = await X.crop(PS.du, 0, 0.30, 1500, 0.82); PS.body = await X.crop(PS.du, 0.28, 1, 1500, 0.82); } catch (x) { }
       }
-      if (!PS.du && PS.file) {
-        const b = await U.resizeImage(PS.file, 2200);
-        PS.du = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(b); });
-        try { const raw = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(PS.file); }); PS.head = await X.crop(raw, 0, 0.30, 1500, 0.8); PS.body = await X.crop(raw, 0.28, 1, 1300, 0.72); } catch (x) { }
-      }
-      PS.r = await X.readPermit(PS.du, PS.head, PS.body);
+      PS.r = await X.readPermit(PS.du);
     } catch (x) { PS.err = /[\u0600-\u06FF]/.test(String(x && x.message)) ? String(x.message) : 'القراءة ما رجعتش نتيجة. جرّب تاني على نفس الصورة.'; } X.ptEnd(); PS.busy = false; renderPS(); });
   // v474: قارئ تاريخ واحد بيغطي كل الصيغ اللي بتتكتب على الأوراق:
   // يوم/شهر/سنة بأي فاصل (٢٥/٩/٢٥ · 25-9-2025 · 25.9.25 · 2025/09/25) وأسماء الشهور عربي وإنجليزي (٢٥ سبتمبر ٢٠٢٥ · 25 Sep 2025 · Sep 25 2025).
@@ -1142,113 +1122,54 @@ const bestCode = list => {
     X.ptTick();
   };
   X.ptKb = function (b) { if (b > PT.kb) PT.kb = b; };
-  X.readPermit = async function (dataUrl, headUrl, bodyUrl) {
-    try { await gEnsure(); } catch (x) { }
+  X.readPermit = async function (dataUrl) {
+    try { await gEnsure(); } catch (x) { }   // v456: الملف بيوصل هنا بس، قبل التحويل
+    // مهلة: لو الخدمة ما ردّتش، القراءة توقف برسالة بدل ما الشاشة تفضل مستنية
+    const ctl = new AbortController(), tm = setTimeout(() => { try { ctl.abort(); } catch (x) { } }, 45000);
     const BUSY = st => st === 429 || st === 500 || st === 502 || st === 503 || st === 504;
-    const hdrs = () => ({ 'Content-Type': 'application/json', 'x-goog-api-key': Vision.key() });
     const urlOf = m => 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(m) + ':generateContent';
-    // حارس قبل الإرسال: البيانات لازم تكون base64 خام لصورة حقيقية
-    const b64 = d => {
-      const s = String(d == null ? '' : d);
-      const i = s.indexOf(',');
-      const body = i > -1 ? s.slice(i + 1) : s;
-      if (!body || body.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(body)) return null;
-      const bytes = body.length * 3 / 4 - (body.slice(-2) === '==' ? 2 : body.slice(-1) === '=' ? 1 : 0);
-      let head = '';
-      try { head = atob(body.slice(0, 16)); } catch (e) { return null; }
-      const b0 = head.charCodeAt(0), b1 = head.charCodeAt(1);
-      let mime = '';
-      if (b0 === 0xFF && b1 === 0xD8) mime = 'image/jpeg';
-      else if (b0 === 0x89 && head.slice(1, 4) === 'PNG') mime = 'image/png';
-      else if (head.slice(0, 4) === 'RIFF' && head.slice(8, 12) === 'WEBP') mime = 'image/webp';
-      if (!mime || bytes < 2000) return null;
-      return { data: body, bytes, mime };
-    };
-    const parts = (prompt, list) => {
-      const out = [{ text: prompt }];
-      list.filter(Boolean).forEach(d => {
-        const b = b64(d);
-        if (!b) throw new Error('الصورة مش جاهزة للقراءة. صوّرها تاني.');
-        try { X.ptKb(b.bytes / 1024); } catch (e) { }
-        out.push({ inline_data: { mime_type: b.mime, data: b.data } });
-      });
-      return out;
-    };
-    const once = async (prompt, list) => {
-      const ctl = new AbortController(), tm = setTimeout(() => { try { ctl.abort(); } catch (x) { } }, 45000);
-      const body = JSON.stringify({ contents: [{ parts: parts(prompt, list) }], generationConfig: { temperature: 0, responseMimeType: 'application/json' } });
-      try {
-        let r = await fetch(urlOf(Vision.model()), { method: 'POST', signal: ctl.signal, headers: hdrs(), body });
-        if (!r.ok && (r.status === 400 || r.status === 404)) {
-          let m0 = ''; try { m0 = String(((await r.clone().json()).error || {}).message || ''); } catch (x) { }
-          if (/model/i.test(m0) && window.Vision && Vision.fixModel && Vision.model() !== Vision.defModel()) {
-            Vision.fixModel();
-            r = await fetch(urlOf(Vision.defModel()), { method: 'POST', signal: ctl.signal, headers: hdrs(), body });
-          }
-        }
-        if (BUSY(r.status)) {
-          const alts = (window.Vision && Vision.models ? Vision.models() : []).filter(m => m !== Vision.model()).slice(0, 1);   // v486: بديل واحد بس
-          for (const m of alts) { const r2 = await fetch(urlOf(m), { method: 'POST', signal: ctl.signal, headers: hdrs(), body }); r = r2; if (!BUSY(r2.status)) break; }
-        }
-        if (!r.ok) { const e = new Error('الخدمة رجّعت خطأ ' + r.status); e.status = r.status; try { const mm = (await r.json()).error.message; if (mm) e.message += ': ' + mm; } catch (x) { } throw e; }
-        const j = await r.json(), p = (((j.candidates || [])[0] || {}).content || {}).parts;
-        if (!p || !p[0]) throw new Error('الرد فاضي');
-        return p[0].text;
-      } finally { clearTimeout(tm); }
-    };
-    // v470: إعادة محاولة تلقائية (٣ محاولات) بنفس الصور قبل ما نعرض أي خطأ
-    const ask = async (prompt, list) => {
-      let last = null; const T0 = performance.now(); const BUDGET = 75000;   // v486: سقف إجمالي للمحاولات كلها
-      for (let n = 0; n < 3; n++) {
-        if (n && performance.now() - T0 > BUDGET) break;
-        try { return await once(prompt, list); }
-        catch (e) {
-          last = e; const st = e && e.status;
-          if (st && st >= 400 && st < 500 && st !== 429) break;   // ٤٠٠/٤٠١ مش هتتحل بإعادة المحاولة
-          await new Promise(r => setTimeout(r, 700 * (n + 1)));
+    const hdrs = () => ({ 'Content-Type': 'application/json', 'x-goog-api-key': Vision.key() });
+    // حارس: البيانات لازم تكون base64 خام لصورة حقيقية — بدل ما السيرفر يرد خطأ إنجليزي
+    const imgData = (function () {
+      const s2 = String(dataUrl == null ? '' : dataUrl); const k = s2.indexOf(',');
+      const body = k > -1 ? s2.slice(k + 1) : s2;
+      if (!body || body.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(body)) throw new Error('الصورة مش جاهزة للقراءة. صوّرها تاني.');
+      try { X.ptKb(body.length * 0.75 / 1024); } catch (e) { }
+      return body;
+    })();
+    const body = () => JSON.stringify({ contents: [{ parts: [{ text: PPROMPT }, { inline_data: { mime_type: 'image/jpeg', data: imgData } }] }], generationConfig: { temperature: 0, responseMimeType: 'application/json' } });
+    let r;
+    try {
+      const _t0 = performance.now();
+      r = await fetch(urlOf(Vision.model()), { method: 'POST', signal: ctl.signal, headers: hdrs(), body: body() });
+      try { PT.calls.push(Math.round(performance.now() - _t0)); X.ptTick(); } catch (e) { }
+      if (!r.ok && (r.status === 400 || r.status === 404)) {
+        let m0 = ''; try { m0 = String(((await r.clone().json()).error || {}).message || ''); } catch (x) { }
+        if (/model/i.test(m0) && window.Vision && Vision.fixModel && Vision.model() !== Vision.defModel()) {
+          Vision.fixModel();
+          r = await fetch(urlOf(Vision.defModel()), { method: 'POST', signal: ctl.signal, headers: hdrs(), body: body() });
         }
       }
-      const nm = (last && last.name) === 'AbortError';
-      throw new Error(nm ? 'الخدمة ما ردّتش في الوقت' : String((last && last.message) || last || 'القراءة فشلت'));
-    };
-    const J = t => { try { return JSON.parse(String(t).replace(/^```json|```$/g, '').trim()) || {}; } catch (x) { return {}; } };
-
-    const timed = async (p, l) => { const t = performance.now(); try { return await ask(p, l); } finally { PT.calls.push(Math.round(performance.now() - t)); X.ptTick(); } };
-    const _txt = await timed(PPROMPT, [dataUrl, headUrl]);
-    const _t2 = performance.now();
-    const main = X.parsePermit(_txt);
-    PT.parse = Math.round(performance.now() - _t2); PT.path = 'مسار v475'; X.ptTick();
-
-    // صورة الرأس: لو أي حقل فوق ناقص، نسأل صورة الرأس لوحدها ونكمّل الناقص بس
-    if (headUrl && (!main.doc_date || !main.customer)) {
-      try {
-        const h = J(await timed(PHEAD, [headUrl]));
-        const one = X.parsePermit(JSON.stringify({ doc_date_raw: h.doc_date_raw || '', customer: h.customer || '', driver: h.driver || '', vehicle_no: h.vehicle_no || '', vehicle_note: h.vehicle_note || '', eq_description: h.eq_description || '', unclear: [], lines: [] }));
-        [['doc_date', 'doc_date'], ['customer', 'customer'], ['driver', 'driver'], ['vehicle_no', 'vehicle_no'], ['vehicle_note', 'vehicle_note'], ['eq_description', 'eq_description']].forEach(([k]) => {
-          if (!main[k] && one[k]) { main[k] = one[k]; delete main.fl[k]; }
-        });
-        if (h.doc_no && /^[0-9]{1,8}$/.test(String(h.doc_no).trim())) main.doc_no = String(h.doc_no).trim();
-      } catch (x) { }
+      // الخدمة مشغولة: نجرّب موديل تاني بدل ما نقف
+      if (BUSY(r.status)) {
+        const alts = (window.Vision && Vision.models ? Vision.models() : []).filter(m => m !== Vision.model()).slice(0, 3);
+        for (const m of alts) { const r2 = await fetch(urlOf(m), { method: 'POST', signal: ctl.signal, headers: hdrs(), body: body() }); r = r2; if (!BUSY(r2.status)) break; }
+      }
+    } catch (e) {
+      clearTimeout(tm);
+      throw new Error(String((e && e.name) === 'AbortError' ? 'الخدمة ما ردّتش في الوقت' : (e && e.message) || e));
     }
-
-    // صورة البنود: لو فيه بند ناقص، محاولة تانية على البنود بدقتها الأصلية
-    const flagged = main.lines.filter(l => Object.keys(l.fl || {}).length).length;
-    if (bodyUrl && flagged) {
-      try {
-        const o2 = J(await timed(PLINES, [bodyUrl]));
-        const r2 = X.parsePermit(JSON.stringify(Object.assign({}, o2, { lines: Array.isArray(o2.lines) ? o2.lines : [] })));
-        if (r2.lines.length === main.lines.length) {
-          main.lines.forEach((l, i) => {
-            const n = r2.lines[i]; if (!n) return;
-            if (l.fl.description && n.description && !n.fl.description) { l.description = n.description; if (n.ar) l.ar = n.ar; delete l.fl.description; }
-            if (l.fl.qty && n.qty != null) { l.qty = n.qty; delete l.fl.qty; }
-            if (l.fl.sn && n.sn) { l.sn = n.sn; delete l.fl.sn; }
-            if (l.fl.pn && n.pn) { l.pn = n.pn; delete l.fl.pn; }
-          });
-        }
-      } catch (x) { }
+    clearTimeout(tm);
+    if (!r.ok) {
+      let m = ''; try { m = (await r.json()).error.message; } catch (x) { }
+      if (BUSY(r.status)) throw new Error('جوجل مشغول دلوقتي (' + r.status + ') — جرّب تاني بعد لحظة');
+      throw new Error('الخدمة رجّعت خطأ ' + r.status + (m ? ': ' + m : '') + ' (الموديل: ' + Vision.model() + ')');
     }
-    return main;
+    const j = await r.json(), p = (((j.candidates || [])[0] || {}).content || {}).parts; if (!p || !p[0]) throw new Error('الرد فاضي');
+    const _tp = performance.now();
+    const _out = X.parsePermit(p[0].text);
+    try { PT.parse = Math.round(performance.now() - _tp); PT.path = 'مسار v460'; X.ptTick(); } catch (e) { }
+    return _out;
   };
   A.psOpen = () => { const r = PS.r, h = H(); if (!r) return; const y = new Date().getFullYear();
     const smt = h.siteMatch ? (h.siteMatch(r.customer) || '') : '';
