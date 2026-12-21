@@ -1,5 +1,5 @@
 (function () {
-  window.APP_VER = 'v475';
+  window.APP_VER = 'v479';
   const e = U.e, app = document.getElementById('app');
   const S = { items: [], ids: [], docs: [], lines: [], settings: {}, F: null, filter: 'all', q: '', iq: '', itype: '', sq: '', tplOpen: false };
   const A = window.A = window.A || {};
@@ -105,7 +105,7 @@
   // أي عملية بتاخد وقت: بعد ثانية ونص بنطلّع شارة «بيشتغل…» عشان الشاشة ما تبانش واقفة
   // الشارة ما تقعدش على الشاشة للأبد: لو العملية علّقت (نت واقف) بتغيّر كلامها وبعدين تختفي لوحدها
   let BST = 0, BST2 = 0;
-  const busyShow = () => { try { if (document.getElementById('busybar')) return; const d = document.createElement('div'); d.id = 'busybar'; d.style.cssText = 'position:fixed;z-index:2147483600;left:50%;transform:translateX(-50%);bottom:calc(110px + var(--nbh,0px));background:#0F1B2D;color:#fff;font:700 12.5px/1 system-ui;padding:11px 16px;border-radius:14px;box-shadow:0 8px 22px rgba(0,0,0,.3);direction:rtl'; d.textContent = 'بيشتغل…'; document.body.appendChild(d); clearTimeout(BST); clearTimeout(BST2); BST = setTimeout(() => { const b = document.getElementById('busybar'); if (b) b.textContent = 'النت بطيء… لسه بيحاول'; }, 12000); BST2 = setTimeout(() => { busyHide(); }, 45000); } catch (x) { } };
+  const busyShow = () => { try { if (document.getElementById('busybar')) return; const d = document.createElement('div'); d.id = 'busybar'; d.style.cssText = 'position:fixed;z-index:2147483600;left:50%;transform:translateX(-50%);bottom:calc(110px + var(--nbh,0px));background:#0F1B2D;color:#fff;font:700 12.5px/1 system-ui;padding:11px 16px;border-radius:14px;box-shadow:0 8px 22px rgba(0,0,0,.3);direction:rtl'; d.textContent = 'بيشتغل…'; document.body.appendChild(d); clearTimeout(BST); clearTimeout(BST2); BST = setTimeout(() => { const b = document.getElementById('busybar'); if (b) b.textContent = (navigator.onLine === false ? 'مفيش نت… بنحاول' : 'لسه بيحاول…'); }, 12000); BST2 = setTimeout(() => { busyHide(); }, 45000); } catch (x) { } };
   const busyHide = () => { try { clearTimeout(BST); clearTimeout(BST2); BST = 0; BST2 = 0; const d = document.getElementById('busybar'); if (d) d.remove(); } catch (x) { } };
   async function guard(fn) {
     let t = setTimeout(busyShow, 1500);
@@ -294,7 +294,15 @@
       Draft._synced = true;
       try {
         Promise.resolve(Draft.sync()).then(() => {
-          try { const h = location.hash || '#/home'; if (routeSeq === ROUTE_SEQ && /^#\/(home|docs)\/?$/.test(h) && !(S.F && S.F.doc && S.F.doc.doc_type)) route(); } catch (x) { }
+          // v479: إعادة رسم الرئيسية بعد مزامنة المسودة كانت بتاكل أول ضغطة كمان.
+          // بنعيد الرسم بس لو فيه مسودة ظهرت أو اختفت فعلاً (الكارت نفسه).
+          try {
+            const h = location.hash || '#/home';
+            if (routeSeq !== ROUTE_SEQ || !/^#\/(home|docs)\/?$/.test(h) || (S.F && S.F.doc && S.F.doc.doc_type)) return;
+            const had = !!document.getElementById('draftcard');
+            const has = !!(Draft.all && Object.keys(Draft.all() || {}).length);
+            if (had !== has) route();
+          } catch (x) { }
         }).catch(() => { });
       } catch (x) { }
     }
@@ -1155,7 +1163,7 @@
       const wo = x.F.doc.wo_type ? ((Forms.WO_TYPES[x.F.doc.wo_type] || {}).ar || '') : '';
       const title = (isEd ? 'تعديل ' : '') + tt + (x.F.doc.doc_no ? ' ' + x.F.doc.doc_no : '');
       const sub = (wo ? wo + ' · ' : '') + n + ' بنود';
-      return `<div class=drB><div class=drB-top><span class=drB-tag>مسودة محفوظة</span><span class=drB-time dir=ltr>${e(when)}</span></div><div class=drB-mid><b>${e(title)}</b><span>${e(sub)}</span></div><div class=drB-act><button class=drB-p onclick="A.restoreDraft('${x.type}')">استكمال</button><button class=drB-s onclick="A.dropDraft('${x.type}')">مسح</button></div></div>`;
+      return `<div class=drB id=draftcard><div class=drB-top><span class=drB-tag>مسودة محفوظة</span><span class=drB-time dir=ltr>${e(when)}</span></div><div class=drB-mid><b>${e(title)}</b><span>${e(sub)}</span></div><div class=drB-act><button class=drB-p onclick="A.restoreDraft('${x.type}')">استكمال</button><button class=drB-s onclick="A.dropDraft('${x.type}')">مسح</button></div></div>`;
     }).join('') : '';
     const ym = U.today().slice(0, 7), month = S.docs.filter(d => (d.doc_date || '').slice(0, 7) === ym).length;
     const open = S.docs.filter(d => d.doc_type === 'custody').length;
@@ -1163,7 +1171,18 @@
     let lb = null; try { lb = localStorage.getItem('sg_lb') || null; } catch (x) { }
     netCached('lastBackup', 60000, () => DB.lastBackupAt()).then(v => {
       try { if (v) localStorage.setItem('sg_lb', v); else localStorage.removeItem('sg_lb'); } catch (x) { }
-      if ((v || null) !== lb && (location.hash || '#/home').replace(/^#\/?/, '').split('/')[0] === 'home') { lb = v || null; STASH_KEY = ''; route(); }
+      // v479: وقت النسخة الاحتياطية بيتحدث في الكارت نفسه — إعادة رسم الرئيسية كلها بعد ثانية من الفتح
+      // كانت بتستبدل الصفحة تحت صباع محمد، فالضغطة اللي بيبدأها في اللحظة دي بتضيع وبيضطر يدوس تاني وتالت.
+      if ((v || null) !== lb && (location.hash || '#/home').replace(/^#\/?/, '').split('/')[0] === 'home') {
+        lb = v || null;
+        const el = document.getElementById('bkcard');
+        if (el) {
+          const a2 = lb ? (Date.now() - new Date(lb)) / 36e5 : null;
+          const t2 = lb ? `آخر نسخة احتياطية: ${new Date(lb).toLocaleString('ar-EG')}` : 'لسه مفيش نسخة احتياطية';
+          el.style.borderColor = (a2 == null || a2 > 48) ? '#ff6b76' : '';
+          el.innerHTML = `<div class=sm>${e(t2)}</div>` + ((a2 == null || a2 > 48) ? '<div class=sm style="color:#ff6b76">النسخة الاحتياطية متأخرة. دوس إعدادات واعمل نسخة.</div>' : '');
+        }
+      }
     }).catch(() => { });
     const age = lb ? (Date.now() - new Date(lb)) / 36e5 : null;
     const bk = lb ? `آخر نسخة احتياطية: ${new Date(lb).toLocaleString('ar-EG')}` : 'لسه مفيش نسخة احتياطية';
@@ -1183,7 +1202,7 @@ ${Extras.homeCards('alert')}
 <div class=hv-tl>${tl || '<div class=sm style="padding:8px 0">لسه مفيش عمليات.</div>'}</div>
 <div class=hv-more><span onclick="A.go('#/items')">المخزن</span><span onclick="A.go('#/report')">سجل الحركات</span><span onclick="A.go('#/overdue')">العهدة</span><span onclick="A.go('#/pscan')">مسح ورقة</span><span onclick="A.go('#/jard')">الجرد</span><span onclick="A.go('#/shapes')">بالشكل</span><span onclick="A.go('#/shelves')">الرفوف</span></div>
 ${Extras.homeCards('rest')}
-<div class=card style="${age == null || age > 48 ? 'border-color:#ff6b76' : ''}"><div class=sm>${e(bk)}</div>${age == null || age > 48 ? '<div class=sm style="color:#ff6b76">النسخة الاحتياطية متأخرة. دوس إعدادات واعمل نسخة.</div>' : ''}</div></div>`, 'home');
+<div class=card id=bkcard style="${age == null || age > 48 ? 'border-color:#ff6b76' : ''}"><div class=sm>${e(bk)}</div>${age == null || age > 48 ? '<div class=sm style="color:#ff6b76">النسخة الاحتياطية متأخرة. دوس إعدادات واعمل نسخة.</div>' : ''}</div></div>`, 'home');
   }
   A.pickImport = () => $('#impf').click();
 
@@ -2757,6 +2776,8 @@ ${dev ? '' : '<div class=lgl><span onclick="A.forgot()">كلم مدير المخ
       } catch (x) { }
     }, 5000);
     setTimeout(() => { try { window.Equip && Equip.warm && Equip.warm(); } catch (x) { } }, 0);
+    // v476: موديل التعرّف بيتحمّل في الخلفية بعد ما الشاشة تفتح — مش وقت التصوير
+    setTimeout(() => { try { window.Vision && Vision.warm && Vision.warm(); } catch (x) { } }, 15000);
     try { window.__APP_UI = 1; } catch (x) { }
     try { window.__splashDone && window.__splashDone(); } catch (x) { }
     setTimeout(() => { DB.lastBackupAt().then(lb => { if (!lb || Date.now() - new Date(lb) > 864e5) return DB.makeBackup('auto'); }).catch(x => console.warn('auto backup', x)); }, 2500);

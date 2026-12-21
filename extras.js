@@ -860,7 +860,15 @@ const bestCode = list => {
   }
   A.psFor = t => { PS = { img: '', busy: false, err: '', r: null, type: t }; A.go('#/pscan'); };
   // رجوع = نرجع لأول الشاشة: نقدر نصوّر صورة جديدة من غير ما نخرج
-  A.psReset = () => { try { if (PS && PS.url) URL.revokeObjectURL(PS.url); } catch (x) { } PS = { img: '', busy: false, err: '', r: null, type: (PS && PS.type) || 'delivery', du: '' }; renderPS(); };
+  // v478: «رجوع (صورة جديدة)» كان بيفضّل على نفس الشاشة (بيعمل reset وبس) فكان بيبان زرار ميت.
+  // بقى بيفضّي الصورة ويرجّع فعلاً للشاشة اللي جيت منها؛ ولو مفيش تاريخ ورجع، بيروح للرئيسية.
+  A.psReset = () => {
+    try { if (PS && PS.url) URL.revokeObjectURL(PS.url); } catch (x) { }
+    const tp = (PS && PS.type) || 'delivery';
+    PS = { img: '', busy: false, err: '', r: null, type: tp, du: '' };
+    try { if (history.length > 1) { history.back(); return; } } catch (x) { }
+    A.go('#/home');
+  };
   A.psType = v => { PS.type = v; };
   A.psPick = inp => G(async () => {
     const f = inp.files[0]; if (!f) return;

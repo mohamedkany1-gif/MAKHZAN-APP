@@ -55,14 +55,14 @@
   const gpost = async function (mk) {
     const h = { 'Content-Type': 'application/json', 'x-goog-api-key': V.key() };
     const th = m => (/lite/.test(m) ? {} : THINK()); // flash-lite مش بيدعم التفكير، فمنبعتلوش الإعداد ونوفر وقت
-    const post = (m, extra) => fto(gurl(m), { method: 'POST', headers: h, body: JSON.stringify(mk(extra)) }, 10000);
+    const post = (m, extra) => fto(gurl(m), { method: 'POST', headers: h, body: JSON.stringify(mk(extra)) }, 5000);   // v476: ١٠ ثواني كانت بتخلي الصورة تعلق
     let r = await post(V.model(), th(V.model()));
     if (r.status === 400 && localStorage.getItem('sg_vthink') !== '0') { noThink(); r = await post(V.model(), {}); }
     if (r.status === 400 || r.status === 404) {
       let msg = ''; try { msg = String(((await r.clone().json()).error || {}).message || ''); } catch (x) { }
       if (/model/i.test(msg) && V.model() !== DEF_MODEL) { V.fixModel(); r = await post(DEF_MODEL, th(DEF_MODEL)); }
     }
-    if (BUSY(r.status)) { for (const m of galts()) { r = await post(m, th(m)); if (!BUSY(r.status)) break; } }
+    if (BUSY(r.status)) { for (const m of galts().slice(0, 1)) { r = await post(m, th(m)); if (!BUSY(r.status)) break; } }   // v476: بديل واحد بس
     return r;
   };
   // قراءة ملصق علبة/قطعة: بنقرا الحقول المطبوعة نفسها (Part Number / Date Code / Quantity)
@@ -306,11 +306,18 @@
     return `<div class=card><div class=hd><b>من الإنترنت</b></div><div class=sm>مش بيتحط لوحده. دوس "استخدم" للي يعجبك. اللي ثقته أقل من ${SURE}% معلّم "تأكيد منك".</div>${ks.map(k => `<div class=ln><b>${L[k] || k}:</b> ${e(w[k].v)} ${conf(w[k].c)} ${w[k].c >= SURE ? '' : '<span class="bdg ask">تأكيد منك</span>'}<br>${w[k].learned ? '<span class="bdg ok">تعلّمت من تصحيحك</span>' : `<a class=sm href="${e(w[k].url)}" target=_blank rel=noopener>المصدر: ${e(w[k].src)}</a>`} ${k === 'description' ? '' : `<button class="btn sm sec" style="margin:0" onclick="Vision.useWeb('${k}')">استخدم</button>`}</div>`).join('')}</div>`; };
 
   // ---------- screens ----------
+  // v476: أرقام السرعة بتظهر في الإعدادات (آخر ٣ قراءات) — عشان نعرف الوقت بيروح فين على الموبايل
+  V.speedHtml = function () {
+    const a = V.times(); if (!a.length) return '';
+    const f = ms => (Math.round(ms / 100) / 10).toFixed(1);
+    const x = a[0];
+    return `<div class=sm style="margin:6px 0 0">آخر ${a.length > 3 ? 3 : a.length} قراءات (ثانية): ${a.slice(0, 3).map(y => f(y.total)).join(' · ')}<br>آخر مرة: تصغير ${f(x.resize)} · موديل داخلي ${f(x.local)}${x.warm ? ' (مسخّن)' : ' (بارد)'} · إنترنت ${f(x.net)}</div>`;
+  };
   V.settingsCard = () => V.localCard() + `<div class=card><div class=hd><b>تمييز الصور (اختياري)</b><span class=sm>${V.key() ? 'المفتاح متسجل ✓' : 'مفيش مفتاح'}</span></div>
 <div class=sm style="margin:6px 0">من غير مفتاح التطبيق كله شغال عادي. المفتاح بيتحفظ على الموبايل ده بس، ومش بيدخل النسخ الاحتياطي ولا التصدير. الصورة بتتبعت لخدمة Google للقراءة بس.</div>
 <label>مفتاح Google Gemini (API key)</label><input id=vk type=password dir=ltr placeholder="${V.key() ? '•••••••• متسجل' : 'الصق المفتاح هنا'}" autocomplete=off>
 <label>الموديل</label><select id=vm dir=ltr>${MODELS.map(m => `<option value="${m}"${V.model() === m ? ' selected' : ''}>${m}</option>`).join('')}</select>
-<button class="btn sm" onclick="Vision.saveKey()">حفظ</button>${V.key() ? '<button class="btn sm sec" onclick="Vision.clearKey()">مسح المفتاح</button>' : ''}<button class="btn sm sec" onclick="A.go('#/scan')">جرّب</button></div>`;
+<button class="btn sm" onclick="Vision.saveKey()">حفظ</button>${V.speedHtml()}${V.key() ? '<button class="btn sm sec" onclick="Vision.clearKey()">مسح المفتاح</button>' : ''}<button class="btn sm sec" onclick="A.go('#/scan')">جرّب</button></div>`;
   V.saveKey = () => {
     const k = document.getElementById('vk').value.trim(), m0 = document.getElementById('vm').value.trim();
     const mc = MCL(m0), m = MOK(mc) ? mc : DEF_MODEL;
@@ -323,6 +330,7 @@
   const conf = c => c ? `<span class="cf ${c >= SURE ? 'hi' : c >= 60 ? 'md' : 'lo'}">${c}%</span>` : '';
   V._st = () => ST;
   V.scan = function () {
+    V.warm();
     if (!ST) ST = { img: '', f: {}, res: null, busy: false, err: '' }; FIELDS.forEach(([k]) => { if (!ST.f[k]) ST.f[k] = { v: '', c: 0 }; });
     V.render();
   };
@@ -330,9 +338,24 @@
     const h = H(); const noKey = !V.key(); const has = FIELDS.some(([k]) => ST.f[k].v);
     const row = ([k, l]) => { const x = ST.f[k]; const b = x.v ? (x.learned ? '<span class="cf hi">من تصحيحك</span>' : (x.c >= SURE ? conf(x.c) : '<span class="cf md">راجع ' + x.c + '%</span>')) : '';
       return `<div class="fl${x.v ? '' : ' em'}"><label>${l}</label><input dir=auto placeholder="فاضي" value="${e(x.v)}" oninput="Vision.set('${k}',this.value)">${b}</div>`; };
+    // v477: شاشة «صوّر وعرّف» بتصميم بديل ٢ — شريط ٣ خطوات فوق، وكارت واحد (نوع الصورة + بلاطة التصوير + المعرض)
+    const stepOn = ST.img ? (ST.res ? 3 : 2) : 1;
+    const pct = ST.busy ? (ST.pct || 0) : (ST.read ? 100 : 0);
+    const STEPS = [['صور', 1], ['راجع الأرقام', 2], ['طابق مع المخزن', 3]];
+    const stepsHtml = '<div class=pwx-steps>' + STEPS.map(([tx, n], i) =>
+      (i ? '<i class="pwx-ln' + (stepOn > i ? ' on' : '') + '"></i>' : '') +
+      '<div class="pwx-s' + (stepOn === n ? ' on' : '') + (stepOn > n ? ' done' : '') + '"><em>' + (stepOn > n ? '✓' : n) + '</em><b>' + tx + '</b></div>').join('') + '</div>';
+    const camTile = '<label class=pwx-cam><input type=file id=vcam accept="image/*" capture=environment hidden onchange="Vision.pick(this)">'
+      + '<span class=pwx-ci><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg></span>'
+      + '<b>صوّر الصنف</b><i>الكاميرا بتفتح على طول</i></label>';
+    const shotBlock = '<div class=pwx-shot><img src="' + ST.img + '"><i class="pwx-c tl"></i><i class="pwx-c tr"></i><i class="pwx-c bl"></i><i class="pwx-c br"></i></div>'
+      + (ST.busy ? '<div class=pwx-row><span class=pwx-sp></span><span class=pwx-tx id=vbusy>' + (ST.busyMsg || 'يقرا الصورة') + ' ... ٠ ث</span><em class=pwx-pct id=vpct>٪' + pct + '</em></div><div class=pwx-bar><i id=vbar style="width:' + pct + '%"></i></div>' : '');
     h.setPage(h.top('صوّر وعرّف', 'صوّر الصنف وهو يقولك ده إيه وبيستخدم في إيه') + `
-<div class=scn><div class=camd><div class=chs>${FL.map(([k, l]) => `<span class="ch${(ST.focus || 'full') === k ? ' on' : ''}" onclick="Vision.focus('${k}')">${l}</span>`).join('')}</div>${ST.img ? `<div class=pxB-prev><img src="${ST.img}"></div>` : ''}<div class=pxB-lead>اختار طريقة الصورة</div><label class="pxB-act pxB-cam"><input type=file id=vcam accept="image/*" capture=environment hidden onchange="Vision.pick(this)"><span class=pxB-ic><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg></span><span class=pxB-tx><b>صوّر الصنف</b><i>الكاميرا بتفتح على طول</i></span></label><label class="pxB-act pxB-gal"><input type=file id=vgal accept="image/*" hidden onchange="Vision.pick(this)"><span class=pxB-ic><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="8.5" cy="9.5" r="1.6"/><path d="M4 17l5-5 4 4 3-3 4 4"/></svg></span><span class=pxB-tx><b>اختار صورة من المعرض</b><i>لو الصورة متصوّرة قبل كده</i></span></label><div class=pxB-steps><span class=pxB-st><em>١</em>صوّر</span><span class=pxB-st><em>٢</em>راجع الأرقام</span><span class=pxB-st><em>٣</em>طابق مع المخزن</span></div></div></div>
-${ST.busy ? '<div class=msg id=vbusy>... ' + (ST.busyMsg || 'بقرا الصورة') + '</div>' : ''}
+<div class=scn>${stepsHtml}<div class=pwx-card>
+${ST.img ? '' : '<div class=pwx-ttl>اختار طريقة الصورة</div><div class=pwx-seg>' + FL.map(([k, l]) => `<button class="pwx-sg${(ST.focus || 'full') === k ? ' on' : ''}" onclick="Vision.focus('${k}')">${l}</button>`).join('') + '</div>'}
+${ST.img ? shotBlock : camTile}
+<label class=pwx-gal><input type=file id=vgal accept="image/*" hidden onchange="Vision.pick(this)"><span class=pwx-gt><b>اختار صورة من المعرض</b><i>لو الصورة متصوّرة قبل كده</i></span><span class=pwx-gi><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="8.5" cy="9.5" r="1.6"/><path d="M4 17l5-5 4 4 3-3 4 4"/></svg></span></label>
+</div></div>
 ${!ST.busy && ST.readMs ? '<div class=sm style="text-align:center;margin:6px 0">القراءة خدت ' + ST.readMs + ' ثانية</div>' : ''}
 ${noKey ? '<div class=msg>مفيش مفتاح قراءة. اكتب الأرقام بإيدك، أو سجّل المفتاح من <a href="#/settings">الإعدادات</a>.</div>' : ''}
 ${ST.err ? `<div class="msg bad">${e(ST.err)}</div>` : ''}
@@ -353,7 +376,7 @@ ${V.webHtml()}${V.actHtml()}${V.listHtml()}</div>`, 'home');
   V.clearList = () => { V.list = []; V.render(); };
   V.mkDoc = t => { const h = H(), y = new Date().getFullYear(); if (!V.list.length) return; window.Extras.flags = null; h.S.F = { doc: { id: DB.uid(), isNew: true, doc_type: t, doc_year: y, doc_no: '', sys_no: '', doc_date: U.today(), revision: 1, customer: '', eq_description: '', maintenance_name: '', warehouse_name: '', confirm_name: '', receiver: '', vehicle_no: '', driver: '', vehicle_note: '' }, lines: V.list.map(x => Object.assign(h.blankLine(), { description: x.description, qty: x.qty, sn: x.sn, pn: x.pn })), orig: [], keep: true }; V.list = []; ST = null; const hs = '#/doc/new/' + t; if (location.hash === hs) h.route(); else location.hash = hs; };
   V.set = (k, v) => { const rd = (ST.read || {})[k]; ST.fixes = ST.fixes || {}; if (rd && rd.v) ST.fixes[k] = { from: rd.v, to: v.trim() }; ST.f[k] = { v, c: v.trim() ? 100 : 0, manual: true }; };
-  V.pick = inp => G(async () => { const f = inp.files[0]; if (!f) return; const b = await U.resizeImage(f, 640, 0.68); ST.img = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(b); }); ST.res = null; ST.lib = null; ST.libErr = ''; ST.rate = false; ST.web = null; ST.ex = null; ST.read = null; ST.fixes = {}; FIELDS.forEach(([k]) => ST.f[k] = { v: '', c: 0 }); ST.err = ''; inp.value = ''; V.render(); if (V.key() || (window.Local && LOC().downloaded() && LOC().mode() !== 'online')) await V.read(); });
+  V.pick = inp => G(async () => { const f = inp.files[0]; if (!f) return; V.warm(); const _r0 = performance.now(); const b = await U.resizeImage(f, 640, 0.68); ST.rsMs = Math.round(performance.now() - _r0); ST.img = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(b); }); ST.res = null; ST.lib = null; ST.libErr = ''; ST.rate = false; ST.web = null; ST.ex = null; ST.read = null; ST.fixes = {}; FIELDS.forEach(([k]) => ST.f[k] = { v: '', c: 0 }); ST.err = ''; inp.value = ''; V.render(); if (V.key() || (window.Local && LOC().downloaded() && LOC().mode() !== 'online')) await V.read(); });
   // ---------- ONE request per photo: text read + what-is-it + library match in a single call; cached; 429-safe ----------
   const CK = 'sg_vcache', hash = s => { let h = 2166136261, n = s.length; for (let i = 0; i < n; i += 7) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36) + n.toString(36); };
   V.cacheGet = k => { try { return (JSON.parse(localStorage.getItem(CK) || '{}')[k] || {}).d || null; } catch (x) { return null; } };
@@ -402,23 +425,55 @@ ${V.webHtml()}${V.actHtml()}${V.listHtml()}</div>`, 'home');
       ST.ex = m.ex; ST.lib = m.lib; V.cachePut(ck, { read: ST.read, ex: m.ex, lib: m.lib }); V.render();
     } catch (x) { /* الشرح مش أساسي، الأرقام ظهرت خلاص */ }
   };
-  V.read = async function () {
-    if (ST.busy || !ST.img) return; const T0 = performance.now(); ST.readMs = 0; ST.busy = true;
-    const tick = setInterval(() => { const el = document.getElementById('vbusy'); if (el) { const s2 = (performance.now() - T0) / 1000; el.textContent = '... ' + (ST.busyMsg || 'بقرا الصورة') + ' · ' + s2.toFixed(s2 < 10 ? 1 : 0) + ' ث'; } }, 200); ST.err = ''; ST.libErr = ''; ST.lib = null; ST.local = null; ST.vec = null; ST.rate = false; V.render();
-    const mode = LOC().mode(), useLocal = mode !== 'online' && LOC().downloaded();
+  // v476: القراءة بقت بالتوازي — الموديل المحلي والإنترنت في نفس الوقت، وأول نتيجة تظهر في أول ثانية أو اتنين.
+  // كل مرحلة بتتسجل بالأرقام في sg_vt (آخر 10 مرات) عشان نعرف الوقت بيروح فين على الموبايل.
+  const vlog = o => { try { const a = JSON.parse(localStorage.getItem('sg_vt') || '[]'); a.unshift(o); localStorage.setItem('sg_vt', JSON.stringify(a.slice(0, 10))); } catch (x) { } };
+  V.times = () => { try { return JSON.parse(localStorage.getItem('sg_vt') || '[]'); } catch (x) { return []; } };
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const EARLY = 4500;      // بعد كده بنعرض اللي موجود ونكمّل في الخلفية
+  let WARMED = false;
+  // تسخين: تحميل الموديل المحلي في الخلفية وقت فتح التطبيق/الشاشة، مش وقت التصوير
+  V.warm = function () {
+    if (WARMED) return; WARMED = true;
     try {
-      let confident = false;
-      if (useLocal) {
-        try {
-          ST.busyMsg = 'بقارن بالمكتبة على الموبايل...'; V.render();
-          if (!(H().S.equip || []).length) await Equip.load(); await LOC().load(); if (!LOC().E()[(H().S.equip[0] || {}).id]) await LOC().sync();
-          ST.vec = await LOC().embedImage(ST.img); ST.local = LOC().match(ST.vec).slice(0, 3); ST.localMs = LOC().lastMs;
-          confident = ST.local.length && ST.local[0].conf >= LOC().T_CONF;
-        } catch (x) { ST.err = 'الموديل الداخلي فشل: ' + (x.message || x); }
-      } else if (mode === 'local') ST.err = 'الموديل الداخلي لسه متنزّلش. نزّله من الإعدادات (واي فاي، حوالي 150MB).';
-      const online = mode !== 'local' && !confident && V.key();
-      if (online) {
-        // القايمة بتتحمّل في الخلفية بالتوازي: القراءة بتبدأ على طول مش مستنية حاجة
+      if (!(window.Local && LOC().downloaded()) || LOC().ready()) return;
+      const go = () => { try { LOC().load().catch(() => { }); } catch (x) { } };
+      if (window.requestIdleCallback) requestIdleCallback(go, { timeout: 3000 }); else setTimeout(go, 1200);
+    } catch (x) { }
+  };
+  V.read = async function () {
+    if (ST.busy || !ST.img) return;
+    const T0 = performance.now(); ST.readMs = 0; ST.busy = true; ST.slow = false;
+    const T = { resize: ST.rsMs || 0, local: 0, net: 0, total: 0, warm: !!(window.Local && LOC().ready()) };
+    const tick = setInterval(() => { const el = document.getElementById('vbusy'); if (el) { const s2 = (performance.now() - T0) / 1000; el.textContent = (ST.busyMsg || 'يقرا الصورة') + ' ... ' + s2.toFixed(s2 < 10 ? 1 : 0) + ' ث'; } }, 200);
+    ST.err = ''; ST.libErr = ''; ST.lib = null; ST.local = null; ST.vec = null; ST.rate = false; V.render();
+    const mode = LOC().mode(), useLocal = mode !== 'online' && LOC().downloaded();
+    const online = mode !== 'local' && !!V.key();
+    ST.pct = 8;   // v477: نسبة التقدم = مراحل حقيقية من المسار (مش وقت متوقع)
+    let netDone = false;
+
+    // (أ) المحلي: بيشتغل بالتوازي من أول لحظة
+    const localP = (async () => {
+      if (!useLocal) { if (mode === 'local') ST.err = 'الموديل الداخلي لسه متنزّلش. نزّله من الإعدادات (واي فاي، حوالي 150MB).'; return; }
+      const t0 = performance.now();
+      try {
+        await LOC().load();
+        // القايمة والـembeddings مش في مسار الوقت: بيتموا في الخلفية
+        try { if (!(H().S.equip || []).length) Equip.load().catch(() => { }); } catch (x) { }
+        try { if (!LOC().E()[(H().S.equip[0] || {}).id]) LOC().sync().catch(() => { }); } catch (x) { }
+        ST.vec = await LOC().embedImage(ST.img);
+        ST.local = LOC().match(ST.vec).slice(0, 3); ST.localMs = LOC().lastMs;
+        ST.pct = Math.max(ST.pct || 0, 65); V.render();
+      } catch (x) { ST.err = 'الموديل الداخلي فشل: ' + (x.message || x); }
+      T.local = Math.round(performance.now() - t0);
+    })();
+
+    // (ب) الإنترنت: بيبدأ في نفس اللحظة، مش مستني المحلي (ومش بيتبعت خالص لو الموديل الدافي عرف القطعة بثقة)
+    const netRun = async () => {
+      if (!online) return;
+      const t0 = performance.now();
+      ST.pct = Math.max(ST.pct || 0, 35); V.render();   // الصورة اتبعتت للإنترنت
+      try {
         const candsP = V.libCands().catch(() => []);
         const ck = hash(ST.img) + '|' + (ST.focus || 'full') + '|' + V.model();
         let d = V.cacheGet(ck), fromCache = !!d;
@@ -426,7 +481,9 @@ ${V.webHtml()}${V.actHtml()}${V.listHtml()}</div>`, 'home');
           if (!d) {
             const w = V.cool(); if (w > 0) { const er = new Error('429'); er.rate = w; throw er; }
             if (!navigator.onLine) throw new Error('مفيش إنترنت دلوقتي');
+            ST.pct = Math.max(ST.pct || 0, 85); V.render();
             const rd = await V.askRead(ST.img);
+            ST.pct = 100;
             V.applyRead(rd); ST.readMs = Math.round((performance.now() - T0) / 100) / 10;
             const img = ST.img; candsP.then(c => V.more(img, c, ck));
           } else { V.applyRead(d.read); ST.ex = d.ex; ST.lib = d.lib; candsP.then(() => { }); }
@@ -435,9 +492,33 @@ ${V.webHtml()}${V.actHtml()}${V.listHtml()}</div>`, 'home');
           if (x.rate) { ST.rate = true; const s2 = x.rate, tm = s2 >= 60 ? Math.ceil(s2 / 60) + ' دقيقة' : s2 + ' ثانية'; ST.err = 'وصلت للحد المجاني من Google دلوقتي. جرّب تاني بعد ' + tm + '.' + (ST.local ? ' المعروض تحت من الموديل الداخلي.' : ' اكتب الـPN أو الموديل بإيدك ودوس "طابق مع المخزن"، أو غيّر الموديل من الإعدادات.'); }
           else ST.err = 'التعرف أونلاين فشل: ' + (x.message || x) + (ST.local ? '. المعروض تحت من الموديل الداخلي.' : '. تقدر تكمل بالكتابة اليدوية.');
         }
-      } else if (!useLocal && !V.key()) ST.err = ST.err || 'مفيش موديل داخلي ولا مفتاح. نزّل الموديل أو سجّل المفتاح من الإعدادات.';
+      } finally { T.net = Math.round(performance.now() - t0); netDone = true; }
+    };
+    let netP = null;
+    const startNet = () => { if (!netP) netP = netRun(); return netP; };
+
+    try {
+      if (useLocal && online && T.warm) {
+        // الموديل الدافي بياخد فرصة ١.٥ ثانية: لو عرف القطعة بثقة منعرضهاش للإنترنت أصلاً (توفير الاستهلاك)
+        await Promise.race([localP, sleep(1500)]);
+        const conf = !!(ST.local && ST.local.length && ST.local[0].conf >= LOC().T_CONF);
+        if (!conf) startNet();
+      } else startNet();
+      // أول عرض: ٤.٥ ثانية مهما كان — اللي موجود بيتعرض، والباقي بيكمّل في الخلفية
+      if (netP) {
+        await Promise.race([netP, sleep(EARLY)]);
+        if (!netDone) { ST.slow = true; V.render(); }
+        await netP;
+        // أول ما النتيجة تيجي من الإنترنت الشاشة بتفك على طول — المحلي بيكمّل في الخلفية من غير ما يعطّل
+        if (ST.read) { clearInterval(tick); ST.busyMsg = ''; ST.busy = false; V.render(); }
+      }
+      await localP;
+      if (!useLocal && !online) ST.err = ST.err || 'مفيش موديل داخلي ولا مفتاح. نزّل الموديل أو سجّل المفتاح من الإعدادات.';
     } catch (x) { ST.err = 'القراءة فشلت: ' + (x.message || x); }
-    clearInterval(tick); ST.readMs = Math.round((performance.now() - T0) / 100) / 10; ST.busyMsg = ''; ST.busy = false; V.render(); setTimeout(() => { const r = document.getElementById('vres') || document.getElementById('vloc'); if (r) r.scrollIntoView(); }, 50);
+    clearInterval(tick); T.total = Math.round(performance.now() - T0);
+    ST.readMs = Math.round((performance.now() - T0) / 100) / 10; ST.busyMsg = ''; ST.busy = false; ST.slow = false;
+    vlog(T);
+    V.render(); setTimeout(() => { const r = document.getElementById('vres') || document.getElementById('vloc'); if (r) r.scrollIntoView(); }, 50);
   };
   V.doMatch = function () {
     const S = H().S; ST.res = V.match(ST.f, S.items, S.ids); V.render(); setTimeout(() => { const r = document.getElementById('vres'); if (r) r.scrollIntoView(); }, 50);
