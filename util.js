@@ -133,13 +133,13 @@
           // ٣) ضغطة واحدة WebP (نفس طريق v460) + محاولة تانية أرخص لو عدّى السقف
           const enc = (t, q) => new Promise(r => c.toBlob(b => r(b), t, q));
           const done = b => { URL.revokeObjectURL(url); b ? res(b) : rej(new Error('الصورة كبيرة')); };
-          enc('image/webp', 0.9).then(b => {
+          enc('image/webp', 0.92).then(b => {
             if (b && b.type !== 'image/webp') b = null;             // المتصفح مش بيدعم webp
             const first = b ? Promise.resolve(b) : enc('image/jpeg', 0.85);
             return first.then(b1 => {
               if (!b1) return done(null);
               if (b1.size <= cap) return done(b1);
-              return enc(b1.type === 'image/webp' ? 'image/webp' : 'image/jpeg', 0.6).then(b2 => done(b2 && b2.size < b1.size ? b2 : b1));
+              return enc(b1.type === 'image/webp' ? 'image/webp' : 'image/jpeg', 0.75).then(b2 => done(b2 && b2.size < b1.size ? b2 : b1));
             });
           }).catch(e => { URL.revokeObjectURL(url); rej(e); });
         } catch (e) { URL.revokeObjectURL(url); rej(e); }

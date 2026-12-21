@@ -886,17 +886,15 @@ const bestCode = list => {
     PS.busy = true; renderPS(); X.ptReset();
     try {
       // v491: قص الورقة + تكبير + ضغط لحد ١٠٠ ك.ب — نفس مساحة v460 أو أقل
-      let b = await U.cropPaper(f, 1600, 100).catch(() => null);
+      let b = await U.cropPaper(f, 1900, 200).catch(() => null);
       if (!b) b = await U.resizeImage(f, 1600);
       PT.prep = Math.round(performance.now() - PT.t0); X.ptTick();
       const dataUrl = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(b); });
       PS.du = dataUrl;
       PS.r = await X.readPermit(dataUrl);
-      if (X.psWeak(PS.r)) PS.pending = 1;   // v493: قراءة ضعيفة → بنكمّل في الخلفية بموديل أقوى
     } catch (x) { PS.err = /[\u0600-\u06FF]/.test(String(x && x.message)) ? String(x.message) : 'القراءة ما رجعتش نتيجة. جرّب تاني على نفس الصورة.'; }
     X.ptEnd();
     PS.busy = false; renderPS();
-    if (PS && PS.pending && PS.du) X.psImprove(PS.du);
   });
   A.psRetry = () => G(async () => {
     if (!PS || PS.busy || (!PS.du && !PS.file)) return;
@@ -904,13 +902,12 @@ const bestCode = list => {
     try {
       // v470: لو التصغير نفسه فشل قبل كده، نعيد بناء الصور من نفس الملف المصوّر — الصورة مش بتضيع
       if (!PS.du && PS.file) {
-        let b = await U.cropPaper(PS.file, 1600, 100).catch(() => null);
+        let b = await U.cropPaper(PS.file, 1900, 200).catch(() => null);
         if (!b) b = await U.resizeImage(PS.file, 1600);
         PS.du = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(b); });
       }
       PS.r = await X.readPermit(PS.du);
-      if (X.psWeak(PS.r)) PS.pending = 1;
-    } catch (x) { PS.err = /[\u0600-\u06FF]/.test(String(x && x.message)) ? String(x.message) : 'القراءة ما رجعتش نتيجة. جرّب تاني على نفس الصورة.'; } X.ptEnd(); PS.busy = false; renderPS(); if (PS && PS.pending && PS.du) X.psImprove(PS.du); });
+    } catch (x) { PS.err = /[\u0600-\u06FF]/.test(String(x && x.message)) ? String(x.message) : 'القراءة ما رجعتش نتيجة. جرّب تاني على نفس الصورة.'; } X.ptEnd(); PS.busy = false; renderPS(); });
   // v474: قارئ تاريخ واحد بيغطي كل الصيغ اللي بتتكتب على الأوراق:
   // يوم/شهر/سنة بأي فاصل (٢٥/٩/٢٥ · 25-9-2025 · 25.9.25 · 2025/09/25) وأسماء الشهور عربي وإنجليزي (٢٥ سبتمبر ٢٠٢٥ · 25 Sep 2025 · Sep 25 2025).
   // بيدوّر على أول تاريخ صحيح جوه النص، ولو مفيش بيرجّع '' — مفيش تخمين.
@@ -1074,7 +1071,7 @@ const bestCode = list => {
     ['driver', 'vehicle_no', 'vehicle_note'].forEach(k => { if (uu.includes(k)) r.fl[k] = 1; });
     return r;
   };
-  // ---------- v493: شبكة أمان عربي ----------
+  // ---------- v493: شبكة أمان عربي (متشالة في v494: كانت بتعمل طلب تاني في الخلفية وتبطّأ الإحساس) ----------
   // القراءة السريعة (flash-lite) هي الأساس ومش بتتغير. لو النتيجة طلعت ضعيفة، بنبعت نفس الصورة
   // مرة تانية لموديل أقوى في الخلفية، وبناخد منه بس اللي السريع سابه فاضي أو معلّم أو فيه عربي.
   // قراءة عادية = طلب واحد زي v492 بالظبط، مفيش أي وقت زيادة على الشاشة.
@@ -1251,22 +1248,25 @@ const bestCode = list => {
       return body;
     })();
     const body = () => JSON.stringify({ contents: [{ parts: [{ text: PPROMPT }, { inline_data: { mime_type: 'image/jpeg', data: imgData } }] }], generationConfig: { temperature: 0, responseMimeType: 'application/json' } });
+    // v495: نفس مسار v460 بالظبط — lite الأول (أسرع)، والباقي احتياطي لو الخدمة رفضت.
+    // مفيش thinkingConfig خالص: جوجل بترفضها على موديلات 3 (400 متقطع).
+    const CHAIN = (function () {
+      const cur = (window.Vision && Vision.model) ? Vision.model() : 'gemini-3.5-flash-lite';
+      const base = [cur, 'gemini-3.6-flash', 'gemini-3.5-flash-lite'];
+      return base.filter((m, i2, a) => m && a.indexOf(m) === i2);
+    })();
     let r;
     try {
-      const _t0 = performance.now();
-      r = await fetch(urlOf(Vision.model()), { method: 'POST', signal: ctl.signal, headers: hdrs(), body: body() });
-      try { PT.calls.push(Math.round(performance.now() - _t0)); X.ptTick(); } catch (e) { }
-      if (!r.ok && (r.status === 400 || r.status === 404)) {
-        let m0 = ''; try { m0 = String(((await r.clone().json()).error || {}).message || ''); } catch (x) { }
-        if (/model/i.test(m0) && window.Vision && Vision.fixModel && Vision.model() !== Vision.defModel()) {
-          Vision.fixModel();
-          r = await fetch(urlOf(Vision.defModel()), { method: 'POST', signal: ctl.signal, headers: hdrs(), body: body() });
-        }
-      }
-      // الخدمة مشغولة: نجرّب موديل تاني بدل ما نقف
-      if (BUSY(r.status)) {
-        const alts = (window.Vision && Vision.models ? Vision.models() : []).filter(m => m !== Vision.model()).slice(0, 3);
-        for (const m of alts) { const r2 = await fetch(urlOf(m), { method: 'POST', signal: ctl.signal, headers: hdrs(), body: body() }); r = r2; if (!BUSY(r2.status)) break; }
+      for (const m of CHAIN) {
+        const _t0 = performance.now();
+        let rr;
+        try { rr = await fetch(urlOf(m), { method: 'POST', signal: ctl.signal, headers: hdrs(), body: body() }); }
+        catch (e2) { if (String(e2 && e2.name) === 'AbortError') throw e2; rr = { ok: false, status: 0, json: async () => ({}) }; }
+        try { PT.calls.push(Math.round(performance.now() - _t0)); X.ptTick(); } catch (e2) { }
+        r = rr;
+        if (rr.ok) break;
+        // أي فشل (400/404/429/5xx) → الموديل اللي بعده؛ آخر واحد في السلسلة هو lite
+        continue;
       }
     } catch (e) {
       clearTimeout(tm);
