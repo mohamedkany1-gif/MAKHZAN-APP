@@ -1115,6 +1115,7 @@ const bestCode = list => {
     if (PT.prep) p.push('تحضير ' + s(PT.prep));
     if (PT.file > 80) p.push('ملف ' + s(PT.file));
     if (PT.gloss > 80) p.push('مصطلحات ' + s(PT.gloss));
+    if (PT.strip > 80) p.push('شريط ' + s(PT.strip));
     if (PT.body > 80) p.push('تجهيز الطلب ' + s(PT.body));
     if (PT.crop) p.push('قص ' + s(PT.crop));
     if (PT.kb) p.push(Math.round(PT.kb) + ' ك.ب');
@@ -1215,50 +1216,18 @@ const bestCode = list => {
     };
     const J = t => { try { return JSON.parse(String(t).replace(/^```json|```$/g, '').trim()) || {}; } catch (x) { return {}; } };
 
-    // v483: الرأس بيتقرا من قصّة مكبّرة مخصوص، وبالتوازي مع قراءة الصفحة كلها.
-    // التاريخ اللي بيتكتب بالإيد بيتوه في الصفحة كلها لما تكون صغيرة — القصّة دي بتكبّره.
+    // v485: طلب واحد بس — الصفحة كلها + شريط مكبّر من رأس الورقة (التاريخ ورقم الإذن) جوه نفس الطلب.
+    // مفيش قراءة تانية ولا إعادة تلقائية.
     const timed = async (p, l) => { const t = performance.now(); try { return await ask(p, l); } finally { PT.calls.push(Math.round(performance.now() - t)); X.ptTick(); } };
-    const headP = headUrl ? (async () => { try { return await timed(PHEAD, [await HO()]); } catch (e) { return ''; } })() : Promise.resolve('');
-    const _txt1 = await timed(PPROMPT, [dataUrl]);
-    const _txtH = await headP;
+    let _strip = '';
+    try { const _ts = performance.now(); _strip = await X.crop(dataUrl, 0.11, 0.40, 950, 0.72); PT.strip = Math.round(performance.now() - _ts); X.ptTick(); } catch (e) { }
+    const _txt1 = await timed(PPROMPT, [dataUrl, _strip]);
     try { await Promise.race([gEnsure(), new Promise(r => setTimeout(r, 300))]); } catch (e) { }
     const _t2 = performance.now();
     let main = X.parsePermit(_txt1);
     PT.parse = Math.round(performance.now() - _t2); PT.path = 'صورة صغيرة'; X.ptTick();
-    // v483: دمج قراءة الرأس — التاريخ ورقم الإذن والعميل من القصّة المكبّرة، والبنود من الصفحة كلها.
-    // الرقم الخام بيتحفظ عشان يبان لو الرقم اللي اتقرا مش مطابق.
-    try {
-      const hd = _txtH ? J(_txtH) : null;
-      if (hd) {
-        const hRaw = String(hd.doc_date_raw == null ? '' : hd.doc_date_raw);
-        const hDate = X.parseDate(hRaw);
-        const mRaw = String(main.rawDate == null ? '' : main.rawDate);
-        main.rawDateMain = mRaw;
-        if (hRaw) main.rawDate = hRaw;
-        if (hDate && (!main.doc_date || hDate !== main.doc_date)) { main.doc_date = hDate; delete main.fl.doc_date; main.dateFrom = 'head'; }
-        else if (hDate && hDate === main.doc_date) { delete main.fl.doc_date; main.dateFrom = 'both'; }
-        else if (!hDate && hRaw) { main.doc_date = ''; main.fl.doc_date = 1; main.dateFrom = 'head-bad'; }   // الرأس فيها أرقام مش تاريخ صحيح: مفيش اختراع
-        else if (!hDate && main.doc_date) { main.fl.doc_date = 1; main.dateFrom = 'main-only'; }
-        if (hd.doc_no && /^[0-9]{1,8}$/.test(String(hd.doc_no).trim())) main.doc_no = String(hd.doc_no).trim();
-        [['customer', 'customer'], ['driver', 'driver'], ['vehicle_no', 'vehicle_no'], ['vehicle_note', 'vehicle_note']].forEach(([k]) => {
-          const v = String(hd[k] == null ? '' : hd[k]).trim();
-          if (v && !main[k]) { main[k] = v; delete main.fl[k]; }
-        });
-      }
-    } catch (e) { }
-    // v480: شبكة أمان — لو القراءة رجعت فاضية أو ناقصة (مفيش بنود، أو مفيش تاريخ وعميل)،
-    // بنبعت نسخة أكبر/أوضح مرة واحدة ونقرا تاني. السرعة الأول، والدقة مش بتضيع.
-    const thin = m => !m || !(m.lines || []).length || (!m.doc_date && !m.customer);
-    if (thin(main) && fullFn) {
-      try {
-        const fu = await fullFn();
-        const _t5 = performance.now();
-        const m2 = X.parsePermit(await ask(PPROMPT, [fu]));
-        PT.calls.push(Math.round(performance.now() - _t5)); PT.path = 'صورة كاملة'; X.ptTick();
-        if (thin(main) || (m2.lines || []).length > (main.lines || []).length) main = m2;
-      } catch (e) { }
-    }
-
+    // v484: مفيش قراءة رأس منفصلة — التاريخ جوه نفس الرد، والخام محفوظ للمراجعة
+    if (!main.doc_date) { main.fl = main.fl || {}; main.fl.doc_date = 1; }
     // صورة البنود: لو فيه بند ناقص، محاولة تانية على البنود بدقتها الأصلية
     const flagged = main.lines.filter(l => Object.keys(l.fl || {}).length).length;
     if (bodyUrl && flagged) {
