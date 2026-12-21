@@ -880,17 +880,21 @@ const bestCode = list => {
     if (!Vision.key()) { PS.err = 'الصورة اتاخدت. مفيش مفتاح قراءة، فمقدرتش أقرا البنود. سجّل المفتاح من الإعدادات، أو اكتب البنود بإيدك.'; renderPS(); return; }
     PS.busy = true; renderPS(); X.ptReset();
     try {
-      const b = await U.resizeImage(f, 2200);   // v475: دقة أعلى للصورة الكاملة
+      // v487: نفس مسار v475 بس بحجم مضبوط — الصفحة مش بتتبعت ١.٤ ميجا
+      let b = await U.resizeImage(f, 2200, 0.8);
+      if (b && b.size > 200 * 1024) b = await U.resizeImage(b, 1700, 0.72);
       PT.prep = Math.round(performance.now() - PT.t0); X.ptTick();
       const dataUrl = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(b); });
       PS.du = dataUrl;
-      // v475: صورة الرأس وصورة البنود بدقة الصورة الأصلية من غير تصغير
+      // صورة الرأس: أوضح حاجة عندنا (هي اللي التاريخ بيتقرا منها) وبحجم محدود. البنود: محدودة كمان.
       let head = '', body = '';
       try {
         const _tc = performance.now();
         const raw = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(f); });
-        head = await X.crop(raw, 0, 0.30);
-        body = await X.crop(raw, 0.28, 1);
+        head = await X.crop(raw, 0, 0.30, 1500, 0.8);
+        if (head.length * 0.75 / 1024 > 150) head = await X.crop(raw, 0, 0.30, 1100, 0.7);
+        body = await X.crop(raw, 0.28, 1, 1300, 0.72);
+        if (body.length * 0.75 / 1024 > 150) body = await X.crop(raw, 0.28, 1, 1000, 0.65);
         PT.crop = Math.round(performance.now() - _tc); X.ptKb((head.length + body.length) * 0.75 / 1024); X.ptTick();
       } catch (x) { }
       PS.head = head; PS.body = body;
@@ -912,7 +916,7 @@ const bestCode = list => {
       if (!PS.du && PS.file) {
         const b = await U.resizeImage(PS.file, 2200);
         PS.du = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(b); });
-        try { const raw = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(PS.file); }); PS.head = await X.crop(raw, 0, 0.30); PS.body = await X.crop(raw, 0.28, 1); } catch (x) { }
+        try { const raw = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(PS.file); }); PS.head = await X.crop(raw, 0, 0.30, 1500, 0.8); PS.body = await X.crop(raw, 0.28, 1, 1300, 0.72); } catch (x) { }
       }
       PS.r = await X.readPermit(PS.du, PS.head, PS.body);
     } catch (x) { PS.err = /[\u0600-\u06FF]/.test(String(x && x.message)) ? String(x.message) : 'القراءة ما رجعتش نتيجة. جرّب تاني على نفس الصورة.'; } X.ptEnd(); PS.busy = false; renderPS(); });
@@ -1210,8 +1214,9 @@ const bestCode = list => {
     const J = t => { try { return JSON.parse(String(t).replace(/^```json|```$/g, '').trim()) || {}; } catch (x) { return {}; } };
 
     const timed = async (p, l) => { const t = performance.now(); try { return await ask(p, l); } finally { PT.calls.push(Math.round(performance.now() - t)); X.ptTick(); } };
+    const _txt = await timed(PPROMPT, [dataUrl, headUrl]);
     const _t2 = performance.now();
-    const main = X.parsePermit(await timed(PPROMPT, [dataUrl, headUrl]));
+    const main = X.parsePermit(_txt);
     PT.parse = Math.round(performance.now() - _t2); PT.path = 'مسار v475'; X.ptTick();
 
     // صورة الرأس: لو أي حقل فوق ناقص، نسأل صورة الرأس لوحدها ونكمّل الناقص بس
