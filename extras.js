@@ -856,14 +856,14 @@ const bestCode = list => {
   }
   function renderPS() {
     const has = window.Vision && Vision.key(), r = PS.r;
-    page('تصوير ورقة إذن', 'بيقرا الورقة وبيجهز البنود. أنت اللي بتراجع وتحفظ', `<div class=psw>${has ? '' : '<div class=sm style="color:#ffc857;margin-bottom:8px" onclick="A.go(\'#/settings\')">مفيش مفتاح قراءة. دوس هنا وسجّله من الإعدادات (تمييز الصور)، أو اكتب البنود بإيدك.</div>'}<div class=psc><div class=psc-i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.6"/></svg></div><b class=psc-t>صوّر ورقة الإذن</b><div class=psc-s>الكاميرا بتفتح على طول، والبنود بتتقرا وتظهرلك تراجعها قبل الحفظ</div><label class=psc-b>افتح الكاميرا<input type=file accept="image/*" capture=environment hidden onchange="A.psPick(this)"></label></div><div class=psc2><label class=psc2-b><i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="8.5" cy="9.5" r="1.6"/><path d="M4 17l5-5 4 4 3-3 4 4"/></svg></i><span>صورة من الجهاز</span><input type=file accept="image/*" hidden onchange="A.psPick(this)"></label><button class=psc2-b onclick="A.go('#/doc/new/${PS.type}')"><i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4l10-10-4-4L4 16z"/><path d="M14 6l4 4"/></svg></i><span>إذن بإيدي</span></button></div>${PS.img ? `<div class="card" style="padding:8px"><img class=ph src="${PS.img}" style="height:auto"></div>` : ''}${PS.busy ? '<div class=card><div class=sm>بيقرا الورقة... <b id=pssec dir=ltr>0 ث</b></div><div class=sm id=ptime dir=rtl style="margin-top:4px;opacity:.75"></div></div>' : ''}${(!PS.busy && PS.pending && r) ? '<div class=card><div class=sm>الورقة ظهرت — بيكمّل الحقول الناقصة في الخلفية <span id=pssec2 dir=ltr></span></div></div>' : ''}${PS.err ? `<div class=card><div class=sm style="color:#ff6b76">${e(PS.err)}</div>${(PS.du || PS.file) ? '<button class="btn sec sm" style="margin-top:8px" onclick="A.psRetry()">جرّب تاني على نفس الصورة</button>' : ''}</div>` : ''}</div>` +
+    page('تصوير ورقة إذن', 'بيقرا الورقة وبيجهز البنود. أنت اللي بتراجع وتحفظ', `<div class=psw>${has ? '' : '<div class=sm style="color:#ffc857;margin-bottom:8px" onclick="A.go(\'#/settings\')">مفيش مفتاح قراءة. دوس هنا وسجّله من الإعدادات (تمييز الصور)، أو اكتب البنود بإيدك.</div>'}<div class=psc><div class=psc-i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.6"/></svg></div><b class=psc-t>صوّر ورقة الإذن</b><div class=psc-s>الكاميرا بتفتح على طول، والبنود بتتقرا وتظهرلك تراجعها قبل الحفظ</div><label class=psc-b>افتح الكاميرا<input type=file accept="image/*" capture=environment hidden onchange="A.psPick(this)"></label></div><div class=psc2><label class=psc2-b><i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="8.5" cy="9.5" r="1.6"/><path d="M4 17l5-5 4 4 3-3 4 4"/></svg></i><span>صورة من الجهاز</span><input type=file accept="image/*" hidden onchange="A.psPick(this)"></label><button class=psc2-b onclick="A.go('#/doc/new/${PS.type}')"><i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4l10-10-4-4L4 16z"/><path d="M14 6l4 4"/></svg></i><span>إذن بإيدي</span></button></div>${PS.img ? `<div class="card" style="padding:8px"><img class=ph src="${PS.img}" style="height:auto">${PS.busy ? '' : '<button class="btn sec sm" style="margin-top:8px" onclick="A.psRot()">↻ لفّ الصورة 90°</button>'}</div>` : ''}${PS.busy ? '<div class=card><div class=sm>بيقرا الورقة... <b id=pssec dir=ltr>0 ث</b></div><div class=sm id=ptime dir=rtl style="margin-top:4px;opacity:.75"></div></div>' : ''}${(!PS.busy && PS.pending && r) ? '<div class=card><div class=sm>الورقة ظهرت — بيكمّل الحقول الناقصة في الخلفية <span id=pssec2 dir=ltr></span></div></div>' : ''}${PS.err ? `<div class=card><div class=sm style="color:#ff6b76">${e(PS.err)}</div>${(PS.du || PS.file) ? '<button class="btn sec sm" style="margin-top:8px" onclick="A.psRetry()">جرّب تاني على نفس الصورة</button>' : ''}</div>` : ''}</div>` +
       (r ? `<div class=card><div class=hd><b>اللي اتقرى</b><span class=sm>${r.lines.length} بند</span></div><div class=sm dir=rtl style="opacity:.65;margin-bottom:6px">${X.ptLine()}</div><label>نوع الإذن</label><select onchange="A.psType(this.value)">${Object.entries(U.DOC_TYPES).map(([k, v]) => `<option value="${k}"${PS.type === k ? ' selected' : ''}>${v.ar}</option>`).join('')}</select><div class=fgrid style="margin-top:12px"><div class="fb${r.fl.customer ? ' yl' : ''}"><small>العميل${r.fl.customer ? ' · مش واضح' : ''}</small><b>${e(r.customer || '—')}</b></div><div class="fb${r.fl.doc_date ? ' yl' : ''}"><small>التاريخ${r.doc_date ? (r.fl.doc_date ? ' · مش واضح' : '') : ' · اكتبه'}</small><b>${e(r.doc_date || 'اكتب التاريخ')}</b></div></div>${r.lines.map((l, k) => `<div class="ln${Object.keys(l.fl).length ? ' yl' : ''}"><b>${k + 1}.</b> ${(function (dd) { const p = String(dd).split('\n'); return '<bdi dir=auto>' + e(p[0]) + '</bdi>' + p.slice(1).map(x => '<div style="margin-top:2px"><bdi dir=auto>' + e(x) + '</bdi></div>').join(''); })(l.description || '(مش واضح، سيبناه فاضي)')}${(function (ar, dd) {
           if (!ar || ar === dd) return '';
           // v465: سطر الأرقام/المقاسات بيتكتب مرة واحدة بس (في الوصف الإنجليزي)، مش تاني تحت الاسم العربي
           const keep = String(ar).split('\n').filter(x => /[\u0600-\u06FF]/.test(x));
           if (!keep.length) return '';
           return '<div class=sm dir=rtl style="margin-top:2px">' + keep.map(x => '<div><bdi dir=auto>' + e(x) + '</bdi></div>').join('') + '</div>';
-        })(l.ar, l.description)} <div class=sm style="margin-top:2px">× ${l.qty == null ? '؟' : l.qty}${l.fl.qty ? ' (الكمية مش واضحة)' : ''}${l.sn ? ' · SN ' + e(l.sn) : ''}${l.pn ? ' · PN ' + e(l.pn) : ''}</div></div>`).join('')}<div class=sm style="margin-top:8px">ده مش محفوظ. هيتفتح في نموذج الإذن وتراجعه وتعدله وبعدين تدوس حفظ. رقم الإذن بيتسيب فاضي.</div></div><button class="btn red" onclick="A.psOpen()">افتح للمراجعة</button>` : '') + '<button class="btn sec" onclick="A.psReset()">رجوع (صورة جديدة)</button>', 'docs');
+        })(l.ar, l.description)} <div class=sm style="margin-top:2px">× ${l.qty == null ? '؟' : l.qty}${l.fl.qty ? ' (الكمية مش واضحة)' : ''}${l.sn ? ' · SN ' + e(l.sn) : ''}${l.pn ? ' · PN ' + e(l.pn) : ''}</div></div>`).join('')}<div class=sm style="margin-top:8px">ده مش محفوظ. هيتفتح في نموذج الإذن وتراجعه وتعدله وبعدين تدوس حفظ. رقم الإذن بيتسيب فاضي.</div></div><button class="btn red" onclick="A.psOpen()">افتح للمراجعة</button><button class="btn sec" onclick="A.psBetter()">قراءة أدق (أبطأ شوية)</button>` : '') + '<button class="btn sec" onclick="A.psReset()">رجوع (صورة جديدة)</button>', 'docs');
   }
   A.psFor = t => { PS = { img: '', busy: false, err: '', r: null, type: t }; A.go('#/pscan'); };
   // رجوع = نرجع لأول الشاشة: نقدر نصوّر صورة جديدة من غير ما نخرج
@@ -906,6 +906,30 @@ const bestCode = list => {
       }
       PS.r = await X.readPermit(PS.du);
     } catch (x) { PS.err = /[\u0600-\u06FF]/.test(String(x && x.message)) ? String(x.message) : 'القراءة ما رجعتش نتيجة. جرّب تاني على نفس الصورة.'; } X.ptEnd(); PS.busy = false; renderPS(); });
+  // v497: لفّ الصورة ٩٠° (لو الورقة اتصورت على جنب) وبعدها القراءة بتتعاد لوحدها؛ لو لفّيت كذا مرة بتتقرا مرة واحدة بس.
+  A.psRot = () => G(async () => {
+    if (!PS || PS.busy || (!PS.du && !PS.file)) return;
+    if (!PS.du) { const b0 = await U.resizeImage(PS.file, 1600); PS.du = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(b0); }); }
+    const im = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('الصورة مش بتفتح')); i.src = PS.du; });
+    const c = document.createElement('canvas'); c.width = im.naturalHeight; c.height = im.naturalWidth;
+    const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height);
+    x.translate(c.width, 0); x.rotate(Math.PI / 2); x.drawImage(im, 0, 0);
+    let du = c.toDataURL('image/webp', 0.9); if (!/^data:image\/webp/.test(du)) du = c.toDataURL('image/jpeg', 0.88);
+    PS.du = du; PS.img = du; PS.r = null; PS.err = ''; renderPS();
+    clearTimeout(PS.rt); PS.rt = setTimeout(() => { if (PS && !PS.busy && PS.du === du) A.psRetry(); }, 1200);
+  });
+  // v497: «قراءة أدق» بطلبك بس: نفس الصورة بالموديل الأقوى، وبناخد من القراءة السريعة اللي الأقوى سابه فاضي. القراءة العادية فضلت سريعة زي ما هي.
+  A.psBetter = () => G(async () => {
+    if (!PS || PS.busy || !PS.du) return;
+    const keep = PS.r; PS.err = ''; PS.busy = true; renderPS(); X.ptReset();
+    try {
+      const s2 = await X.readPermitStrong(PS.du);
+      if (!s2) throw new Error('القراءة الأدق ما رجعتش نتيجة، الخدمة مشغولة. جرّب تاني بعد لحظة.');
+      PS.r = keep ? X.psMerge(s2, keep) : s2;
+      try { PT.path = 'قراءة أدق'; } catch (e) { }
+    } catch (x) { PS.err = /[\u0600-\u06FF]/.test(String(x && x.message)) ? String(x.message) : 'القراءة الأدق ما رجعتش نتيجة. جرّب تاني.'; }
+    X.ptEnd(); PS.busy = false; renderPS();
+  });
   // v474: قارئ تاريخ واحد بيغطي كل الصيغ اللي بتتكتب على الأوراق:
   // يوم/شهر/سنة بأي فاصل (٢٥/٩/٢٥ · 25-9-2025 · 25.9.25 · 2025/09/25) وأسماء الشهور عربي وإنجليزي (٢٥ سبتمبر ٢٠٢٥ · 25 Sep 2025 · Sep 25 2025).
   // بيدوّر على أول تاريخ صحيح جوه النص، ولو مفيش بيرجّع '' — مفيش تخمين.
@@ -1109,16 +1133,10 @@ const bestCode = list => {
     if (!b64 || !window.Vision || !Vision.key()) return null;
     const ctl = new AbortController(), tm = setTimeout(() => { try { ctl.abort(); } catch (x) { } }, 60000);
     const urlOf = m => 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(m) + ':generateContent';
-    const body = JSON.stringify({ contents: [{ parts: [{ text: PPROMPT }, { inline_data: { mime_type: 'image/jpeg', data: b64 } }] }], generationConfig: { temperature: 0, responseMimeType: 'application/json' } });
+    const mime = (raw.match(/^data:(image\/[a-z0-9.+-]+);base64,/i) || [])[1] || 'image/jpeg';
+    const body = JSON.stringify({ contents: [{ parts: [{ text: PPROMPT }, { inline_data: { mime_type: mime, data: b64 } }] }], generationConfig: { temperature: 0, responseMimeType: 'application/json' } });
     let r = null;
-    try {
-      for (const m of STRONG_M) {
-        r = await fetch(urlOf(m), { method: 'POST', signal: ctl.signal, headers: { 'Content-Type': 'application/json', 'x-goog-api-key': Vision.key() }, body });
-        if (r.ok) break;
-        // مشغول → الموديل اللي بعده. 400/404 → المفتاح مش متاح له، منحاولش تاني.
-        if (!(r.status === 429 || r.status >= 500)) break;
-      }
-    } catch (x) { clearTimeout(tm); return null; }
+    try { r = await X.gfetch(STRONG_M, body, ctl.signal); } catch (x) { clearTimeout(tm); return null; }
     clearTimeout(tm);
     if (!r || !r.ok) return null;
     try {
@@ -1230,6 +1248,25 @@ const bestCode = list => {
     X.ptTick();
   };
   X.ptKb = function (b) { if (b > PT.kb) PT.kb = b; };
+  // v497: نداء Gemini بسلسلة موديلات. لو الكل مشغول (429/5xx) بنستنى لحظة ونعيد الدورة (٣ دورات كحد أقصى).
+  // أي خطأ تاني (مفتاح/موديل مش متاح/مفيش نت) مبنستناش عليه: بنجرّب الموديل اللي بعده وخلاص.
+  X.gfetch = async function (models, bodyStr, signal, tick) {
+    let r = null;
+    for (let round = 0; round < 3; round++) {
+      let busy = false;
+      for (const m of models) {
+        const t0 = performance.now();
+        try { r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(m) + ':generateContent', { method: 'POST', signal, headers: { 'Content-Type': 'application/json', 'x-goog-api-key': Vision.key() }, body: bodyStr }); }
+        catch (e) { if (String(e && e.name) === 'AbortError') throw e; r = { ok: false, status: 0, json: async () => ({}) }; }
+        if (tick) tick(Math.round(performance.now() - t0));
+        if (r.ok) return r;
+        if (r.status === 429 || r.status >= 500) busy = true;
+      }
+      if (!busy || round === 2) break;
+      await new Promise(res => setTimeout(res, 1200 * (round + 1)));
+    }
+    return r;
+  };
   X.readPermit = async function (dataUrl) {
     try { await gEnsure(); } catch (x) { }   // v456: الملف بيوصل هنا بس، قبل التحويل
     // مهلة: لو الخدمة ما ردّتش، القراءة توقف برسالة بدل ما الشاشة تفضل مستنية
@@ -1245,27 +1282,19 @@ const bestCode = list => {
       try { X.ptKb(body.length * 0.75 / 1024); } catch (e) { }
       return body;
     })();
-    const body = () => JSON.stringify({ contents: [{ parts: [{ text: PPROMPT }, { inline_data: { mime_type: 'image/jpeg', data: imgData } }] }], generationConfig: { temperature: 0, responseMimeType: 'application/json' } });
+    const imgMime = (String(dataUrl).match(/^data:(image\/[a-z0-9.+-]+);base64,/i) || [])[1] || 'image/jpeg';
+    const body = () => JSON.stringify({ contents: [{ parts: [{ text: PPROMPT }, { inline_data: { mime_type: imgMime, data: imgData } }] }], generationConfig: { temperature: 0, responseMimeType: 'application/json' } });
     // v495: نفس مسار v460 بالظبط — lite الأول (أسرع)، والباقي احتياطي لو الخدمة رفضت.
     // مفيش thinkingConfig خالص: جوجل بترفضها على موديلات 3 (400 متقطع).
     const CHAIN = (function () {
       const cur = (window.Vision && Vision.model) ? Vision.model() : 'gemini-3.5-flash-lite';
-      const base = [cur, 'gemini-3.6-flash', 'gemini-3.5-flash-lite'];
+      const base = [cur, 'gemini-3.6-flash', 'gemini-3.5-flash', 'gemini-3.5-flash-lite'];
       return base.filter((m, i2, a) => m && a.indexOf(m) === i2);
     })();
     let r;
     try {
-      for (const m of CHAIN) {
-        const _t0 = performance.now();
-        let rr;
-        try { rr = await fetch(urlOf(m), { method: 'POST', signal: ctl.signal, headers: hdrs(), body: body() }); }
-        catch (e2) { if (String(e2 && e2.name) === 'AbortError') throw e2; rr = { ok: false, status: 0, json: async () => ({}) }; }
-        try { PT.calls.push(Math.round(performance.now() - _t0)); X.ptTick(); } catch (e2) { }
-        r = rr;
-        if (rr.ok) break;
-        // أي فشل (400/404/429/5xx) → الموديل اللي بعده؛ آخر واحد في السلسلة هو lite
-        continue;
-      }
+      // v497: لو كل الموديلات مشغولة نستنى لحظة ونعيد الدورة تلقائياً (بدل «جرّب تاني» باليد)
+      r = await X.gfetch(CHAIN, body(), ctl.signal, ms => { try { PT.calls.push(ms); X.ptTick(); } catch (e2) { } });
     } catch (e) {
       clearTimeout(tm);
       throw new Error(String((e && e.name) === 'AbortError' ? 'الخدمة ما ردّتش في الوقت' : (e && e.message) || e));
