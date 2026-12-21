@@ -791,6 +791,8 @@ const bestCode = list => {
     return best;
   }
   // بترجم النص العربي كلمة كلمة (وبتجرب أطول عبارة الأول)، والأرقام واللاتيني بتفضل زي ما هي
+  // v490: اختصارات بتتكتب على الورق ومش في القاموس — بتترجم هنا بدل ما تفضل عربي في الوصف
+  const GX = { 'قلووظ': 'THREADED', 'قلوظ': 'THREADED', 'قلاووظ': 'THREADED', 'برقيه': 'BRASS', 'برنجي': 'BRASS', 'برونز': 'BRASS', 'ش ج': '', 'شج': '', 'ش.ج': '' };
   function gXlate(text) {
     const M = gMap(), K = gKeep();
     const toks = String(text || '').split(/\s+/).filter(Boolean);
@@ -808,7 +810,10 @@ const bestCode = list => {
       if (K[gKey(t)]) { out.push(t); i++; continue; }
       const cf = gCatFind(t);
       if (cf) { out.push(cf); i++; continue; }
-      unknown.push(t); out.push(t); i++;
+      // v490: كلمة عربي مش في القاموس مبتفضلش في الوصف الإنجليزي — بتترجم من خريطة الشغل أو بتتشال
+      const gk2 = gKey(t), ex = GX[gk2] || GX[gk2.replace(/\./g, '')] || GX[gk2.replace(/\s+/g, '')];
+      if (ex !== undefined) { if (ex) out.push(ex); i++; continue; }
+      unknown.push(t); i++;
     }
     return { en: out.join(' ').replace(/\s+/g, ' ').trim(), unknown: unknown };
   }
@@ -842,7 +847,7 @@ const bestCode = list => {
     }
     renderPS();
   };
-  const PPROMPT = 'You read a photo of a paper warehouse permit (delivery / receipt / custody) from an oilfield equipment store, in Arabic and English. Return ONLY JSON: {"doc_date_raw":"the date EXACTLY as written on the paper","customer":"","driver":"","vehicle_no":"","eq_description":"","unclear":["names of top-level fields among doc_date_raw, customer, driver, vehicle_no, eq_description that are blurry, cut off or doubtful"],"lines":[{"description":"","desc_ar":"","qty":number,"sn":"","pn":"","unclear":["names among description, qty, sn, pn that are blurry or doubtful"]}]}. The date is written by hand as day/month/year (for example 15-12-2026 or 15/12/2026 or 15.12.2026): read the DAY first, then the MONTH, and return it as YYYY-MM-DD (2026-12-15). Never swap the day and the month, and never guess a year that is not written. driver is the driver name written at the bottom of the paper (اسم السائق); vehicle_no is the vehicle number written beside it (رقم السيارة), copy it exactly as written including the slash (example: 6780/9912). Write every item description in ENGLISH. Translate the Arabic wording to the correct technical term used in an oilfield equipment store, not a word for word translation. Preferred terms (use these exact store wordings): بول فالف = BALL VALVE, حربة إيرث نحاسية = COPPER EARTH ROD, حرية إيرث نحاسية = COPPER EARTH ROD, إيرث = COPPER EARTH ROD, إيرث نحاس = COPPER EARTH ROD, فارغ = EMPTY, بلاستيك = PLASTIC, صندوق صاج فارغ = EMPTY SHEET-METAL BOX, ستاند جديد = NEW STAND, حديد = STEEL, عداد حرارة = TEMPERATURE GAUGE, كابل ترمو = THERMOCOUPLE CABLE, كابل ترمو كوبل = THERMOCOUPLE CABLE, كابل نحوم = STRANDED CABLE, كابل مسلح = ARMOURED CABLE, صمام بوابة = GATE VALVE, عدة حرارة = THERMOWELL, فلتر هواء = AIR FILTER, جاسكت = GASKET, بلف إبرة = NEEDLE VALVE, بلف ابرة = NEEDLE VALVE, بوش = BOUSH, طرمبة = PUMP, موتور = MOTOR, صمام = VALVE, فلانشة = FLANGE, ماسورة = PIPE, كوع = ELBOW, تي = TEE, جلبة = SLEEVE, مسمار = BOLT, صامولة = NUT, وردة = WASHER, سير = BELT, رولمان بلي = BEARING, سيل = SEAL, خرطوم = HOSE, سلك = WIRE, عدة = TOOL, طقم = SET. The Arabic word تالف is the ONLY word that stays in Arabic exactly as written: never translate it, never replace it with an English word, and keep it inside the English description at the same place it appears on the paper (example: GASKET 2 INCH #600 تالف). Every other word of a description is written in English. Keep every size, dimension, part number and Latin word exactly as written inside the English description (example: كابل نحوم 3X4 becomes STRANDED CABLE 3X4). If the description on the paper is already English, keep it exactly as written. desc_ar is the same description exactly as written on the paper in Arabic, in correct logical reading order (the order you would type it), never reversed letter by letter; leave it empty when the paper is English. customer, site and eq_description stay in Arabic as written, in correct logical reading order, never reversed. If you cannot translate a word with confidence, keep that Arabic word inside description and add description to the unclear list. Never invent a part number, a size or a name. If a term has a different wording in the store item list, prefer the wording used for store items. A repeat mark (~~ or ~ or two apostrophes or a ditto symbol like ✓ or the words ditto / same / «نفس اللي فوق» / «كما فوق» / «زي اللي فوق») means the SAME ITEM NAME as the line above, NOT the same whole line: take only the item name (the words before the first number) from the line above, and read the sizes, numbers and specs written on that marked line ITSELF and keep them exactly as written. Example: line above is "BOUSH 1/2 X 3/4 #3000 C.S NP" and the marked line reads "~ 3/4 X 1/4 #3000 C.S NP", so that line becomes "BOUSH 3/4 X 1/4 #3000 C.S NP". If the marked line shows only the mark with no numbers or specs of its own, then it is a full copy of the line above. Set "ditto":true for every such line. A line with an empty description but a quantity or serial also means the same as the line above when it sits directly under a readable line: set "ditto":true for it too. Never invent a description for such a line, and never leave it as the mark itself. Add "ditto" to the unclear list of that line when you are not sure it is a repeat mark. If a value is not clearly readable leave it empty. For qty: copy the number that is written; if the quantity is not readable or not written, leave qty empty and add qty to that line unclear list. Never assume or default a quantity to 1. Do not guess or invent anything. Do not include prices or costs.';
+  const PPROMPT = 'You read a photo of a paper warehouse permit (delivery / receipt / custody) from an oilfield equipment store, in Arabic and English. Return ONLY JSON: {"doc_date_raw":"the date EXACTLY as written on the paper","customer":"","driver":"","vehicle_no":"","eq_description":"","unclear":["names of top-level fields among doc_date_raw, customer, driver, vehicle_no, eq_description that are blurry, cut off or doubtful"],"lines":[{"description":"","desc_ar":"","qty":number,"sn":"","pn":"","unclear":["names among description, qty, sn, pn that are blurry or doubtful"]}]}. The date is written by hand as day/month/year (for example 15-12-2026 or 15/12/2026 or 15.12.2026 or 25/9/17). Copy the date EXACTLY as written, character by character, only converting Arabic-Indic digits to normal digits (٢٥/٩/١٧ becomes 25/9/17). NEVER interpret it, NEVER reorder the day and the month, NEVER add or complete a year, and NEVER write it as YYYY-MM-DD. If you are not sure of any digit, leave it empty and add doc_date_raw to the unclear list. driver is the driver name written at the bottom of the paper (اسم السائق); vehicle_no is the vehicle number written beside it (رقم السيارة), copy it exactly as written including the slash (example: 6780/9912). Write every item description in ENGLISH. Translate the Arabic wording to the correct technical term used in an oilfield equipment store, not a word for word translation. Preferred terms (use these exact store wordings): بول فالف = BALL VALVE, حربة إيرث نحاسية = COPPER EARTH ROD, حرية إيرث نحاسية = COPPER EARTH ROD, إيرث = COPPER EARTH ROD, إيرث نحاس = COPPER EARTH ROD, فارغ = EMPTY, بلاستيك = PLASTIC, صندوق صاج فارغ = EMPTY SHEET-METAL BOX, ستاند جديد = NEW STAND, حديد = STEEL, عداد حرارة = TEMPERATURE GAUGE, كابل ترمو = THERMOCOUPLE CABLE, كابل ترمو كوبل = THERMOCOUPLE CABLE, كابل نحوم = STRANDED CABLE, كابل مسلح = ARMOURED CABLE, صمام بوابة = GATE VALVE, عدة حرارة = THERMOWELL, فلتر هواء = AIR FILTER, جاسكت = GASKET, بلف إبرة = NEEDLE VALVE, بلف ابرة = NEEDLE VALVE, بوش = BOUSH, طرمبة = PUMP, موتور = MOTOR, صمام = VALVE, فلانشة = FLANGE, ماسورة = PIPE, كوع = ELBOW, تي = TEE, جلبة = SLEEVE, مسمار = BOLT, صامولة = NUT, وردة = WASHER, سير = BELT, رولمان بلي = BEARING, سيل = SEAL, خرطوم = HOSE, سلك = WIRE, عدة = TOOL, طقم = SET. The Arabic word تالف is the ONLY word that stays in Arabic exactly as written: never translate it, never replace it with an English word, and keep it inside the English description at the same place it appears on the paper (example: GASKET 2 INCH #600 تالف). Every other word of a description is written in English. Keep every size, dimension, part number and Latin word exactly as written inside the English description (example: كابل نحوم 3X4 becomes STRANDED CABLE 3X4). If the description on the paper is already English, keep it exactly as written. desc_ar is the same description exactly as written on the paper in Arabic, in correct logical reading order (the order you would type it), never reversed letter by letter; leave it empty when the paper is English. customer, site and eq_description stay in Arabic as written, in correct logical reading order, never reversed. If you cannot translate a word with confidence, keep that Arabic word inside description and add description to the unclear list. Never invent a part number, a size or a name. If a term has a different wording in the store item list, prefer the wording used for store items. A repeat mark (~~ or ~ or two apostrophes or a ditto symbol like ✓ or the words ditto / same / «نفس اللي فوق» / «كما فوق» / «زي اللي فوق») means the SAME ITEM NAME as the line above, NOT the same whole line: take only the item name (the words before the first number) from the line above, and read the sizes, numbers and specs written on that marked line ITSELF and keep them exactly as written. Example: line above is "BOUSH 1/2 X 3/4 #3000 C.S NP" and the marked line reads "~ 3/4 X 1/4 #3000 C.S NP", so that line becomes "BOUSH 3/4 X 1/4 #3000 C.S NP". If the marked line shows only the mark with no numbers or specs of its own, then it is a full copy of the line above. Set "ditto":true for every such line. A line with an empty description but a quantity or serial also means the same as the line above when it sits directly under a readable line: set "ditto":true for it too. Never invent a description for such a line, and never leave it as the mark itself. Add "ditto" to the unclear list of that line when you are not sure it is a repeat mark. If a value is not clearly readable leave it empty. For qty: copy the number that is written; if the quantity is not readable or not written, leave qty empty and add qty to that line unclear list. Never assume or default a quantity to 1. Do not guess or invent anything. Do not include prices or costs.';
   X.pscanCard = () => `<div class=insa" style="display:none"></div><div class=qrb style="margin:12px 16px 0" onclick="A.go('#/pscan')"><i>${ic(ICON.cam)}</i><span>صوّر ورقة إذن وراجع بنودها</span></div>`.replace('<div class=insa" style="display:none"></div>', '');
   function pscan() {
     // v480: لو الضغطة جت قبل ما البرنامج يبقى جاهز، نوع الإذن بيتسجل في sessionStorage
@@ -880,14 +885,18 @@ const bestCode = list => {
     if (!Vision.key()) { PS.err = 'الصورة اتاخدت. مفيش مفتاح قراءة، فمقدرتش أقرا البنود. سجّل المفتاح من الإعدادات، أو اكتب البنود بإيدك.'; renderPS(); return; }
     PS.busy = true; renderPS(); X.ptReset();
     try {
-      const b = await U.resizeImage(f, 1600);   // v460: صورة واحدة بحجم ١٦٠٠
+      // v491: قص الورقة + تكبير + ضغط لحد ١٠٠ ك.ب — نفس مساحة v460 أو أقل
+      let b = await U.cropPaper(f, 1600, 100).catch(() => null);
+      if (!b) b = await U.resizeImage(f, 1600);
       PT.prep = Math.round(performance.now() - PT.t0); X.ptTick();
       const dataUrl = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(b); });
       PS.du = dataUrl;
       PS.r = await X.readPermit(dataUrl);
+      if (X.psWeak(PS.r)) PS.pending = 1;   // v493: قراءة ضعيفة → بنكمّل في الخلفية بموديل أقوى
     } catch (x) { PS.err = /[\u0600-\u06FF]/.test(String(x && x.message)) ? String(x.message) : 'القراءة ما رجعتش نتيجة. جرّب تاني على نفس الصورة.'; }
     X.ptEnd();
     PS.busy = false; renderPS();
+    if (PS && PS.pending && PS.du) X.psImprove(PS.du);
   });
   A.psRetry = () => G(async () => {
     if (!PS || PS.busy || (!PS.du && !PS.file)) return;
@@ -895,11 +904,13 @@ const bestCode = list => {
     try {
       // v470: لو التصغير نفسه فشل قبل كده، نعيد بناء الصور من نفس الملف المصوّر — الصورة مش بتضيع
       if (!PS.du && PS.file) {
-        const b = await U.resizeImage(PS.file, 1600);
+        let b = await U.cropPaper(PS.file, 1600, 100).catch(() => null);
+        if (!b) b = await U.resizeImage(PS.file, 1600);
         PS.du = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(b); });
       }
       PS.r = await X.readPermit(PS.du);
-    } catch (x) { PS.err = /[\u0600-\u06FF]/.test(String(x && x.message)) ? String(x.message) : 'القراءة ما رجعتش نتيجة. جرّب تاني على نفس الصورة.'; } X.ptEnd(); PS.busy = false; renderPS(); });
+      if (X.psWeak(PS.r)) PS.pending = 1;
+    } catch (x) { PS.err = /[\u0600-\u06FF]/.test(String(x && x.message)) ? String(x.message) : 'القراءة ما رجعتش نتيجة. جرّب تاني على نفس الصورة.'; } X.ptEnd(); PS.busy = false; renderPS(); if (PS && PS.pending && PS.du) X.psImprove(PS.du); });
   // v474: قارئ تاريخ واحد بيغطي كل الصيغ اللي بتتكتب على الأوراق:
   // يوم/شهر/سنة بأي فاصل (٢٥/٩/٢٥ · 25-9-2025 · 25.9.25 · 2025/09/25) وأسماء الشهور عربي وإنجليزي (٢٥ سبتمبر ٢٠٢٥ · 25 Sep 2025 · Sep 25 2025).
   // بيدوّر على أول تاريخ صحيح جوه النص، ولو مفيش بيرجّع '' — مفيش تخمين.
@@ -918,6 +929,9 @@ const bestCode = list => {
       .replace(/\s+/g, ' ')
       .trim();
     if (!s) return '';
+    // v490: الورقة مبتتكتبش بصيغة YYYY-MM-DD. لو اللي رجع كده يبقى الموديل هو اللي حوّل التاريخ
+    // (وده اللي طلّع 2007-09-01 من ٢٥/٩/١٧) — مش بنقبله، بنسيبه فاضي ويتعلّم.
+    if (/^\s*\d{4}\s*[-\/.]\s*\d{1,2}\s*[-\/.]\s*\d{1,2}\s*$/.test(s)) return '';
     const pad = n => String(n).padStart(2, '0');
     // v474: تحقق صارم — يوم حقيقي في شهر حقيقي في سنة ٢٠٠٠–٢١٠٠. أي رقم مش منطقي = مفيش تاريخ (ممنوع نخترع).
     const mk = (dS, moS, yS) => {
@@ -1060,6 +1074,104 @@ const bestCode = list => {
     ['driver', 'vehicle_no', 'vehicle_note'].forEach(k => { if (uu.includes(k)) r.fl[k] = 1; });
     return r;
   };
+  // ---------- v493: شبكة أمان عربي ----------
+  // القراءة السريعة (flash-lite) هي الأساس ومش بتتغير. لو النتيجة طلعت ضعيفة، بنبعت نفس الصورة
+  // مرة تانية لموديل أقوى في الخلفية، وبناخد منه بس اللي السريع سابه فاضي أو معلّم أو فيه عربي.
+  // قراءة عادية = طلب واحد زي v492 بالظبط، مفيش أي وقت زيادة على الشاشة.
+  const STRONG_M = ['gemini-3.6-flash', 'gemini-3.5-flash'];
+  const hasArWord = d => /[\u0600-\u06FF]/.test(String(d || '').replace(/تالف/g, ''));
+  // درجة القراءة: كل خانة مقروءة وواضحة بتزوّد. بنقارن بيها السريع بالأقوى.
+  X.psScore = function (r) {
+    if (!r) return -1;
+    let s2 = 0;
+    if (r.doc_date && !r.fl.doc_date) s2 += 3;
+    if (r.customer && !r.fl.customer) s2 += 2;
+    if (r.eq_description) s2 += 1;
+    (r.lines || []).forEach(l => {
+      const d = String(l.description || '');
+      if (d && !l.fl.description) s2 += 2;
+      if (d && !hasArWord(d)) s2 += 1;
+      if (l.qty != null) s2 += 1;
+      if (l.sn || l.pn) s2 += 0.5;
+    });
+    return s2;
+  };
+  // النتيجة ضعيفة ليه؟ (نص عربي في الوصف غير «تالف»، بند مش واضح، تاريخ مش مقروء، مفيش بنود)
+  X.psWeak = function (r) {
+    if (!r || !r.lines || !r.lines.length) return 'مفيش بنود';
+    for (const l of r.lines) {
+      const d = String(l.description || '');
+      if (!d || l.fl.description) return 'بند مش واضح';
+      if (hasArWord(d)) return 'عربي في الوصف';
+    }
+    if (!r.doc_date || r.fl.doc_date) return 'تاريخ مش مقروء';
+    return '';
+  };
+  // نفس صورة القراءة السريعة، نفس البرومبت، موديل أقوى. مفيش رسالة خطأ للمستخدم: لو فشل نسيب السريع زي ما هو.
+  X.readPermitStrong = async function (dataUrl) {
+    const raw = String(dataUrl == null ? '' : dataUrl), k = raw.indexOf(',');
+    const b64 = k > -1 ? raw.slice(k + 1) : raw;
+    if (!b64 || !window.Vision || !Vision.key()) return null;
+    const ctl = new AbortController(), tm = setTimeout(() => { try { ctl.abort(); } catch (x) { } }, 60000);
+    const urlOf = m => 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(m) + ':generateContent';
+    const body = JSON.stringify({ contents: [{ parts: [{ text: PPROMPT }, { inline_data: { mime_type: 'image/jpeg', data: b64 } }] }], generationConfig: { temperature: 0, responseMimeType: 'application/json' } });
+    let r = null;
+    try {
+      for (const m of STRONG_M) {
+        r = await fetch(urlOf(m), { method: 'POST', signal: ctl.signal, headers: { 'Content-Type': 'application/json', 'x-goog-api-key': Vision.key() }, body });
+        if (r.ok) break;
+        // مشغول → الموديل اللي بعده. 400/404 → المفتاح مش متاح له، منحاولش تاني.
+        if (!(r.status === 429 || r.status >= 500)) break;
+      }
+    } catch (x) { clearTimeout(tm); return null; }
+    clearTimeout(tm);
+    if (!r || !r.ok) return null;
+    try {
+      const j = await r.json(), p = (((j.candidates || [])[0] || {}).content || {}).parts;
+      if (!p || !p[0]) return null;
+      return X.parsePermit(p[0].text);
+    } catch (x) { return null; }
+  };
+  // الدمج: السريع اللي قراه صح بيفضل، والأقوى بيكمّل الناقص والمعلّم والعربي بس.
+  X.psMerge = function (fast, strong) {
+    if (!fast) return strong;
+    if (!strong) return fast;
+    const out = JSON.parse(JSON.stringify(fast));
+    out.fl = out.fl || {};
+    ['doc_date', 'customer', 'driver', 'vehicle_no', 'vehicle_note', 'eq_description'].forEach(k => {
+      if ((!out[k] || out.fl[k]) && strong[k] && !strong.fl[k]) { out[k] = strong[k]; delete out.fl[k]; }
+    });
+    const sl = strong.lines || [];
+    // الأقوى لقى بنود أكتر → السريع كان ناقص سطور: ناخد بنود الأقوى
+    if (sl.length > out.lines.length) out.lines = sl;
+    else sl.forEach((l, i) => {
+      const f = out.lines[i];
+      if (!f || !l) return;
+      const fd = String(f.description || '');
+      const bad = !fd || f.fl.description || hasArWord(fd);
+      if (bad && l.description && !hasArWord(l.description)) { f.description = l.description; delete f.fl.description; }
+      if (f.qty == null && l.qty != null) { f.qty = l.qty; delete f.fl.qty; }
+      if (!f.sn && l.sn) f.sn = l.sn;
+      if (!f.pn && l.pn) f.pn = l.pn;
+      if (!f.ar && l.ar) f.ar = l.ar;
+    });
+    return out;
+  };
+  // الباس التاني في الخلفية. لو الشاشة اتغيرت أو المستخدم صوّر صورة تانية، النتيجة بتترمي.
+  X.psImprove = async function (du) {
+    const mine = PS;
+    if (!mine || !du || mine.strong) return;
+    mine.strong = 1;
+    try {
+      const r2 = await X.readPermitStrong(du);
+      if (!r2 || PS !== mine) return;
+      if (!X.psWeak(r2) || X.psScore(r2) > X.psScore(PS.r)) {
+        PS.r = X.psMerge(PS.r, r2);
+        try { PT.strong = 1; } catch (e) { }
+      }
+    } catch (e) { }
+    if (PS === mine) { PS.pending = 0; PS.strong = 0; try { X.ptTick(); } catch (e) { } renderPS(); }
+  };
   // v470: قص جزء من الصورة بدقتها الأصلية (من غير تصغير)
   // v480: maxW/q اختياريين: القص بيطلع بعرض أقل وWebP (نفس الوضوح، نص الحجم) — الرفع بقى أسرع بكتير
   X.crop = function (dataUrl, y0, y1, maxW, q) {
@@ -1088,10 +1200,10 @@ const bestCode = list => {
   const PLINES = 'You read the TABLE OF ITEMS of a photo of a paper warehouse permit from an oilfield equipment store. Return ONLY JSON: {"lines":[{"description":"","desc_ar":"","qty":number,"unit":"","sn":"","pn":"","unclear":["names among description, qty, sn, pn that are blurry or doubtful"]}]}. Read every item line in order, exactly as it is written, including the sizes and dimensions written under an item name (put them in the same item description on a second line). A line with only S/N or M.N or M.W or MODEL belongs to the item above it: put the value in sn or pn and do not create a new line. Write every description in ENGLISH using the technical terms of an oilfield equipment store; the only word that stays Arabic is تالف. desc_ar is the same description exactly as written on the paper in Arabic in logical reading order. qty is the number in the quantity column; if that column is empty but the unit says عدد or No, use 1. Never invent a value: if something is not readable leave it empty and add it to that line unclear list.';
 
   // ---------- v480: قياس كل مرحلة في قراءة الإذن (مؤقت، بيتشال بعد ما نعرف الأرقام) ----------
-  const PT = { t0: 0, prep: 0, crop: 0, kb: 0, calls: [], parse: 0, done: 0, iv: 0, file: 0, gloss: 0, body: 0 };
+  const PT = { t0: 0, prep: 0, crop: 0, kb: 0, calls: [], parse: 0, done: 0, iv: 0, file: 0, gloss: 0, body: 0, strong: 0 };
   X.ptMark = function (k, ms) { PT[k] = Math.round(ms); X.ptTick(); };
   X.ptReset = function () {
-    PT.t0 = performance.now(); PT.prep = 0; PT.crop = 0; PT.kb = 0; PT.calls = []; PT.parse = 0; PT.done = 0; PT.file = 0; PT.gloss = 0; PT.body = 0;
+    PT.t0 = performance.now(); PT.prep = 0; PT.crop = 0; PT.kb = 0; PT.calls = []; PT.parse = 0; PT.done = 0; PT.file = 0; PT.gloss = 0; PT.body = 0; PT.strong = 0;
     if (PT.iv) { clearInterval(PT.iv); PT.iv = 0; }
     PT.iv = setInterval(X.ptTick, 250);
   };
@@ -1108,6 +1220,7 @@ const bestCode = list => {
     PT.calls.forEach((c, i) => p.push((PT.calls.length > 1 ? 'قراءة' + (i + 1) : 'قراءة') + ' ' + s(c)));
     if (PT.parse) p.push('ترتيب ' + s(PT.parse));
     if (PT.path) p.push(PT.path);
+    if (PT.strong) p.push('تحسين عربي');
     p.push((PT.done ? 'الإجمالي ' : 'لسه ') + s(PT.done || (performance.now() - PT.t0)));
     return p.join(' · ');
   };

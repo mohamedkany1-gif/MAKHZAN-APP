@@ -86,6 +86,68 @@
     const m2 = String(s).trim().match(/^(\d{4})-(\d{2})-(\d{2})/); return m2 ? m2[0] : null;
   };
   U.today = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+  // v491: قص الورقة من الخلفية + ضغط لحد سقف حجم معيّن، بأقل شغل ممكن على الموبايل.
+  // الخطوات: مسح سريع ٢٤٠ بكسل يلاقي حدود الورقة، قص، تكبير لعرض ثابت، ضغطة WebP واحدة.
+  // لو الورقة مالية الصورة (زي صور محمد) مفيش قص خالص ونطلع نفس صورة v460 بالظبط.
+  U.cropPaper = function (file, maxW, capKb) {
+    maxW = maxW || 1600;
+    const cap = (capKb || 100) * 1024;
+    return new Promise((res, rej) => {
+      const url = URL.createObjectURL(file), im = new Image();
+      im.onload = () => {
+        try {
+          const W0 = im.naturalWidth, H0 = im.naturalHeight;
+          // ١) حدود الورقة على نسخة ٢٤٠ بكسل (شغل ميكروثانية)
+          const sw = 240, sh = Math.max(1, Math.round(H0 / W0 * sw));
+          const sc = document.createElement('canvas'); sc.width = sw; sc.height = sh;
+          const sx = sc.getContext('2d'); sx.drawImage(im, 0, 0, sw, sh);
+          const px = sx.getImageData(0, 0, sw, sh).data;
+          let max = 0; const lum = new Uint8Array(sw * sh);
+          for (let i = 0, p2 = 0; i < px.length; i += 4, p2++) {
+            const l = (px[i] * 0.299 + px[i + 1] * 0.587 + px[i + 2] * 0.114) | 0;
+            lum[p2] = l; if (l > max) max = l;
+          }
+          const thr = Math.max(90, Math.round(max * 0.62));
+          let x0 = sw, y0 = sh, x1 = -1, y1 = -1, cnt = 0;
+          for (let y = 0; y < sh; y++) for (let x = 0; x < sw; x++) {
+            if (lum[y * sw + x] >= thr) { cnt++; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+          }
+          let cx = 0, cy = 0, cw = W0, ch = H0;
+          if (cnt > sw * sh * 0.12 && x1 > x0 && y1 > y0) {
+            const bw = x1 - x0 + 1, bh = y1 - y0 + 1;
+            // الورقة مالية ٩٢٪ من الصورة → مفيش فايدة من القص، نسيبها زي ما هي
+            if (!(bw >= sw * 0.92 && bh >= sh * 0.92)) {
+              const mx = bw * 0.03, my = bh * 0.03, kx = W0 / sw, ky = H0 / sh;
+              const ax = Math.max(0, Math.round((x0 - mx) * kx)), ay = Math.max(0, Math.round((y0 - my) * ky));
+              const aw = Math.min(W0 - ax, Math.round((bw + 2 * mx) * kx)), ah = Math.min(H0 - ay, Math.round((bh + 2 * my) * ky));
+              // قص غريب (أقل من ٣٥٪ من الصورة) = منقبلوش
+              if (aw >= W0 * 0.35 && ah >= H0 * 0.35) { cx = ax; cy = ay; cw = aw; ch = ah; }
+            }
+          }
+          // ٢) كانفس واحد بالحجم النهائي: أطول ضلع = maxW، والتكبير مقفول عند ×٢٫٥
+          const k = Math.min(maxW / Math.max(cw, ch), 2.5);
+          const cw2 = Math.max(1, Math.round(cw * k)), ch2 = Math.max(1, Math.round(ch * k));
+          const c = document.createElement('canvas'); c.width = cw2; c.height = ch2;
+          const x2 = c.getContext('2d'); x2.fillStyle = '#fff'; x2.fillRect(0, 0, cw2, ch2);
+          x2.drawImage(im, cx, cy, cw, ch, 0, 0, cw2, ch2);
+          // ٣) ضغطة واحدة WebP (نفس طريق v460) + محاولة تانية أرخص لو عدّى السقف
+          const enc = (t, q) => new Promise(r => c.toBlob(b => r(b), t, q));
+          const done = b => { URL.revokeObjectURL(url); b ? res(b) : rej(new Error('الصورة كبيرة')); };
+          enc('image/webp', 0.9).then(b => {
+            if (b && b.type !== 'image/webp') b = null;             // المتصفح مش بيدعم webp
+            const first = b ? Promise.resolve(b) : enc('image/jpeg', 0.85);
+            return first.then(b1 => {
+              if (!b1) return done(null);
+              if (b1.size <= cap) return done(b1);
+              return enc(b1.type === 'image/webp' ? 'image/webp' : 'image/jpeg', 0.6).then(b2 => done(b2 && b2.size < b1.size ? b2 : b1));
+            });
+          }).catch(e => { URL.revokeObjectURL(url); rej(e); });
+        } catch (e) { URL.revokeObjectURL(url); rej(e); }
+      };
+      im.onerror = () => { URL.revokeObjectURL(url); rej(new Error('الصورة مش بتفتح')); };
+      im.src = url;
+    });
+  };
   U.resizeImage = function (file, max, q) {
     return new Promise((res, rej) => {
       const img = new Image(), url = URL.createObjectURL(file);

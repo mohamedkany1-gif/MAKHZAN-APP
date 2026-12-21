@@ -353,7 +353,7 @@
       + '<b>صوّر الصنف</b><i>الكاميرا بتفتح على طول</i></label>';
     const shotBlock = '<div class=pwx-shot><img src="' + ST.img + '"><i class="pwx-c tl"></i><i class="pwx-c tr"></i><i class="pwx-c bl"></i><i class="pwx-c br"></i></div>'
       + (ST.busy ? '<div class=pwx-row><span class=pwx-sp></span><span class=pwx-tx id=vbusy>' + (ST.busyMsg || 'يقرا الصورة') + ' ... ٠ ث</span><em class=pwx-pct id=vpct>٪' + pct + '</em></div><div class=pwx-bar><i id=vbar style="width:' + pct + '%"></i></div>' : '');
-    h.setPage(h.top('صوّر وعرّف', 'صوّر الصنف وهو يقولك ده إيه وبيستخدم في إيه') + `
+    h.setPage(h.top('صوّر وعرّف', 'صوّر الصنف وهو يقولك ده إيه وبيستخدم في إيه', "A.go('#/home')") + `
 <div class=scn>${stepsHtml}<div class=pwx-card>
 ${ST.img ? '' : '<div class=pwx-ttl>اختار طريقة الصورة</div><div class=pwx-seg>' + FL.map(([k, l]) => `<button class="pwx-sg${(ST.focus || 'full') === k ? ' on' : ''}" onclick="Vision.focus('${k}')">${l}</button>`).join('') + '</div>'}
 ${ST.img ? shotBlock : camTile}
@@ -366,11 +366,12 @@ ${ST.err ? `<div class="msg bad">${e(ST.err)}</div>` : ''}
 ${V.localHtml()}${V.exHtml()}${V.libHtml()}${V.teachHtml()}
 ${(ST.read || has || noKey || ST.rate) ? `<div class=fls><div class=ttl>${ST.read ? 'اللي اتقرا' : 'الأرقام'} <span>الفاضي مش واضح ومش بنخمنه</span></div>${FIELDS.map(row).join('')}
 <div class=acts><button class=btn onclick="Vision.doMatch()">طابق مع المخزن</button>${noKey ? '' : '<button class="btn sec" onclick="Vision.web()">' + (ST.webBusy ? '... بدوّر' : 'دوّر على الإنترنت') + '</button>'}</div></div>` : ''}
-${V.webHtml()}${V.actHtml()}${V.listHtml()}</div>`, 'home');
+${V.webHtml()}${V.actHtml()}${V.listHtml()}<input type=file id=vcamx accept="image/*" capture=environment hidden onchange="Vision.pick(this)"></div>`, 'home');
   };
   V.focus = k => { ST.focus = k; V.render(); };
   V.actHtml = () => (ST.read || FIELDS.some(([k]) => ST.f[k].v)) ? `<div class=acts2><button class="btn" onclick="Vision.again()">إعادة التصوير</button><button class="btn red" onclick="Vision.addList()">إضافة للقائمة</button></div>` : '';
-  V.again = () => { const a = document.getElementById('vcam'); if (a) a.click(); };
+  // v492: زرار «إعادة التصوير» كان بيدوّر على input الكاميرا اللي بيتشال بعد أول صورة، فمكانش بيعمل حاجة
+  V.again = () => { const a = document.getElementById('vcamx') || document.getElementById('vcam'); if (a) a.click(); };
   V.list = [];
   V.addList = () => { const f = ST.f, nm = (f.name.v || f.item_type.v || '').trim(); if (!nm) return alert('اكتب الاسم أو النوع الأول.'); const m = ST.res && ST.res.find && ST.res.find(x => x.ok); V.list.push({ description: [nm, f.model.v].filter(Boolean).join(' '), sn: f.serial.v || '', pn: f.part_no.v || '', qty: 1, item_id: '' }); H().toast('اتضاف للقائمة (' + V.list.length + ')'); V.render(); };
   V.clearListAsk = () => A.askOnce('مسح القايمة', 'سيتم حذف كل الأصناف في القايمة المؤقتة.', () => Vision.clearList());
