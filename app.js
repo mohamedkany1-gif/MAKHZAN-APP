@@ -1,5 +1,5 @@
 (function () {
-  window.APP_VER = 'v513';
+  window.APP_VER = 'v516';
   const e = U.e, app = document.getElementById('app');
   const S = { items: [], ids: [], docs: [], lines: [], settings: {}, F: null, filter: 'all', q: '', iq: '', itype: '', sq: '', tplOpen: false };
   const A = window.A = window.A || {};
@@ -458,7 +458,7 @@
       if (h[0] === 'scan') return window.Vision ? Vision.scan() : home();
       if (h[0] === 'sn') return snPage();
       if (window.Extras && Extras.has(h[0])) return Extras.go(h);
-      if (h[0] === 'settings') return settings();
+      if (h[0] === 'settings') { const _o = settings(); setTimeout(() => { try { A.cacheSize(); } catch (x) { } }, 60); return _o; }
       return home();
     } catch (x) { console.error(x); app.innerHTML = '<div class=card>حصلت مشكلة في الشاشة: ' + e(x.message) + '</div>' + nav('home'); }
   }
@@ -543,7 +543,7 @@
     try {
       const t = String(msg || '');
       if (ERR_NOISE.test(t)) return;
-      errLog({ t: t.slice(0, 300), at: new Date().toISOString() });
+      errLog({ t: t.slice(0, 300), at: new Date().toISOString(), v: String(window.APP_VER || '') });
       try { console.warn('[app error]', t); } catch (x) { }
     } catch (x) { }
   };
@@ -553,7 +553,7 @@
       try {
         if (ev && ev.filename) {
           const a = JSON.parse(localStorage.getItem('sg_errlog') || '[]');
-          a.unshift({ t: String(msg).slice(0, 200), where: String(ev.filename).split('/').pop() + ':' + ev.lineno + ':' + ev.colno, at: new Date().toISOString() });
+          a.unshift({ t: String(msg).slice(0, 200), where: String(ev.filename).split('/').pop() + ':' + ev.lineno + ':' + ev.colno, at: new Date().toISOString(), v: String(window.APP_VER || '') });
           localStorage.setItem('sg_errlog', JSON.stringify(a.slice(0, 10)));
         }
       } catch (x) { }
@@ -1420,7 +1420,7 @@ ${resumeCard}
     const trashBar = (S.trashOpen && S.trashOpen === d.id) ? `<div class=card style="border:1.5px solid #F59E0B;background:#FFF8E7;margin:12px 14px 0"><div class=sm>الإذن ده في السلة. تقدر تعدله أو ترجّعه.</div><button class="btn sm" style="margin-top:6px" onclick="A.undel('documents','${d.id}')">استعادة الإذن</button></div>` : '';
     const _loc = d.doc_type === 'extwh' ? (U.exwhName(d.wo_type) || '') : '';
     setPage(top((d.isNew ? 'إذن جديد · ' : 'تعديل · ') + dt.ar + (_loc ? ' · ' + _loc : ''), 'كل حاجة تتعدل بعد الحفظ', 'A.closeDoc()') + `${draftBar}${trashBar}${Extras.banner()}${d.isNew && !(Extras.flags) ? `<div class=qrb style="margin:12px 14px 0" onclick="A.psFor('${d.doc_type}')"><i>${'<svg viewBox="0 0 24 24" fill=none stroke=currentColor stroke-width=1.8 stroke-linecap=round stroke-linejoin=round><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx=12 cy=13 r=3.5 /></svg>'}</i><span>املا الإذن من صورة الورقة</span></div>` : ''}
-<div class=card><div class=row><div><label>رقم الإذن (NO)</label><input value="${e(d.doc_no)}" oninput="A.f('doc_no',this.value)" ${d.doc_type === 'pr' ? '' : 'inputmode=numeric'}></div><div><label>السنة</label><input value="${e(d.doc_year)}" oninput="A.f('doc_year',this.value)" inputmode=numeric></div></div>
+<div class=card><div class=row><div><label>رقم الإذن (NO)</label><input value="${e(d.doc_no)}" oninput="A.f('doc_no',this.value);A.chkNo()" ${d.doc_type === 'pr' ? '' : 'inputmode=numeric'}></div><div><label>السنة</label><input value="${e(d.doc_year)}" oninput="A.f('doc_year',this.value)" inputmode=numeric></div></div><div id=nodup></div>
 <div class=row><div><label>رقم السيستم (تكتبه بنفسك)</label><input placeholder="اتركه فاضي" value="${e(d.sys_no || '')}" oninput="A.f('sys_no',this.value)"></div><div><label>التاريخ</label><input class="${Extras.fl('doc_date').trim()}" type=date value="${e(d.doc_date || '')}" oninput="A.f('doc_date',this.value)"></div></div>
 <label>الموقع</label><div class="sfld"><input id=siteinp class="${Extras.fl('site').trim()}" value="${e(d.site || '')}" placeholder="اكتب اسم الموقع أو دوس السهم" autocomplete=off oninput="A.siteType(this.value)" onfocus="A.siteOpen()"><span class="sfld-a" onclick="A.siteTog()">▾</span></div><div id=sitelist class=slist></div>
 <label>${d.doc_type === 'return' ? 'من (العميل / الجهة)' : 'العميل'}</label><input class="${Extras.fl('customer').trim()}" value="${e(d.customer || '')}" oninput="A.f('customer',this.value)">
@@ -1432,6 +1432,7 @@ ${(d.doc_type === 'extwh' || String(d.warehouse_name || '').indexOf('خارجي'
 <div class=hd style="margin-top:8px"><span>الإجمالي</span><span class=mtot id=tot>${Sheet.totals(F.lines) || 0}</span></div><div class=sm id=words>${e(U.tafqeet(Sheet.totals(F.lines)))} فقط · قطعة لا غير</div></div>
 ${nameCard(d, T)}<div class=card><b>صورة الورقة الأصلية</b><div style="margin-top:6px">${d.photo_path ? `<img class=ph data-p="${e(d.photo_path)}">` : '<div class=sm>مفيش صورة</div>'}</div><input type=file accept="image/*" capture=environment style="margin-top:6px" onchange="A.docPhoto(this)"></div>
 <button class=btn id=saveBtn onclick="A.saveDoc()">حفظ</button><button class="btn sec" onclick="A.backFromDoc()">رجوع</button>`, 'docs');
+    try { setTimeout(() => { try { A.chkNo(); } catch (x) { } }, 30); } catch (x) { }
     if (keep) window.scrollTo(0, _y);
   }
   const prOther = l => !!l.prn || (l.pr && l.pr !== 'S.B' && l.pr !== 'W.H');
@@ -2168,10 +2169,41 @@ ${qtyRow(l, i)}
   };
   // زرار الحفظ بيقفل لحد ما الكتابة تخلص (نفس الزرار، من غير أي تغيير في الشكل)
   const saveBtnBusy = on => { try { const b = document.getElementById('saveBtn'); if (b) b.disabled = !!on; } catch (x) { } };
+  // v515: رقم الإذن فريد على كل الأنواع (المحذوف في السلة مش بياخد الرقم)
+  const noNorm = v => String(v == null ? '' : v).trim();
+  function noDup(no, selfId) {
+    const n = noNorm(no); if (!n) return null;
+    const list = (S.docs || []).filter(d => !d.deleted_at && d.id !== selfId && noNorm(d.doc_no) === n);
+    return list.length ? list[0] : null;
+  }
+  function noFree(no, selfId) {
+    const digits = String(no == null ? '' : no).replace(/[^\d]/g, '');
+    if (!digits) return '';
+    let x = parseInt(digits, 10) || 0;
+    for (let i = 0; i < 5000; i++) { x++; const s = String(x); if (!noDup(s, selfId)) return s; }
+    return '';
+  }
+  A.chkNo = () => {
+    const box = document.getElementById('nodup'); if (!box) return;
+    const F = S.F; if (!F || !F.doc) { box.innerHTML = ''; return; }
+    const d = F.doc, hit = noDup(d.doc_no, d.id);
+    const sb = document.getElementById('saveBtn');
+    if (!hit) { box.innerHTML = ''; try { if (sb) sb.disabled = false; } catch (x) { } return; }
+    const dt = (U.DOC_TYPES && U.DOC_TYPES[hit.doc_type]) || {};
+    const free = noFree(d.doc_no, d.id);
+    box.innerHTML = '<div class="card" style="margin-top:8px;border:1.5px solid #F59E0B;background:#FFF8E7;padding:10px 12px">'
+      + '<div style="font-weight:800;font-size:13.5px;color:#B45309">الرقم ده مش متاح — معمول بيه إذن قبل كده</div>'
+      + '<div class="sm" style="margin-top:4px">' + e(dt.title || dt.ar || 'إذن') + (hit.doc_date ? ' · ' + e(U.fmtDate(hit.doc_date)) : '') + (hit.doc_year ? ' · ' + e(String(hit.doc_year)) : '') + '</div>'
+      + (free ? '<button class="btn sm" style="margin-top:8px" onclick="A.useNo(\'' + free + '\')">استخدم الرقم ' + e(free) + '</button>' : '')
+      + '</div>';
+    try { if (sb) sb.disabled = true; } catch (x) { }
+  };
+  A.useNo = v => { try { S.F.doc.doc_no = String(v); renderForm(true); } catch (x) { } try { A.chkNo(); } catch (x) { } };
   A.saveDoc = () => guard(async () => {
     const F = S.F, d = Object.assign({}, F.doc); const isNew = !!d.isNew; delete d.isNew; const dk = Draft.key(F);
     d.doc_year = parseInt(d.doc_year) || new Date().getFullYear(); d.doc_no = String(d.doc_no || '').trim();
     if (!d.doc_no) { if (!confirm('رقم الإذن فاضي. تحفظه كمسودة بدون رقم؟')) return; }
+    else { const _dup = noDup(d.doc_no, d.id); if (_dup) { try { A.chkNo(); } catch (x) { } const _t = ((U.DOC_TYPES && U.DOC_TYPES[_dup.doc_type]) || {}).title || 'إذن'; alert('الرقم ده مش متاح — معمول بيه إذن قبل كده\n' + _t + (_dup.doc_date ? ' · ' + U.fmtDate(_dup.doc_date) : '')); return; } }
     const lines = F.lines.filter(l => (l.description || '').trim() || l.sn);
     if (!lines.length) return alert('ضيف بند واحد على الأقل.');
     const nameMap = new Map((S.items || []).map(i => [U.norm(i.name), i.id]));
@@ -2542,9 +2574,9 @@ ${window.Vision ? Vision.settingsCard() : ''}
 <input id=trq placeholder="ابحث برقم الإذن أو النوع أو العميل" oninput="A.trq(this.value)" style="margin-bottom:8px">
 <div id=trlist style="max-height:52vh;overflow:auto;-webkit-overflow-scrolling:touch;border:1px solid #eef1f6;border-radius:12px;padding:2px 6px">${trashList(dd, di, de, S.trq || '', S.trN || 300)}</div></div>
 
-<div class=card style="text-align:center"><b>عن البرنامج</b><div class=sm style="margin:6px 0">MAKHZAN ERP · الإصدار 75 · بناء ${e(window.APP_VER || '')}</div><img src="sig.png" alt="توقيع" style="width:200px;max-width:72%;height:auto;display:block;margin:10px auto 2px"><div class=sm>توقيع المسؤول</div><div class=sm style="margin-top:8px;color:#8a94a6">برنامج المخزن · نسخة الموبايل · 2026</div>${(function(){try{const a=JSON.parse(localStorage.getItem('sg_errlog')||'[]');if(!a.length)return '';const e0=a[0]||{};return `<div class=sm dir=auto style="margin-top:10px;font-size:11px;color:#9AA6B2;word-break:break-all">آخر خطأ: ${e0.where?e0.where+' — ':''}${String(e0.t||'').slice(0,120)}</div>`;}catch(x){return '';}})()}</div>
+<div class=card style="text-align:center"><b>عن البرنامج</b><div class=sm style="margin:6px 0">MAKHZAN ERP · الإصدار 75 · بناء ${e(window.APP_VER || '')}</div><img src="sig.png" alt="توقيع" style="width:200px;max-width:72%;height:auto;display:block;margin:10px auto 2px"><div class=sm>توقيع المسؤول</div><div class=sm style="margin-top:8px;color:#8a94a6">برنامج المخزن · نسخة الموبايل · 2026</div></div>
 <div class=card><b>الحفظ التلقائي للمسودات</b><div class=sm style="margin:4px 0">أي إذن جديد بيتحفظ لوحده على الموبايل وانت بتكتب، من غير نت. لو البرنامج اتقفل أو النت قطع، تفتحه تاني وتلاقي زرار يرجّعك لنفس النقطة.</div><div class=ln>الحالة: <b>${Draft.on() ? 'شغال' : 'متوقف'}</b><button class="btn sm ${Draft.on() ? 'sec' : ''}" style="float:left;margin:0" onclick="A.draftToggle()">${Draft.on() ? 'إيقاف' : 'تشغيل'}</button></div>${Draft.list().length ? `<div class=sm style="margin-top:6px">مسودات محفوظة دلوقتي: ${Draft.list().length}</div>` : '<div class=sm style="margin-top:6px">مفيش مسودات محفوظة دلوقتي.</div>'}</div>
-${DB.mode === 'cloud' ? '<div class=card><button class="btn sm sec" onclick="A.chgPw()">تغيير كلمة السر</button></div>' : ''}`; setPage(A.acctPage(cards), 'settings');
+`; setPage(A.acctPage(cards), 'settings');
   }
   A.syncNow = () => guard(async () => {
     toast('جارٍ رفع اللي مستني على السيرفر…', 8000);
@@ -2587,7 +2619,22 @@ ${DB.mode === 'cloud' ? '<div class=card><button class="btn sm sec" onclick="A.c
     return `<div class=top><h1>حسابي</h1></div>
 <div class=acp><div class=acn>${e(ownerName())}</div><div class=acm>${cloud ? e((DB.user || {}).email || "") : 'مدير المخزن · نسخة تجريبية على الموبايل'}</div><div class=acpill>المخزن الرئيسي</div></div>
 <div class=acg>${rows}</div>${by.other || ''}
-<div class=aclo><button onclick="A.logout()">${AI.out}<span>تسجيل خروج</span></button></div><div style="text-align:center;margin:14px 0 4px;font-size:12px;color:#8a93a6" onclick="A.navLogPage()">نسخة ${e(window.APP_VER || '')}</div>`;
+<div class=aclo style="display:flex;gap:10px;align-items:stretch">${DB.mode === 'cloud' ? '<button onclick="A.chgPw()" style="flex:1;justify-content:center;background:#fff;color:#0F1B2D;border:1px solid #CBD3DF;padding:12px 10px;font-size:13.5px">تغيير كلمة السر</button>' : ''}<button onclick="A.logout()" style="flex:1;justify-content:center;padding:12px 10px;font-size:13.5px">${AI.out}<span>تسجيل خروج</span></button></div><div id=cachesz style="text-align:center;margin:12px 0 0;font-size:12px;color:#8a93a6">الكاش المحلي: …</div><div style="text-align:center;margin:6px 0 4px;font-size:12px;color:#8a93a6" onclick="A.navLogPage()">نسخة ${e(window.APP_VER || '')}</div>`;
+  };
+  // v514: مساحة الكاش اللي التطبيق واخدها فعلاً على التليفون (رقم حقيقي من المتصفح)
+  A.errClear = () => { try { localStorage.removeItem('sg_errlog'); } catch (x) { } try { const b = document.getElementById('errbox'); if (b) b.remove(); } catch (x) { } };
+  A.cacheSize = async () => {
+    const fmt = b => b >= 1048576 ? (b / 1048576).toFixed(1) + ' ميجا' : (b >= 1024 ? Math.round(b / 1024) + ' كيلو' : Math.max(0, Math.round(b || 0)) + ' بايت');
+    let bytes = 0;
+    try { if (navigator.storage && navigator.storage.estimate) { const e = await navigator.storage.estimate(); bytes = (e && e.usage) ? e.usage : 0; } } catch (x) { }
+    if (!bytes) {
+      // احتياطي: مجموع النصوص المحفوظة في localStorage + IDB
+      try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i) || ''; const v = localStorage.getItem(k) || ''; bytes += (k.length + v.length) * 2; } } catch (x) { }
+      try { for (const k of ['tblcache', 'extitems', 'sg_boot_cache', 'offq']) { const raw = await DB.kvGet(k); if (raw) bytes += String(raw).length * 2; } } catch (x) { }
+    }
+    const el = document.getElementById('cachesz');
+    if (el) el.textContent = 'الكاش المحلي: ' + fmt(bytes);
+    return bytes;
   };
   A.pickImport2 = () => document.getElementById('impf').click();
   A.tplToggle = () => { if (!S.tplOpen && !confirm('ده الجزء الثابت من ورقة سيجما. متأكد إنك عايز تعدله؟')) return; S.tplOpen = !S.tplOpen; settings(); };
