@@ -1,5 +1,5 @@
 (function () {
-  window.APP_VER = 'v508';
+  window.APP_VER = 'v510';
   const e = U.e, app = document.getElementById('app');
   const S = { items: [], ids: [], docs: [], lines: [], settings: {}, F: null, filter: 'all', q: '', iq: '', itype: '', sq: '', tplOpen: false };
   const A = window.A = window.A || {};
@@ -1427,7 +1427,7 @@ ${resumeCard}
 ${d.doc_type === 'wo' ? '' : `<label>${d.doc_type === 'return' ? 'الى' : d.doc_type === 'pr' ? 'بيان (Description)' : 'بيان المعدة / العهدة'}</label><input class="${Extras.fl('eq_description').trim()}" value="${e(d.eq_description || '')}" oninput="A.f('eq_description',this.value)">`}</div>
 <datalist id=inames>${names}</datalist>
 <div class=card><div class=hd><b>البنود</b><span class=sm id=cnt>${F.lines.length} بند</span></div><div id=lines>${F.lines.map(lineHTML).join('')}</div>
-<button class="btn sm" onclick="A.pickStore()">${(d.doc_type === 'extwh' || String(d.warehouse_name || '').indexOf('خارجي') >= 0) ? '+ من المخزن الخارجي' : '+ من المخزن'}</button><button class="btn sm sec" onclick="A.addLine()">+ بند يدوي</button><button class="btn sm sec" onclick="A.pasteLines()">لصق قائمة</button>
+${(d.doc_type === 'extwh' || String(d.warehouse_name || '').indexOf('خارجي') >= 0) ? `<button class="btn sm" onclick="A.pickStore('ext')">+ من المخزن الخارجي</button>` : `<button class="btn sm" onclick="A.pickStore('main')">+ من المخزن</button><button class="btn sm" onclick="A.pickStore('ext')">+ من المخزن الخارجي</button>`}<button class="btn sm sec" onclick="A.addLine()">+ بند يدوي</button><button class="btn sm sec" onclick="A.pasteLines()">لصق قائمة</button>
 <div id=pastebox></div>
 <div class=hd style="margin-top:8px"><span>الإجمالي</span><span class=mtot id=tot>${Sheet.totals(F.lines) || 0}</span></div><div class=sm id=words>${e(U.tafqeet(Sheet.totals(F.lines)))} فقط · قطعة لا غير</div></div>
 ${nameCard(d, T)}<div class=card><b>صورة الورقة الأصلية</b><div style="margin-top:6px">${d.photo_path ? `<img class=ph data-p="${e(d.photo_path)}">` : '<div class=sm>مفيش صورة</div>'}</div><input type=file accept="image/*" capture=environment style="margin-top:6px" onchange="A.docPhoto(this)"></div>
@@ -1650,15 +1650,26 @@ ${qtyRow(l, i)}
       const hit = sns.filter(x => snN(x).indexOf(n) >= 0);
       // كمان البارت نمبر: المعدة اللي ملهاش سريال بتتلاقى بالـPN اللي على الملصق
       const pnHit = n.length >= 3 && snN(r.part_no || '').indexOf(n) >= 0;
-      if (hit.length || pnHit) out.push({ k: 'eq', id: r.id, name: (r.name_ar || '') + (r.name_en ? ' - ' + r.name_en : ''), desc: PDESC(r), sn: hit[0] || '', pn: r.part_no || '', ph: r.photo_path || '' });
+      if (hit.length || pnHit) out.push({ k: 'eq', id: r.id, name: (r.name_ar || '') + (r.name_en ? ' - ' + r.name_en : ''), desc: PDESC(r), sn: hit[0] || '', pn: r.part_no || '', ph: r.photo_path || '', src: 'رئيسي' });
     });
     (S.items || []).forEach(i => {
       if (i.deleted_at) return;
       const ids = (S.ids || []).filter(x => x.item_id === i.id && x.kind === 'SN').map(x => x.value);
       const hit = ids.filter(x => snN(x).indexOf(n) >= 0);
       const pnHit = snN(i.part_no || '').indexOf(n) >= 0 && n.length >= 3;
-      if (hit.length || pnHit) out.push({ k: 'it', id: i.id, name: i.name || '', desc: i.description || i.name || '', sn: hit[0] || '', pn: i.part_no || '', ph: i.photo_path || '' });
+      if (hit.length || pnHit) out.push({ k: 'it', id: i.id, name: i.name || '', desc: i.description || i.name || '', sn: hit[0] || '', pn: i.part_no || '', ph: i.photo_path || '', src: 'رئيسي' });
     });
+    // v510: المخزن الخارجي كمان — نفس السريال/البارت، وكل نتيجة بيبان مصدرها (رئيسي / خارجي)
+    try {
+      const exs = (window.Extras && Extras.extItems) ? (Extras.extItems() || []) : [];
+      exs.forEach(it => {
+        if (!it || it.deleted_at) return;
+        const ser = String(it.serial || '');
+        const snHit = !!ser && snN(ser).indexOf(n) >= 0;
+        const pnHit = n.length >= 3 && snN(it.part_no || it.model || '').indexOf(n) >= 0;
+        if (snHit || pnHit) out.push({ k: 'ex', id: it.id, name: it.name_ar || '', desc: String(it.descr || it.name_ar || ''), sn: ser, pn: it.part_no || '', ph: it.photo_path || '', src: 'خارجي', site: String(it.site || '') });
+      });
+    } catch (x) { }
     return out.slice(0, 20);
   }
   const snIn = c => snCart().some(x => snN(x.sn || '') === snN(c.sn || '') && x.id === c.id);
@@ -1677,7 +1688,7 @@ ${qtyRow(l, i)}
     // مسح باركود لصنف مش موجود → الفورم يفتح لوحده والبرنامج يقرا الاسم من نفس اللقطة
     if (wasScan && !res.length && snN(SNS.q)) { A.snNew(true); return; }
     box.innerHTML = !snN(v) ? '' : (res.length
-      ? `<div class=card style="padding:8px 10px">${res.map((c, i) => `<div onclick="A.snPick(${i})" style="display:flex;align-items:center;gap:10px;padding:10px 4px;border-bottom:1px solid var(--line);cursor:pointer"><div style="flex:1;min-width:0"><b style="font-size:13.5px">${e(c.name)}</b><div class=sm style="font-size:11px;direction:ltr;text-align:right">${e(c.sn || c.pn || '')}</div></div><span style="font-size:16px;color:#9AA6B2">‹</span></div>`).join('')}</div>`
+      ? `<div class=card style="padding:8px 10px">${res.map((c, i) => `<div onclick="A.snPick(${i})" style="display:flex;align-items:center;gap:10px;padding:10px 4px;border-bottom:1px solid var(--line);cursor:pointer"><div style="flex:1;min-width:0"><b style="font-size:13.5px">${e(c.name)}</b><div class=sm style="font-size:11px;direction:ltr;text-align:right">${e(c.sn || c.pn || '')}</div><div style="margin-top:4px"><span class=chip style="margin:0;font-size:10.5px;padding:2px 8px;background:${c.src === 'خارجي' ? '#FFF3DC' : '#EEF2F7'};color:${c.src === 'خارجي' ? '#B26A00' : '#55606E'}">${e(c.src || 'رئيسي')}${c.site ? ' · ' + e(c.site) : ''}</span></div></div><span style="font-size:16px;color:#9AA6B2">‹</span></div>`).join('')}</div>`
       : `<div class=card><div class=sm style="text-align:center;padding:6px 0 10px">مفيش حاجة بالسريال/البارت ده في النظام</div><button class=btn style="margin:0" onclick="A.snNew(true)">سجّله كصنف جديد بالرقم ده</button></div>`);
   };
   A.snPick = i => { SNS.last = (SNS.multi || [])[i] || null; snPage(); };
@@ -1971,13 +1982,16 @@ ${qtyRow(l, i)}
     A.go('#/qr');
   };
 
-  A.pickStore = () => {
+  A.pickStore = (mode) => {
     PQ = '';
     // إذن المخازن الخارجية: البنود بتيجي من أصناف الخارجي بس، مش من المخزن الرئيسي
     const dd = (S.F && S.F.doc) || {};
-    const onlyExt = String(dd.doc_type || '') === 'extwh' || String(dd.warehouse_name || '').indexOf('خارجي') >= 0;
+    const isExtDoc = String(dd.doc_type || '') === 'extwh' || String(dd.warehouse_name || '').indexOf('خارجي') >= 0;
+    // v510: زرارين — «+ من المخزن» (رئيسي) و«+ من المخزن الخارجي» (خارجي بس)
+    const onlyExt = mode === 'ext' || isExtDoc;
+    const mainOnly = mode === 'main' && !isExtDoc;
     const eq = onlyExt ? [] : (S.equip || []).filter(r => !r.deleted_at);
-    const ext = (window.Extras && Extras.extItems) ? (Extras.extItems() || []) : [];
+    const ext = (mainOnly || !(window.Extras && Extras.extItems)) ? [] : (Extras.extItems() || []);
     const rows = [];
     eq.forEach(r => rows.push({ kind: 'eq', r, name: (r.name_ar || '') + (r.name_en ? ' - ' + r.name_en : ''), d: PDESC(r), sns: PSN(r) }));
     ext.forEach(r => rows.push({ kind: 'ext', r, name: r.name_ar || '', d: String(r.descr || r.name_en || r.name_ar || ''), sns: [] }));
@@ -2339,7 +2353,7 @@ ${others.length ? `<div class=card><b>نسخ تانية بنفس الرقم</b>$
         const neg = negAfter(d.doc_type, ls, id, true);
         if (neg.length) { alert('مش هينفع تمسح الإذن ده:\n\n' + neg.map(x => '• ' + x.name + ' — الرصيد هيبقى ' + x.net).join('\n') + '\n\nالإذن ده هو اللي بيسجل الدخول اللي بيغطي الصرف المسجل. سجّل دخول بديل الأول، وبعدها امسحه.'); return; }
         await DB.remove('documents', id); await reload(); toast('تم نقل الإذن إلى السلة'); A.go('#/docs');
-      })());
+      }));
   };
   A.importDoc = inp => guard(async () => {
     const f = inp.files[0]; if (!f) return; const r = await Sheet.parseDocXlsx(await f.arrayBuffer());
@@ -2434,7 +2448,7 @@ ${!i.isNew ? Extras.timeline(i) : ''}
   A.delItem = () => {
     const it = (IF && IF.item) || {};
     askCode('حذف الصنف', e(it.name || 'الصنف') + '<br>الحذف نهائي من قاعدة البيانات ومش هينفع ترجّعه.',
-      () => guard(async () => { await DB.remove('items', it.id); await reload(); toast('تم نقل الصنف إلى السلة'); A.go('#/items'); })());
+      () => guard(async () => { await DB.remove('items', it.id); await reload(); toast('تم نقل الصنف إلى السلة'); A.go('#/items'); }));
   };
 
   // ---------------- search ----------------
