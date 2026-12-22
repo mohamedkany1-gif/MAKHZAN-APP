@@ -870,7 +870,7 @@ const bestCode = list => {
     PS = PS || { img: '', busy: false, err: '', r: null, type: pt }; renderPS();
   }
   function renderPS() {
-    const has = window.Vision && Vision.key(), r = PS.r;
+    const has = window.Vision && Vision.keyOk && Vision.keyOk(), r = PS.r;
     page('تصوير ورقة إذن', 'بيقرا الورقة وبيجهز البنود. أنت اللي بتراجع وتحفظ', `<div class=psw>${has ? '' : '<div class=sm style="color:#ffc857;margin-bottom:8px" onclick="A.go(\'#/settings\')">مفيش مفتاح قراءة. دوس هنا وسجّله من الإعدادات (تمييز الصور)، أو اكتب البنود بإيدك.</div>'}<div class=psc><div class=psc-i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.6"/></svg></div><b class=psc-t>صوّر ورقة الإذن</b><div class=psc-s>الكاميرا بتفتح على طول، والبنود بتتقرا وتظهرلك تراجعها قبل الحفظ</div><label class=psc-b>افتح الكاميرا<input type=file accept="image/*" capture=environment hidden onchange="A.psPick(this)"></label></div><div class=psc2><label class=psc2-b><i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="8.5" cy="9.5" r="1.6"/><path d="M4 17l5-5 4 4 3-3 4 4"/></svg></i><span>صورة من الجهاز</span><input type=file accept="image/*" hidden onchange="A.psPick(this)"></label><button class=psc2-b onclick="A.go('#/doc/new/${PS.type}')"><i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4l10-10-4-4L4 16z"/><path d="M14 6l4 4"/></svg></i><span>إذن بإيدي</span></button></div>${PS.img ? `<div class="card" style="padding:8px"><img class=ph src="${PS.img}" style="height:auto"></div>` : ''}${PS.busy ? '<div class=card><span class=sk style="width:38%;height:13px;border-radius:7px"></span><span class=sk style="width:86%;height:16px;border-radius:8px;margin-top:12px"></span><span class=sk style="width:64%;height:16px;border-radius:8px;margin-top:8px"></span><span class=sk style="width:74%;height:16px;border-radius:8px;margin-top:8px"></span></div>' : ''}${(!PS.busy && PS.pending && r) ? '<div class=card><div class=sm>الورقة ظهرت — بيكمّل الحقول الناقصة في الخلفية <span id=pssec2 dir=ltr></span></div></div>' : ''}${PS.err ? `<div class=card><div class=sm style="color:#ff6b76">${e(PS.err)}</div>${(PS.du || PS.file) ? '<button class="btn sec sm" style="margin-top:8px" onclick="A.psRetry()">جرّب تاني على نفس الصورة</button>' : ''}</div>` : ''}</div>` +
       (r ? `<div class=card><div class=hd><b>اللي اتقرى</b><span class=sm>${r.lines.length} بند</span></div><label>نوع الإذن</label><select onchange="A.psType(this.value)">${Object.entries(U.DOC_TYPES).map(([k, v]) => `<option value="${k}"${PS.type === k ? ' selected' : ''}>${v.ar}</option>`).join('')}</select><div class=fgrid style="margin-top:12px"><div class="fb${r.fl.customer ? ' yl' : ''}"><small>العميل${r.fl.customer ? ' · مش واضح' : ''}</small><b>${e(r.customer || '—')}</b></div><div class="fb${r.fl.doc_date ? ' yl' : ''}"><small>التاريخ${r.doc_date ? (r.fl.doc_date ? ' · مش واضح' : '') : ' · اكتبه'}</small><b>${e(r.doc_date || 'اكتب التاريخ')}</b></div></div>${r.lines.map((l, k) => `<div class="ln${Object.keys(l.fl).length ? ' yl' : ''}"><b>${k + 1}.</b> ${(function (dd) { const p = String(dd).split('\n'); return '<bdi dir=auto>' + e(p[0]) + '</bdi>' + p.slice(1).map(x => '<div style="margin-top:2px"><bdi dir=auto>' + e(x) + '</bdi></div>').join(''); })(l.description || '(مش واضح، سيبناه فاضي)')}${(function (ar, dd) {
           if (!ar || ar === dd) return '';
@@ -897,7 +897,7 @@ const bestCode = list => {
     // الصورة بتظهر على طول من الملف نفسه؛ التصغير والقراءة بعد كده في الخلفية
     try { if (PS.url) URL.revokeObjectURL(PS.url); } catch (x) { }
     PS.url = URL.createObjectURL(f); PS.img = PS.url; PS.file = f; PS.r = null; PS.err = ''; PS.busy = false; renderPS();
-    if (!Vision.key()) { PS.err = 'الصورة اتاخدت. مفيش مفتاح قراءة، فمقدرتش أقرا البنود. سجّل المفتاح من الإعدادات، أو اكتب البنود بإيدك.'; renderPS(); return; }
+    if (!Vision.keyOk || !Vision.keyOk()) { PS.err = 'الصورة اتاخدت. ' + ((Vision.keyErr && Vision.keyErr()) || 'مفيش مفتاح قراءة — سجّله من الإعدادات.') + ' أو اكتب البنود بإيدك.'; renderPS(); return; }
     PS.busy = true; renderPS(); X.ptReset();
     try {
       // v498: نبعت الصورة الأصلية زي ما هي لو حجمها معقول — أعلى وضوح ممكن للخط
@@ -914,6 +914,7 @@ const bestCode = list => {
   });
   A.psRetry = () => G(async () => {
     if (!PS || PS.busy || (!PS.du && !PS.file)) return;
+    if (!window.Vision || !Vision.keyOk || !Vision.keyOk()) { PS.err = (window.Vision && Vision.keyErr) ? Vision.keyErr() : 'مفيش مفتاح قراءة — سجّله من الإعدادات.'; renderPS(); return; }
     PS.err = ''; PS.busy = true; renderPS(); X.ptReset();
     try {
       // v470: لو التصغير نفسه فشل قبل كده، نعيد بناء الصور من نفس الملف المصوّر — الصورة مش بتضيع
@@ -1092,7 +1093,7 @@ const bestCode = list => {
   // القراءة السريعة (flash-lite) هي الأساس ومش بتتغير. لو النتيجة طلعت ضعيفة، بنبعت نفس الصورة
   // مرة تانية لموديل أقوى في الخلفية، وبناخد منه بس اللي السريع سابه فاضي أو معلّم أو فيه عربي.
   // قراءة عادية = طلب واحد زي v492 بالظبط، مفيش أي وقت زيادة على الشاشة.
-  const STRONG_M = ['gemini-3.6-flash', 'gemini-3.5-flash'];
+  const STRONG_M = ['gemini-3.1-flash-lite', 'gemini-3.5-flash']; // v505: 3.6-flash مش بيرد
   const hasArWord = d => /[\u0600-\u06FF]/.test(String(d || '').replace(/تالف/g, ''));
   // درجة القراءة: كل خانة مقروءة وواضحة بتزوّد. بنقارن بيها السريع بالأقوى.
   X.psScore = function (r) {
@@ -1125,7 +1126,7 @@ const bestCode = list => {
   X.readPermitStrong = async function (dataUrl) {
     const raw = String(dataUrl == null ? '' : dataUrl), k = raw.indexOf(',');
     const b64 = k > -1 ? raw.slice(k + 1) : raw;
-    if (!b64 || !window.Vision || !Vision.key()) return null;
+    if (!b64 || !window.Vision || !Vision.keyOk || !Vision.keyOk()) return null;
     const ctl = new AbortController(), tm = setTimeout(() => { try { ctl.abort(); } catch (x) { } }, 60000);
     const urlOf = m => 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(m) + ':generateContent';
     const body = JSON.stringify({ contents: [{ parts: [{ text: PPROMPT }, { inline_data: { mime_type: 'image/jpeg', data: b64 } }] }], generationConfig: { temperature: 0, responseMimeType: 'application/json' } });
@@ -1251,6 +1252,9 @@ const bestCode = list => {
   X.ptKb = function (b) { if (b > PT.kb) PT.kb = b; };
   X.readPermit = async function (dataUrl) {
     try { await gEnsure(); } catch (x) { }   // v456: الملف بيوصل هنا بس، قبل التحويل
+    // v505: مفيش مفتاح أو شكله غلط؟ بنقف هنا برسالة عربي — مفيش أي طلب بيتكلم جوجل
+    if (!window.Vision || !Vision.keyOk) throw new Error('قارئ الورق مش محمّل — افتح البرنامج تاني.');
+    if (!Vision.keyOk()) throw new Error(Vision.keyErr());
     // مهلة: لو الخدمة ما ردّتش، القراءة توقف برسالة بدل ما الشاشة تفضل مستنية
     const ctl = new AbortController(), tm = setTimeout(() => { try { ctl.abort(); } catch (x) { } }, 45000);
     const BUSY = st => st === 429 || st === 500 || st === 502 || st === 503 || st === 504;
@@ -1270,7 +1274,7 @@ const bestCode = list => {
     const cur = (window.Vision && Vision.model) ? Vision.model() : 'gemini-3.5-flash-lite';
     // v501: السريع الأول. قبل كده كان بيجرّب الموديل التقيل الأول بمهلة ١٢ ثانية، ولو نجح كان ده الوقت
     // اللي محمد بيشوفه (٢٤.٨ ثانية في تجربته). التقيل بقى احتياطي بس لو السريع رفض.
-    const CHAIN = [cur, 'gemini-3.6-flash'].filter((m, i2, a) => m && a.indexOf(m) === i2);
+    const CHAIN = [cur, 'gemini-3.1-flash-lite'].filter((m, i2, a) => m && a.indexOf(m) === i2); // v505: الاحتياطي 3.6-flash كان ميت
     let r;
     try {
       for (const m of CHAIN) {
@@ -1300,7 +1304,8 @@ const bestCode = list => {
     if (!r.ok) {
       let m = ''; try { m = (await r.json()).error.message; } catch (x) { }
       if (BUSY(r.status)) throw new Error('جوجل مشغول دلوقتي (' + r.status + ') — جرّب تاني بعد لحظة');
-      throw new Error('الخدمة رجّعت خطأ ' + r.status + (m ? ': ' + m : '') + ' (الموديل: ' + Vision.model() + ')');
+      try { if (m) console.warn('[permit]', r.status, m); } catch (x2) { }
+      throw new Error((window.Vision && Vision.errAr) ? Vision.errAr(r.status, m) : 'القراءة ما تمتش — جرّب تاني');
     }
     const j = await r.json(), p = (((j.candidates || [])[0] || {}).content || {}).parts; if (!p || !p[0]) throw new Error('الرد فاضي');
     const _tp = performance.now();
@@ -2653,4 +2658,5 @@ ${jardPaper(false)}
   X.has = k => ['overdue', 'report', 'label', 'qr', 'pscan', 'jard', 'shapes', 'shelves', 'shelf', 'ident', 'ext'].includes(k);
   X.go = h => { stopCam(); if (h[0] === 'overdue') return overdue(); if (h[0] === 'report') return report(); if (h[0] === 'label') return label(h[1]); if (h[0] === 'qr') return qr(); if (h[0] === 'pscan') return pscan(); if (h[0] === 'jard') return jard(); if (h[0] === 'shapes') return shapes(); if (h[0] === 'ident') return ident(); if (h[0] === 'ext') { if (h[1] === 'new') return exNewPage(h[2] ? decodeURIComponent(h[2]) : ''); if (h[1] === 'site') return exSitePage(decodeURIComponent(h[2] || '')); if (h[1] === 'sitem') return exSeedPage(decodeURIComponent(h[2] || '')); if (h[1] === 'list') return exListPage(); if (h[1] === 'item') return exItemPage(decodeURIComponent(h[2] || '')); if (h[1] === 'moves') return exMovesPage(h[2] || 'all'); if (h[1] === 'docs') return exDocsPage(); return extPage(); } if (h[0] === 'shelves') return shelves(); if (h[0] === 'shelf') return shelf(decodeURIComponent(h[1])); };
 })();
+
 

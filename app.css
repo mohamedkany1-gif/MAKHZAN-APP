@@ -909,6 +909,10 @@ img[data-miss]{animation:none}
 .sk{display:block;background:linear-gradient(90deg,#e9edf4 0%,#f6f8fc 45%,#e9edf4 90%)!important;background-size:220% 100%!important;animation:sklsh 1.05s linear infinite;border-radius:10px}
 .hv-card .sk{background:linear-gradient(90deg,rgba(255,255,255,.22) 0%,rgba(255,255,255,.46) 45%,rgba(255,255,255,.22) 90%)!important;background-size:220% 100%!important}
 
+/* v506: كل جداول الورقة بعرض ثابت — أي نص طويل يلف جوه خانته بدل ما يوسّع الجدول ويطلّعه بره الورقة */
+.sheet table{table-layout:fixed;width:100%}
+.sheet table td,.sheet table th{overflow-wrap:anywhere;word-break:break-word}
+
 /* v501: خانة الـQR في ترويسة الإذن — على الحرف، في النص، من غير إطار ولا كلام */
 .sheet td.qr{width:11%;max-width:11%;text-align:center;vertical-align:middle;padding:1px 2px;overflow:hidden}
 .sheet td.qr img{width:100%;max-width:38px;height:auto;display:block;margin:0 auto}

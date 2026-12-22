@@ -259,6 +259,9 @@
       Array.prototype.forEach.call(document.styleSheets, ss => { let rs; try { rs = ss.cssRules; } catch (x) { return; } Array.prototype.forEach.call(rs, r => { if (r.type === 4 && /print/.test(r.conditionText || (r.media && r.media.mediaText) || '')) Array.prototype.forEach.call(r.cssRules, q => { if (q.type !== 6 && !/^body>/.test(q.selectorText || '') && !/^(html|body)/.test(q.selectorText || '')) rules += q.cssText.split('#printRoot').join('#pdfRoot') + '\n'; }); }); });
       st.textContent = rules + '#pdfRoot{display:block!important}#pdfRoot .rptp{padding:28px 30px}';
       document.head.appendChild(st); root.innerHTML = html; document.body.appendChild(root);
+      // v506: نفس الحماية في مسار html2canvas
+      try { if (window.SheetQR && SheetQR.ready) await SheetQR.ready(); if (window.SheetQR && SheetQR.fill) SheetQR.fill(root); } catch (x) { }
+      try { const sh = root.querySelector('.sheet'); if (sh) { sh.style.width = '716px'; sh.style.maxWidth = '716px'; sh.style.margin = '37px auto 0'; sh.style.padding = '0'; } } catch (x) { }
       try { await Promise.race([document.fonts.ready, new Promise(r => setTimeout(r, 2500))]); } catch (x) { }
       await Promise.all(Array.prototype.map.call(root.querySelectorAll('img'), im => im.complete ? 0 : new Promise(r => { im.onload = im.onerror = r; setTimeout(r, 3000); })));
       const W = 794, PH = 1123, K = 2.5;
@@ -325,6 +328,9 @@
         const src = im.getAttribute('src') || '';
         if (src && !/^data:/.test(src)) { try { im.setAttribute('src', await _b64(await (await fetch(src)).blob())); } catch (e) { } }
       }));
+      // v506: الـQR يتأكد قبل التصوير، وعرض الورقة يتثبّت inline (716) عشان مفيش قاعدة CSS تتغلب عليها
+      try { if (window.SheetQR && SheetQR.ready) await SheetQR.ready(); if (window.SheetQR && SheetQR.fill) SheetQR.fill(root); } catch (x) { }
+      try { const sh = root.querySelector('.sheet'); if (sh) { sh.style.width = '716px'; sh.style.maxWidth = '716px'; sh.style.margin = '37px auto 0'; sh.style.padding = '0'; sh.style.zoom = '1'; sh.style.transform = 'none'; } } catch (x) { }
       const H = Math.max(PH, Math.ceil(root.scrollHeight));
       const st = document.createElement('style'); st.textContent = css; root.insertBefore(st, root.firstChild);
       const ser = new XMLSerializer().serializeToString(root);

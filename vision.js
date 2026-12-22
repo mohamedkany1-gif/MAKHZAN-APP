@@ -18,12 +18,30 @@
   };
   const KEY = 'sg_vkey', MODEL = 'sg_vmodel', DEF_MODEL = 'gemini-3.5-flash-lite', SURE = 85;
   const V = window.Vision = {};
-  V.key = () => localStorage.getItem(KEY) || '';
+  // v505: المفتاح بيتقري من غير مسافات، وشكله بيتفحص قبل أي طلب.
+  // المفتاح الفاضي/المسافات كان بيتبعت لجوجل كأنه مفيش مفتاح، فترجع "Permission denied on the service"
+  // بالإنجليزي وتفضل الرسالة على شاشته. دلوقتي: مفيش طلب أصلًا، ورسالة عربي مفهومة.
+  V.key = () => String(localStorage.getItem(KEY) || '').trim();
+  V.keyShape = k => /^(AIza[0-9A-Za-z_\-]{30,60}|AQ\.[0-9A-Za-z_\-\.]{20,120})$/.test(String(k == null ? V.key() : k).trim());
+  V.keyOk = () => V.keyShape(V.key());
+  V.keyHint = () => { const k = V.key(); return k ? '…' + k.slice(-4) + ' · ' + k.length + ' حرف' : ''; };
+  V.NOKEY = 'مفيش مفتاح قراءة على الجهاز. سجّله من حسابي ← تمييز الصور، أو اكتب البنود بإيدك.';
+  V.BADKEY = 'المفتاح المسجّل مش شكله صح (لازم يبدأ بـ AIza أو AQ.). سجّله تاني من حسابي ← تمييز الصور.';
+  V.keyErr = () => V.key() ? V.BADKEY : V.NOKEY;
+  // كل خطأ من الخدمة بيطلع عربي — مفيش أي نص إنجليزي من جوجل بيوصل لمحمد
+  V.errAr = (st, m) => {
+    try { if (m) console.warn('[gemini]', st, m); } catch (x) { }
+    if (st === 400 || st === 401 || st === 403) return V.key() ? 'الخدمة رفضت المفتاح. راجعه من حسابي ← تمييز الصور، أو اعمل مفتاح جديد من AI Studio.' : V.NOKEY;
+    if (st === 429) return 'الخدمة مشغولة دلوقتي — جرّب تاني بعد لحظة';
+    if (!st || st >= 500) return 'الخدمة مش راجعة دلوقتي — اتأكد من النت وجرّب تاني';
+    return 'القراءة ما تمتش (' + st + ') — جرّب تاني';
+  };
+  let TM = ''; // نتيجة «اختبر المفتاح» في الإعدادات
   // اسم الموديل بيتنضّف: أي حاجة مش شكل اسم موديل (زي ما حد يلزق المفتاح في الخانة الغلط) بترجع للموديل الافتراضي
   // اسم الموديل لازم يبدأ بـ gemini؛ أي حاجة تانية (مفتاح ملزوق بالغلط، مسافة، حرف مخفي) بترجع للافتراضي
   const MCL = m => String(m || '').replace(/[^A-Za-z0-9.\-]/g, '');
   const MOK = m => /^gemini[a-z0-9.\-]{2,64}$/i.test(m);
-  const MODELS = ['gemini-3.5-flash-lite', 'gemini-3.6-flash', 'gemini-3.5-flash', 'gemini-3.7-flash', 'gemini-3.8-flash', 'gemini-2.5-flash'];
+  const MODELS = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-3.5-flash', 'gemini-3.7-flash', 'gemini-3.8-flash', 'gemini-2.5-flash']; // v505: 3.6-flash اتشال — مش بيرد خالص (تايم آوت ٤٥ ثانية في الاختبار)
   // مرة واحدة: أي موديل تقيل متسجل من قبل يترجّع للأسرع (flash-lite) عشان القراءة تبقى في ثانية
   try { if (localStorage.getItem('sg_vfast1') !== '1') { localStorage.setItem(MODEL, DEF_MODEL); localStorage.setItem('sg_vfast1', '1'); } } catch (x) { }
   V.model = () => { const m = MCL(localStorage.getItem(MODEL)); if (/^gemini-2\.5/.test(m) || !MOK(m)) return DEF_MODEL; return m; };
@@ -56,6 +74,7 @@
   const FAST = 'gemini-3.5-flash-lite';
   const galts = () => { const cur = V.model(); return [FAST].concat(MODELS).filter((m, i2, a) => m !== cur && a.indexOf(m) === i2).slice(0, 3); };
   const gpost = async function (mk) {
+    if (!V.keyOk()) throw new Error(V.keyErr());
     const h = { 'Content-Type': 'application/json', 'x-goog-api-key': V.key() };
     const th = m => (/lite/.test(m) ? {} : THINK()); // flash-lite مش بيدعم التفكير، فمنبعتلوش الإعداد ونوفر وقت
     const post = (m, extra) => fto(gurl(m), { method: 'POST', headers: h, body: JSON.stringify(mk(extra)) }, 10000);   // v486: مهلة v475 زي ما كانت
@@ -73,7 +92,7 @@
   const LP = 'You read a photo of a product label or box in a warehouse. Read ONLY the fields printed on the label. Return ONLY JSON: {"name":"the product description as printed (e.g. AIR FILTER ELEMENT)","part_no":"value after Part Number / Part No / P/N","serial":"value after Serial / S/N","date_code":"value after Date Code / Batch / Lot","qty":"value after Quantity / Qty","brand":"brand name printed","origin":"value after Origin / Made in"}. Rules: copy exactly what is printed. IGNORE and never use: "Genuine Parts", "Powerpart", hologram or copyright text, website addresses, phone numbers, addresses, and the words Made in / Origin for the name. If a field is not printed use "". Never invent. No other text.';
   const LNOISE = /genuine parts|powerpart|copyright|all rights reserved|www\.|https?:|hologram|perkins symbol|pet reg|uk\./i;
   V.readLabel = async function (dataUrl) {
-    if (!V.key()) throw new Error('محتاج مفتاح القراءة');
+    if (!V.keyOk()) throw new Error(V.keyErr());
     const b64 = String(dataUrl).split(',')[1];
     const r = await gpost(extra => ({ contents: [{ parts: [{ text: LP }, { inline_data: { mime_type: 'image/jpeg', data: b64 } }] }], generationConfig: Object.assign({ temperature: 0, maxOutputTokens: 400, responseMimeType: 'application/json' }, extra || {}) }));
     if (!r.ok) throw new Error('القراءة فشلت (' + r.status + ')');
@@ -92,7 +111,7 @@
   const TRP = 'Translate this warehouse/industrial equipment item name from English to short Egyptian-Arabic Arabic (a noun phrase, e.g. "FUEL FILTER" -> "فلتر وقود"). Return ONLY JSON: {"ar":"..."}. Keep it short and common. If you are not sure, return "". Never add sizes, brands or numbers. Name: ';
   V.translateName = async function (en) {
     const nm = String(en || '').replace(/\s+/g, ' ').trim().slice(0, 80);
-    if (!nm || !V.key()) return '';
+    if (!nm || !V.keyOk()) return '';
     try {
       const r = await gpost(() => ({ contents: [{ parts: [{ text: TRP + nm }] }], generationConfig: { temperature: 0, maxOutputTokens: 60, responseMimeType: 'application/json' } }));
       if (!r.ok) return '';
@@ -105,7 +124,7 @@
   V.askGemini = async function (dataUrl) {
     const b64 = dataUrl.split(',')[1];
     const r = await gpost(extra => ({ contents: [{ parts: [{ text: PROMPT + FOCUS[ST.focus || 'full'] }, { inline_data: { mime_type: 'image/jpeg', data: b64 } }] }], generationConfig: Object.assign({ temperature: 0, responseMimeType: 'application/json' }, extra) }));
-    if (!r.ok) { let m = ''; try { m = (await r.json()).error.message; } catch (x) { } if (BUSY(r.status)) throw new Error('جوجل مشغول دلوقتي (' + r.status + ') — جرّب تاني بعد لحظة'); throw new Error('الخدمة رجّعت خطأ ' + r.status + (m ? ': ' + m : '')); }
+    if (!r.ok) { let m = ''; try { m = (await r.json()).error.message; } catch (x) { } if (BUSY(r.status)) throw new Error('جوجل مشغول دلوقتي (' + r.status + ') — جرّب تاني بعد لحظة'); throw new Error(V.errAr(r.status, m)); }
     const j = await r.json(); const t = (((j.candidates || [])[0] || {}).content || {}).parts; if (!t || !t[0]) throw new Error('الرد فاضي');
     return V.parse(t[0].text);
   };
@@ -119,11 +138,12 @@
     return { what: w, used: u, manual: false };
   };
   V.askEx = async function (dataUrl) {
+    if (!V.keyOk()) throw new Error(V.keyErr());
     const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(V.model()) + ':generateContent', {
       method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': V.key() },
       body: JSON.stringify({ contents: [{ parts: [{ text: EXPROMPT }, { inline_data: { mime_type: 'image/jpeg', data: dataUrl.split(',')[1] } }] }], generationConfig: { temperature: 0, responseMimeType: 'application/json' } })
     });
-    if (!r.ok) throw new Error('الشرح رجّع خطأ ' + r.status);
+    if (!r.ok) { let m2 = ''; try { m2 = (await r.json()).error.message; } catch (x) { } throw new Error(V.errAr(r.status, m2)); }
     const j = await r.json(), t = (((j.candidates || [])[0] || {}).content || {}).parts; if (!t || !t[0]) throw new Error('رد الشرح فاضي');
     return V.parseEx(t[0].text);
   };
@@ -273,13 +293,14 @@
 
   // ---------- web lookup by PN / brand / model (same key; Google Search grounding). Never auto-fills: he taps "استخدم". ----------
   V.askWeb = async function (f) {
+    if (!V.keyOk()) throw new Error(V.keyErr());
     const q = [f.brand.v && 'brand: ' + f.brand.v, f.part_no.v && 'part number: ' + f.part_no.v, f.model.v && 'model: ' + f.model.v, f.item_type.v && 'type: ' + f.item_type.v].filter(Boolean).join(', ');
     const prompt = 'Search the web for this exact industrial product: ' + q + '. Return ONLY JSON: {"name":{"v","c","src"},"item_type":{...},"size":{...},"pressure":{...},"material":{...},"description":{...}}. v = value stated on a page that clearly refers to this EXACT part number or model (not a similar one); c = 0-100 confidence; src = the website domain or URL of that page. If no page clearly confirms a value, use v "" and c 0. Never guess or use typical values.';
     const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(V.model()) + ':generateContent', {
       method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': V.key() },
       body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], tools: [{ google_search: {} }], generationConfig: { temperature: 0 } })
     });
-    if (!r.ok) { let m = ''; try { m = (await r.json()).error.message; } catch (x) { } throw new Error('البحث رجّع خطأ ' + r.status + (m ? ': ' + m : '')); }
+    if (!r.ok) { let m = ''; try { m = (await r.json()).error.message; } catch (x) { } throw new Error(V.errAr(r.status, m)); }
     const j = await r.json(), c0 = (j.candidates || [])[0] || {}; const txt = (((c0.content || {}).parts || [])[0] || {}).text || '';
     const chunks = (((c0.groundingMetadata || {}).groundingChunks) || []).map(x => x.web).filter(Boolean);
     return V.parseWeb(txt, chunks);
@@ -316,19 +337,44 @@
     const x = a[0];
     return `<div class=sm style="margin:6px 0 0">آخر ${a.length > 3 ? 3 : a.length} قراءات (ثانية): ${a.slice(0, 3).map(y => f(y.total)).join(' · ')}<br>آخر مرة: تصغير ${f(x.resize)} · موديل داخلي ${f(x.local)}${x.warm ? ' (مسخّن)' : ' (بارد)'} · إنترنت ${f(x.net)}</div>`;
   };
-  V.settingsCard = () => V.localCard() + `<div class=card><div class=hd><b>تمييز الصور (اختياري)</b><span class=sm>${V.key() ? 'المفتاح متسجل ✓' : 'مفيش مفتاح'}</span></div>
+  V.settingsCard = () => V.localCard() + `<div class=card><div class=hd><b>تمييز الصور (اختياري)</b><span class=sm>${V.keyOk() ? 'المفتاح متسجل ✓ ' + V.keyHint() : (V.key() ? 'المفتاح مش شكله صح' : 'مفيش مفتاح')}</span></div>
 <div class=sm style="margin:6px 0">من غير مفتاح التطبيق كله شغال عادي. المفتاح بيتحفظ على الموبايل ده بس، ومش بيدخل النسخ الاحتياطي ولا التصدير. الصورة بتتبعت لخدمة Google للقراءة بس.</div>
 <label>مفتاح Google Gemini (API key)</label><input id=vk type=password dir=ltr placeholder="${V.key() ? '•••••••• متسجل' : 'الصق المفتاح هنا'}" autocomplete=off>
 <label>الموديل</label><select id=vm dir=ltr>${MODELS.map(m => `<option value="${m}"${V.model() === m ? ' selected' : ''}>${m}</option>`).join('')}</select>
-<button class="btn sm" onclick="Vision.saveKey()">حفظ</button>${V.speedHtml()}${V.key() ? '<button class="btn sm sec" onclick="Vision.clearKey()">مسح المفتاح</button>' : ''}<button class="btn sm sec" onclick="A.go('#/scan')">جرّب</button></div>`;
+<button class="btn sm" onclick="Vision.saveKey()">حفظ</button><button class="btn sm sec" onclick="Vision.testKey()">اختبر المفتاح</button>${TM ? '<div class="sm" style="margin:8px 0 0">' + e(TM) + '</div>' : ''}${V.speedHtml()}${V.key() ? '<button class="btn sm sec" onclick="Vision.clearKey()">مسح المفتاح</button>' : ''}<button class="btn sm sec" onclick="A.go('#/scan')">جرّب</button></div>`;
   V.saveKey = () => {
     const k = document.getElementById('vk').value.trim(), m0 = document.getElementById('vm').value.trim();
     const mc = MCL(m0), m = MOK(mc) ? mc : DEF_MODEL;
+    // v505: مفتاح مش بالشكل الصح مبيتحفظش — بدل ما يتحفظ ويتبعت لجوجل وترفضه
+    if (k && !V.keyShape(k)) { H().toast('المفتاح مش شكله صح — لازم يبدأ بـ AIza أو AQ.'); return; }
     if (k) localStorage.setItem(KEY, k);
     localStorage.setItem(MODEL, m);
+    TM = '';
     H().toast(m === m0 ? 'اتحفظ ✓' : 'اسم الموديل كان غلط، اتحفظ ' + m); H().route();
   };
-  V.clearKey = () => A.askOnce('مسح مفتاح Gemini', 'سيتم حذف المفتاح من هذا الجهاز. يمكنك إدخاله مرة أخرى في أي وقت.', () => { localStorage.removeItem(KEY); H().toast('تم مسح المفتاح'); H().route(); });
+  // v505: اختبر المفتاح — بيقول بالعربي شغال ولا لأ، ومن غير أي نص إنجليزي
+  V.testKey = () => G(async () => {
+    const k = V.key();
+    if (!k) { TM = 'مفيش مفتاح مسجّل'; H().route(); return; }
+    if (!V.keyShape(k)) { TM = 'المفتاح مش شكله صح — لازم يبدأ بـ AIza أو AQ.'; H().route(); return; }
+    TM = 'بختبر المفتاح...'; H().route();
+    let st = 0, msg = '', ok = false, n = 0;
+    try {
+      const c = new AbortController(), t = setTimeout(() => { try { c.abort(); } catch (x) { } }, 12000);
+      const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models', { headers: { 'x-goog-api-key': k }, signal: c.signal }).finally(() => clearTimeout(t));
+      st = r.status;
+      if (r.ok) { ok = true; try { n = ((await r.json()).models || []).length; } catch (x) { } }
+      else { try { msg = ((await r.json()).error || {}).message || ''; } catch (x) { } }
+    } catch (x) { st = 0; }
+    try { if (msg) console.warn('[gemini test]', st, msg); } catch (x) { }
+    TM = ok ? ('المفتاح شغال ✓' + (n ? ' (' + n + ' موديل متاح)' : ''))
+      : st === 429 ? 'الخدمة مشغولة دلوقتي — جرّب تاني بعد لحظة'
+        : (st === 400 || st === 401 || st === 403) ? 'المفتاح غلط أو اتلغى — اعمل واحد جديد من AI Studio والصقه هنا'
+          : 'الخدمة مش راجعة — اتأكد من النت وجرّب تاني';
+    H().route();
+  });
+  V.tm = () => TM; // نتيجة آخر اختبار مفتاح (للتشخيص وللاختبارات)
+  V.clearKey = () => A.askOnce('مسح مفتاح Gemini', 'سيتم حذف المفتاح من هذا الجهاز. يمكنك إدخاله مرة أخرى في أي وقت.', () => { localStorage.removeItem(KEY); TM = ''; H().toast('تم مسح المفتاح'); H().route(); });
 
   const conf = c => c ? `<span class="cf ${c >= SURE ? 'hi' : c >= 60 ? 'md' : 'lo'}">${c}%</span>` : '';
   V._st = () => ST;
@@ -338,7 +384,7 @@
     V.render();
   };
   V.render = function () {
-    const h = H(); const noKey = !V.key(); const has = FIELDS.some(([k]) => ST.f[k].v);
+    const h = H(); const noKey = !V.keyOk(); const has = FIELDS.some(([k]) => ST.f[k].v);
     const row = ([k, l]) => { const x = ST.f[k]; const b = x.v ? (x.learned ? '<span class="cf hi">من تصحيحك</span>' : (x.c >= SURE ? conf(x.c) : '<span class="cf md">راجع ' + x.c + '%</span>')) : '';
       return `<div class="fl${x.v ? '' : ' em'}"><label>${l}</label><input dir=auto placeholder="فاضي" value="${e(x.v)}" oninput="Vision.set('${k}',this.value)">${b}</div>`; };
     // v477: شاشة «صوّر وعرّف» بتصميم بديل ٢ — شريط ٣ خطوات فوق، وكارت واحد (نوع الصورة + بلاطة التصوير + المعرض)
@@ -380,7 +426,7 @@ ${V.webHtml()}${V.actHtml()}${V.listHtml()}<input type=file id=vcamx accept="ima
   V.clearList = () => { V.list = []; V.render(); };
   V.mkDoc = t => { const h = H(), y = new Date().getFullYear(); if (!V.list.length) return; window.Extras.flags = null; h.S.F = { doc: { id: DB.uid(), isNew: true, doc_type: t, doc_year: y, doc_no: '', sys_no: '', doc_date: U.today(), revision: 1, customer: '', eq_description: '', maintenance_name: '', warehouse_name: '', confirm_name: '', receiver: '', vehicle_no: '', driver: '', vehicle_note: '' }, lines: V.list.map(x => Object.assign(h.blankLine(), { description: x.description, qty: x.qty, sn: x.sn, pn: x.pn })), orig: [], keep: true }; V.list = []; ST = null; const hs = '#/doc/new/' + t; if (location.hash === hs) h.route(); else location.hash = hs; };
   V.set = (k, v) => { const rd = (ST.read || {})[k]; ST.fixes = ST.fixes || {}; if (rd && rd.v) ST.fixes[k] = { from: rd.v, to: v.trim() }; ST.f[k] = { v, c: v.trim() ? 100 : 0, manual: true }; };
-  V.pick = inp => G(async () => { const f = inp.files[0]; if (!f) return; V.warm(); const _r0 = performance.now(); const b = await U.resizeImage(f, 640, 0.68); ST.rsMs = Math.round(performance.now() - _r0); ST.img = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(b); }); ST.res = null; ST.lib = null; ST.libErr = ''; ST.rate = false; ST.web = null; ST.ex = null; ST.read = null; ST.fixes = {}; FIELDS.forEach(([k]) => ST.f[k] = { v: '', c: 0 }); ST.err = ''; inp.value = ''; V.render(); if (V.key() || (window.Local && LOC().downloaded() && LOC().mode() !== 'online')) await V.read(); });
+  V.pick = inp => G(async () => { const f = inp.files[0]; if (!f) return; V.warm(); const _r0 = performance.now(); const b = await U.resizeImage(f, 640, 0.68); ST.rsMs = Math.round(performance.now() - _r0); ST.img = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(b); }); ST.res = null; ST.lib = null; ST.libErr = ''; ST.rate = false; ST.web = null; ST.ex = null; ST.read = null; ST.fixes = {}; FIELDS.forEach(([k]) => ST.f[k] = { v: '', c: 0 }); ST.err = ''; inp.value = ''; V.render(); if (V.keyOk() || (window.Local && LOC().downloaded() && LOC().mode() !== 'online')) await V.read(); });
   // ---------- ONE request per photo: text read + what-is-it + library match in a single call; cached; 429-safe ----------
   const CK = 'sg_vcache', hash = s => { let h = 2166136261, n = s.length; for (let i = 0; i < n; i += 7) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36) + n.toString(36); };
   V.cacheGet = k => { try { return (JSON.parse(localStorage.getItem(CK) || '{}')[k] || {}).d || null; } catch (x) { return null; } };
@@ -397,7 +443,7 @@ ${V.webHtml()}${V.actHtml()}${V.listHtml()}<input type=file id=vcamx accept="ima
         localStorage.setItem('sg_vcool', String(Date.now() + s2 * 1000));
         const er = new Error('429'); er.rate = s2; throw er;
       }
-      throw new Error('الخدمة رجّعت خطأ ' + r.status + (m ? ': ' + m : ''));
+      throw new Error(V.errAr(r.status, m));
     }
     const j = await r.json(), tx = (((j.candidates || [])[0] || {}).content || {}).parts; if (!tx || !tx[0]) throw new Error('الرد فاضي');
     try { return JSON.parse(String(tx[0].text).replace(/^```json|```$/g, '').trim()); } catch (x) { throw new Error('الرد مش مفهوم'); }
@@ -452,7 +498,7 @@ ${V.webHtml()}${V.actHtml()}${V.listHtml()}<input type=file id=vcamx accept="ima
     const tick = setInterval(() => { const el = document.getElementById('vbusy'); if (el) { const s2 = (performance.now() - T0) / 1000; el.textContent = (ST.busyMsg || 'يقرا الصورة') + ' ... ' + s2.toFixed(s2 < 10 ? 1 : 0) + ' ث'; } }, 200);
     ST.err = ''; ST.libErr = ''; ST.lib = null; ST.local = null; ST.vec = null; ST.rate = false; V.render();
     const mode = LOC().mode(), useLocal = mode !== 'online' && LOC().downloaded();
-    const online = mode !== 'local' && !!V.key();
+    const online = mode !== 'local' && !!V.keyOk();
     ST.pct = 8;   // v477: نسبة التقدم = مراحل حقيقية من المسار (مش وقت متوقع)
     let netDone = false;
 
@@ -558,3 +604,4 @@ ${m.sure ? '' : '<div class=sm style="color:#ffc857">الثقة أقل من ' + 
     await V.learn(id); await H().reload(); H().toast('اتحفظ ✓ راجعه'); ST = null; H().go('#/item/' + id);
   });
 })();
+

@@ -13,19 +13,53 @@
   // ---------- v501: QR الإذن ----------
   // الشكل المعتمد: جوّه خانة الترويسة على اليمين، على الحرف، في النص بالظبط، من غير إطار ولا كلام تحته.
   const permitPayload = d => 'MAKHZAN:PERMIT:' + String((d && d.doc_no) || '') + ':TYPE:' + String((d && d.doc_type) || '');
-  function qrDataURL(text) {
+  // v506: الـQR بيتّرسم على canvas ويتحول PNG. قبل كده كان GIF data URL، والـGIF مش بيترسم
+  // جوه SVG foreignObject في WebView أندرويد (ومعاه الـQR كان بيطلع فاضي في الـPDF).
+  function qrPNG(text) {
     try {
       if (!text || !window.qrcode) return '';
       const q = window.qrcode(6, 'M');
       q.addData(String(text)); q.make();
-      return q.createDataURL(4, 0);
+      const n = q.getModuleCount(), S = 4, PAD = 2, size = (n + PAD * 2) * S;
+      const cv = document.createElement('canvas'); cv.width = size; cv.height = size;
+      const cx = cv.getContext('2d');
+      cx.fillStyle = '#fff'; cx.fillRect(0, 0, size, size);
+      cx.fillStyle = '#000';
+      for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (q.isDark(r, c)) cx.fillRect((c + PAD) * S, (r + PAD) * S, S, S);
+      return cv.toDataURL('image/png');
     } catch (x) { return ''; }
   }
-  function qrCell(doc) {
-    const src = (doc && doc.doc_no) ? qrDataURL(permitPayload(doc)) : '';
-    return '<td class=qr>' + (src ? '<img src="' + src + '" alt="">' : '') + '</td>';
+  // v506: لو مكتبة الـQR مش موجودة (index.html قديم في الكاش) بنحمّلها ونكمّل الصورة بعدها
+  let QR_P = null;
+  function ensureQR() {
+    if (window.qrcode) return Promise.resolve();
+    if (QR_P) return QR_P;
+    QR_P = new Promise(res => {
+      try { if (window.Lib && Lib.load) { Lib.load('qrcode').then(res, res); return; } } catch (x) { }
+      try { const sc = document.createElement('script'); sc.src = 'qrcode.js'; sc.onload = () => res(); sc.onerror = () => res(); document.head.appendChild(sc); } catch (x) { res(); }
+    }).then(() => { try { fillQR(document); } catch (x) { } });
+    return QR_P;
   }
-  try { window.SheetQR = { payload: permitPayload, url: qrDataURL, cell: qrCell }; } catch (x) { }
+  function fillQR(root) {
+    try {
+      const box = root || document;
+      const list = box.querySelectorAll ? box.querySelectorAll('img[data-qr]') : [];
+      Array.prototype.forEach.call(list, im => {
+        const p = im.getAttribute('data-qr') || '';
+        const src = p ? qrPNG(p) : '';
+        if (src) { im.setAttribute('src', src); im.removeAttribute('data-qr'); }
+      });
+    } catch (x) { }
+  }
+  function qrCell(doc) {
+    const pay = (doc && doc.doc_no) ? permitPayload(doc) : '';
+    if (!pay) return '<td class=qr></td>';
+    const src = qrPNG(pay);
+    if (src) return '<td class=qr><img src="' + src + '" alt=""></td>';
+    ensureQR();
+    return '<td class=qr><img data-qr="' + pay.replace(/"/g, '&quot;') + '" alt=""></td>';
+  }
+  try { window.SheetQR = { payload: permitPayload, url: qrPNG, cell: qrCell, fill: fillQR, ready: ensureQR }; } catch (x) { }
   // Header label of the maintenance signature box: per-document, default MAINTENANCE (OPERATION on the entry receipt).
   const mlabel = d => { d = d || {}; const v = d.maint_label; if (d.maint_custom) return v || ''; if (v === 'MAINTENANCE' || v === 'OPERATION') return v; return d.doc_type === 'return' ? 'OPERATION' : 'MAINTENANCE'; };
   function totals(lines) { return lines.filter(l => !l.struck).reduce((a, l) => a + (U.num(l.qty) || 0), 0); }
@@ -85,11 +119,8 @@
     put(r, 8, 14, T.company_ar + '\n' + T.dept_ar, { h: 'right', size: 11, rtl: 1, ind: 5 });
     // v501: QR الإذن في نفس خانة الترويسة على اليمين (نفس الشكل المطبوع)
     try {
-      const qd = doc.doc_no ? qrDataURL(permitPayload(doc)) : '';
-      if (qd) {
-        const png = await new Promise(res => { const im = new Image(); im.onload = () => { try { const cv = document.createElement('canvas'); cv.width = im.width; cv.height = im.height; cv.getContext('2d').drawImage(im, 0, 0); res(cv.toDataURL('image/png')); } catch (e) { res(''); } }; im.onerror = () => res(''); im.src = qd; });
-        if (png) { const iid = wb.addImage({ base64: png.split(',')[1], extension: 'png' }); ws.addImage(iid, { tl: { col: 13.15, row: 0.06 }, ext: { width: 48, height: 48 } }); }
-      }
+      const png = doc.doc_no ? qrPNG(permitPayload(doc)) : '';
+      if (png) { const iid = wb.addImage({ base64: png.split(',')[1], extension: 'png' }); ws.addImage(iid, { tl: { col: 13.15, row: 0.06 }, ext: { width: 48, height: 48 } }); }
     } catch (x) { }
     try { if (!window.LOGO_B64 && window.APP && APP.needLogo) await APP.needLogo(); const src = (settings && settings.logo && /^data:image/.test(settings.logo)) ? settings.logo.split(',')[1] : window.LOGO_B64; const ext = (settings && settings.logo && /jpeg|jpg/.test(settings.logo.slice(0, 30))) ? 'jpeg' : 'png'; const id = wb.addImage({ base64: src, extension: ext }); ws.addImage(id, { tl: { nativeCol: 5, nativeColOff: 8742, nativeRow: 0, nativeRowOff: 37275 }, ext: { width: 36, height: 45 } }); } catch (x) { }
     r++; H(r, 31); put(r, 1, 4, dt.en, { h: 'left' }); put(r, 5, 7, doc.sys_no || '', { color: 'FF0A7BBF', size: 11 }); put(r, 8, 14, dt.title, { h: 'right', size: 16, rtl: 1 });
