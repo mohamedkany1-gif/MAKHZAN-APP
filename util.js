@@ -204,7 +204,10 @@
     const fr = document.createElement('iframe');
     fr.setAttribute('scrolling', 'no');
     fr.style.cssText = 'border:0;display:block;position:absolute;left:0;top:0;width:794px;height:1123px;background:#fff;transform-origin:top left;box-shadow:0 6px 24px rgba(0,0,0,.5)';
-    fr.srcdoc = '<!doctype html><html><head><meta charset="utf-8"><style>' + css + '</style></head><body style="margin:0;background:#fff"><div id="pdfRoot" style="width:794px;background:#fff;direction:ltr">' + html + '</div></body></html>';
+    // v508: قواعد شل الموبايل (body{max-width:520px;overflow-x:hidden;direction:rtl}) كانت بتتسرّب جوه الفريم
+    // فتقص الورقة (794) من الشمال. بنلغيها في الفريم بس: الجسم 794 ومن الشمال لليمين ومن غير أي قص.
+    const isoCss = '<style>html,body{max-width:none!important;width:794px!important;margin:0!important;padding:0!important;min-height:0!important;direction:ltr!important;overflow:visible!important;background:#fff}</style>';
+    fr.srcdoc = '<!doctype html><html dir="ltr"><head><meta charset="utf-8"><style>' + css + '</style>' + isoCss + '</head><body><div id="pdfRoot" style="width:794px;background:#fff;direction:ltr">' + html + '</div></body></html>';
     holder.appendChild(fr); bd.appendChild(holder);
     ov.appendChild(hd); ov.appendChild(bd); document.body.appendChild(ov);
     let z = 1, H = 1123;
@@ -214,7 +217,16 @@
       holder.style.width = Math.round(794 * f) + 'px';
       holder.style.height = Math.round(H * f) + 'px';
     };
-    const measure = () => { try { const b = fr.contentDocument && fr.contentDocument.body; if (b) { const h = Math.max(1123, Math.ceil(b.scrollHeight)); if (h > 0) { H = h; fr.style.height = H + 'px'; } } } catch (e) { } fit(); };
+    const measure = () => { try { const b = fr.contentDocument && fr.contentDocument.body; if (b) {
+      // v508: مسافة فوق = مسافة تحت جوه صفحة المعاينة (زي الـPDF بالظبط)
+      const sh = b.querySelector('.sheet');
+      if (sh) { sh.style.marginTop = '0px'; sh.style.marginBottom = '0px';
+        const sr = sh.getBoundingClientRect(); let ink = sr.top; const all = sh.querySelectorAll('*');
+        for (let i = 0; i < all.length; i++) { const q = all[i].getBoundingClientRect(); if (q.height > 0.5 && q.bottom > ink) ink = q.bottom; }
+        const inkH = ink - sr.top, useH = inkH > 40 ? inkH : sr.height;
+        const top = (useH > 40 && useH < 1123) ? Math.max(0, Math.round((1123 - useH) / 2)) : 0;
+        sh.style.marginTop = top + 'px'; sh.style.marginBottom = top + 'px'; }
+      const h = Math.max(1123, Math.ceil(b.scrollHeight)); if (h > 0) { H = h; fr.style.height = H + 'px'; } } } catch (e) { } fit(); };
     fr.onload = measure;
     fit(); requestAnimationFrame(measure); setTimeout(measure, 260);
     let gen = null;
@@ -309,7 +321,7 @@
     const flat = rules => { for (let i = 0; i < rules.length; i++) { const r = rules[i]; if (r.type === 4) { if (/print/i.test(r.conditionText || (r.media && r.media.mediaText) || '')) flat(r.cssRules); } else if (r.type !== 5 && r.type !== 6) out += r.cssText + '\n'; } };
     Array.prototype.forEach.call(document.styleSheets, ss => { let rs; try { rs = ss.cssRules; } catch (x) { return; } flat(rs); });
     Array.prototype.forEach.call(document.querySelectorAll('style'), st => { const t = st.textContent || ''; if (t && out.indexOf(t) < 0) out += t + '\n'; });
-    out = out.split('#printRoot').join('#pdfRoot').replace(/body>\*:not\(#pdfRoot\)\{display:none!important\}/g, '');
+    out = out.split('#printRoot').join('#pdfRoot').replace(/body\s*>\s*\*\s*:\s*not\(#pdfRoot\)\s*\{[^}]*\}/g, ''); // v508: cssText بيطلع بمسافات، فالـregex القديم ما كانش بيمسح القاعدة
     _pdfCss = font + out + '\n#pdfRoot{display:block!important;width:794px;background:#fff;direction:ltr}';
     return _pdfCss;
   };
@@ -319,20 +331,36 @@
     let wrap = null;
     try {
       const css = await U.pdfCss();
-      wrap = document.createElement('div');
-      wrap.style.cssText = 'position:fixed;left:-99999px;top:0;width:' + W + 'px;z-index:-1';
+      // v508: #pdfRoot لازم يبقى ابن للـbody مباشرة (قاعدة الطباعة body>*:not(#pdfRoot){display:none}
+      // كانت بتخفي الغلاف، فقياس الورقة كان بيرجع صفر وكل حاجة تتحرك)
       const root = document.createElement('div');
-      root.id = 'pdfRoot'; root.innerHTML = html;
-      wrap.appendChild(root); document.body.appendChild(wrap);
+      root.id = 'pdfRoot';
+      root.style.cssText = 'position:fixed;left:-99999px;top:0;width:' + W + 'px;z-index:-1;background:#fff';
+      root.innerHTML = html;
+      wrap = root; document.body.appendChild(root);
       await Promise.all(Array.prototype.map.call(root.querySelectorAll('img'), async im => {
         const src = im.getAttribute('src') || '';
         if (src && !/^data:/.test(src)) { try { im.setAttribute('src', await _b64(await (await fetch(src)).blob())); } catch (e) { } }
       }));
       // v506: الـQR يتأكد قبل التصوير، وعرض الورقة يتثبّت inline (716) عشان مفيش قاعدة CSS تتغلب عليها
       try { if (window.SheetQR && SheetQR.ready) await SheetQR.ready(); if (window.SheetQR && SheetQR.fill) SheetQR.fill(root); } catch (x) { }
-      try { const sh = root.querySelector('.sheet'); if (sh) { sh.style.width = '716px'; sh.style.maxWidth = '716px'; sh.style.margin = '37px auto 0'; sh.style.padding = '0'; sh.style.zoom = '1'; sh.style.transform = 'none'; } } catch (x) { }
-      const H = Math.max(PH, Math.ceil(root.scrollHeight));
+      // v508: الـCSS بتاع الطباعة لازم يكون متطبّق قبل قياس الورقة (كان بيتركب بعد القياس، فكان بيقيس ارتفاع غلط)
       const st = document.createElement('style'); st.textContent = css; root.insertBefore(st, root.firstChild);
+      try { const sh = root.querySelector('.sheet'); if (sh) {
+        sh.style.width = '716px'; sh.style.maxWidth = '716px'; sh.style.padding = '0'; sh.style.zoom = '1'; sh.style.transform = 'none';
+        // v508: مسافة فوق = مسافة تحت، والتوسيط على الحبر الظاهر مش على صندوق الورقة
+        sh.style.margin = '0 auto';
+        const sr = sh.getBoundingClientRect();
+        let ink = sr.top; const all = sh.querySelectorAll('*');
+        for (let i = 0; i < all.length; i++) { const b = all[i].getBoundingClientRect(); if (b.height > 0.5 && b.bottom > ink) ink = b.bottom; }
+        const inkH = ink - sr.top;
+        const useH = inkH > 40 ? inkH : (sr.height || 0);
+        const top = (useH > 40 && useH < PH) ? Math.max(0, Math.round((PH - useH) / 2)) : 0;
+        sh.style.margin = top + 'px auto ' + top + 'px';
+        window.__PDFGAPS = { boxH: Math.round(sr.height), inkH: Math.round(useH), top: top };
+      } } catch (x) { }
+      const H = Math.max(PH, Math.ceil(root.scrollHeight));
+      root.removeAttribute('style'); // v508: ستايل الإخفاء (left:-99999px) ما يتسجّلش جوه الـSVG
       const ser = new XMLSerializer().serializeToString(root);
       st.remove();
       const CW = Math.round(W * K), CH = Math.round(PH * K), SH = Math.round(H * K);
