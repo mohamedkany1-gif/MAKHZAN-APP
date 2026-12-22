@@ -140,6 +140,7 @@
   }
 
   DB.init = async function () {
+    try { await DB.loadCache(); } catch (e) { }
     if (!cloud) {
       DB.ws = 'demo'; DB.user = { email: 'demo@local' };
       try {
@@ -342,7 +343,51 @@
   // الطابور بيتكتب في مكانين: localStorage (سريع) و IndexedDB (بيتسجل على القرص فورًا لو الموبايل اتطفي)
   const qSet = a => { const ok = lsW(QK, a); try { KV.put('offq', JSON.stringify(a)); } catch (e) { } return ok; };
   try { KV.get('offq').then(v => { if (v && !qGet().length) { try { const a = JSON.parse(v); if (Array.isArray(a) && a.length) lsW(QK, a); } catch (e) { } } }); } catch (e) { }
-  const cGet = () => lsJ(CK, {}), cSet = o => lsW(CK, o);
+  // v511: كاش الجداول بقى في IndexedDB (من غير حد ٥ ميجا) والقراءة من الذاكرة عشان الواجهة تفضل sync
+  // قبل كده كان localStorage: مع ٣٠٠ صنف خارجي + الرئيسي + الأذون كان بيتعدّى الحد، فالكتابة كانت بترجع false
+  // في صمت (cRows كان بيتجاهلها) — فالمخزن الرئيسي كان بيفضل فاضي أوفلاين والخارجي بيفضل نسخة قديمة.
+  let CMEM = null, CLOADED = false, CWR = 0, CFAIL = 0, CPEND = null, CTIMER = 0;
+  const cGet = () => { if (!CMEM) CMEM = lsJ(CK, {}); return CMEM; };
+  // الكتابة مجمّعة (debounce): مئات الحفظ ورا بعض = كتابة واحدة بالنسخة الأخيرة.
+  // قبل كده كل حفظ كان بيفتح transaction لوحده، فالطابور كان بيتقتل لو التطبيق اتقفل في النص.
+  const flushCache = () => {
+    const o = CPEND; if (!o) return Promise.resolve(true);
+    CPEND = null;
+    let str; try { str = JSON.stringify({ v: 1, t: o }); } catch (e) { CFAIL++; return Promise.resolve(false); }
+    try {
+      return KV.put('tblcache', str).then(ok => { if (ok === false) { CFAIL++; CPEND = CPEND || o; } return ok; }).catch(() => { CFAIL++; CPEND = CPEND || o; return false; });
+    } catch (e) { CFAIL++; CPEND = CPEND || o; return Promise.resolve(false); }
+  };
+  DB.cacheFlush = flushCache;
+  const cSet = o => {
+    CMEM = o; CWR++; CPEND = o;
+    if (!CTIMER) { try { CTIMER = setTimeout(() => { CTIMER = 0; flushCache(); }, 250); } catch (e) { CTIMER = 0; flushCache(); } }
+    return true;
+  };
+  try {
+    window.addEventListener('pagehide', () => { try { flushCache(); } catch (e) { } });
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') { try { flushCache(); } catch (e) { } } });
+  } catch (e) { }
+  DB.cacheStats = () => { const c = cGet(); return { writes: CWR, fails: CFAIL, tables: Object.keys(c).map(k => k + '=' + (Array.isArray(c[k]) ? c[k].length : 1)).join(' ') }; };
+  // بيتنادى مرة واحدة في البداية (DB.init) قبل أي قراءة — بيرحّل نسخة localStorage القديمة لو مفيش نسخة في IndexedDB
+  DB.loadCache = async () => {
+    if (CLOADED) return cGet();
+    CLOADED = true;
+    try {
+      const raw = await KV.get('tblcache');
+      if (raw) { const o = JSON.parse(raw); if (o && o.t && typeof o.t === 'object') { if (!CWR) CMEM = o.t; return CMEM; } }
+    } catch (e) { }
+    CMEM = lsJ(CK, {});
+    try {
+      if (CMEM && Object.keys(CMEM).length) {
+        const ok = await KV.put('tblcache', JSON.stringify({ v: 1, t: CMEM }));
+        if (ok !== false) { try { localStorage.removeItem(CK); } catch (e) { } } // اتحول بنجاح: بنفضّي المساحة القديمة
+      }
+    } catch (e) { }
+    return CMEM;
+  };
+  // نبدأ التحميل بدري (وقت تحميل الملف) مش وقت DB.init — عشان أول قراءة من الكاش تلاقي البيانات
+  try { DB.loadCache(); } catch (e) { }
   // v501: الكتابة في كاش الجداول ما تفشلش في صمت: لو المساحة اتملت بنفضّي ونجرب تاني
   const cRows = (t, rows) => {
     const c = cGet(); c[t] = rows; let ok = cSet(c);

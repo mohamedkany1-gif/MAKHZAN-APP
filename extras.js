@@ -1618,6 +1618,9 @@ ${jardPaper(false)}
   const CLOUD = () => DB && DB.mode === 'cloud';
   const lsGet = k => { try { const a = JSON.parse(localStorage.getItem(k) || '[]'); return Array.isArray(a) ? a : []; } catch (x) { return []; } };
   const lsSet = (k, a) => { try { localStorage.setItem(k, JSON.stringify(a)); } catch (x) { } };
+  // v511: أصناف الخارجي بتتحفظ في IndexedDB كمان — localStorage كان بيترفض في صمت لما المساحة تتملى،
+  // فالقايمة أوفلاين كانت بتفضل نسخة قديمة (٢٠-٣٠ صنف) بدل الـ٣٠٠.
+  const exSetItems = a => { EXC.items = a; try { DB.kvPut('extitems', JSON.stringify(a)); } catch (x) { } try { lsSet(EXI, a); } catch (x) { } return a; };
   // الأبعاد: من عمود dims لو موجود، وإلا من نص الملاحظة القديم (زي «الابعاد: 2.70 X 2.20 X 5»)
   const DIMS_RX = /([0-9][0-9.,]*\s*[Xx×*]\s*[0-9][0-9.,]*(?:\s*[Xx×*]\s*[0-9][0-9.,]*)?)/;
   const dimsOf = o => {
@@ -1689,10 +1692,11 @@ ${jardPaper(false)}
         const loc = lsGet(EXI);
         // رجعت فاضي من غير خطأ وفيه نسخة محفوظة؟ ده مش طبيعي — نقوله مرة واحدة ونحتفظ بالنسخة
         if (Array.isArray(a) && !a.length && loc.length) exNote('الخارجي: السيرفر رجّع صفر أصناف، و' + loc.length + ' صنف محفوظين على الموبايل. مش هيتحذفوا.', 'sg_exempty');
-        if (Array.isArray(a) && (a.length || !loc.length)) { EXC.items = a; lsSet(EXI, a); } else if (loc.length) { EXC.items = loc; }
-        else if (Array.isArray(a)) { EXC.items = a; lsSet(EXI, a); }
+        if (Array.isArray(a) && (a.length || !loc.length)) { exSetItems(a); } else if (loc.length) { EXC.items = loc; }
+        else if (Array.isArray(a)) { exSetItems(a); }
       } catch (x) { exFail(x); }
     }
+    if (!EXC.items) { try { const raw = await DB.kvGet('extitems'); if (raw) { const a = JSON.parse(raw); if (Array.isArray(a) && a.length) EXC.items = a; } } catch (x) { } }
     if (!EXC.items) EXC.items = lsGet(EXI);
     EXC.loading = false;
     return EXC.items;
@@ -1708,7 +1712,12 @@ ${jardPaper(false)}
     if (!EXC.moves) EXC.moves = lsGet(EXK);
     return EXC.moves;
   }
-  const exItems = () => EXC.items || lsGet(EXI);
+  // v511: لو الذاكرة فاضية، نقرأ من كاش الجداول (IndexedDB) قبل نسخة localStorage القديمة
+  const exItems = () => {
+    if (EXC.items && EXC.items.length) return EXC.items;
+    try { const c = (window.DB && DB.cache) ? (DB.cache('ext_items') || []) : []; if (c.length) { EXC.items = c; return c; } } catch (x) { }
+    return lsGet(EXI);
+  };
   const exMoves = () => EXC.moves || lsGet(EXK);
   // مواقع المخزن الخارجي: نسر 1/2/3 + أي موقع يضيفه بنفسه + أي موقع متسجل على صنف
   const extSiteMap = () => ((S().settings || {}).extSiteMap) || {};
@@ -2549,7 +2558,7 @@ ${jardPaper(false)}
         else return H().toast('مش قادر يحفظ: ' + m, 8000);
       }
     }
-    else { const a = lsGet(EXI); a.unshift(row); lsSet(EXI, a); }
+    else { const a = lsGet(EXI); a.unshift(row); exSetItems( a); }
     EXC.items = [row].concat(EXC.items || []); EXC.hydrated = true;
     // العدد اللي كتبه في الشاشة = رصيد ابتدائي (حركة دخول)، ومش بيتحسب بند في الإذن
     if (q0 > 0) {
@@ -2624,7 +2633,7 @@ ${jardPaper(false)}
         if (/^https?:/.test(it.photo_path)) { if (!it.img_thumb) { it.img_thumb = it.photo_path; dn++; } continue; }
         try { const u = await DB.photoLocal(it.photo_path); if (u && !it.img_thumb) { it.img_thumb = u; dn++; } } catch (x) { }
       }
-      if (!CLOUD() && (up || dn)) lsSet(EXI, its);
+      if (!CLOUD() && (up || dn)) exSetItems( its);
       EXC.items = its;
       EXI_SET(1);
       exDone();
@@ -2643,7 +2652,7 @@ ${jardPaper(false)}
     const victim = (EXC.items || []).find(x => x.id === id) || {};
     const y = window.scrollY || 0;
     EXC.items = (EXC.items || []).filter(x => x.id !== id); EXC.hydrated = true;
-    try { lsSet(EXI, lsGet(EXI).filter(x => x.id !== id)); } catch (x) { }
+    try { exSetItems(lsGet(EXI).filter(x => x.id !== id)); } catch (x) { }
     if (victim.photo_path) setTimeout(() => extDelFile(victim.photo_path), 200);
     try { localStorage.removeItem('sg_lm_ok'); } catch (x) { }
     if (back) { A.go('#/ext/list'); } else {
@@ -2651,7 +2660,7 @@ ${jardPaper(false)}
     const back2 = () => { try { window.scrollTo(0, y); } catch (x) { } };
     requestAnimationFrame(back2); setTimeout(back2, 60); setTimeout(back2, 200); }
     if (window.Local) { window.Local.ns('ext'); setTimeout(() => { try { window.Local.sync().catch(() => { }); } catch (x) { } }, 500); }
-    if (!CLOUD()) { lsSet(EXI, lsGet(EXI).filter(x => x.id !== id)); }
+    if (!CLOUD()) { exSetItems(lsGet(EXI).filter(x => x.id !== id)); }
   });
   X.ext = extPage;
 
