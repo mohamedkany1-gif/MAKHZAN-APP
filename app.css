@@ -68,7 +68,7 @@ input[type=file]{padding:10px;font-size:13px}
 .sheet .l{text-align:left}.sheet .r{text-align:right;font-size:12px}.sheet .big{font-size:17px}.sheet .bold{font-weight:700}.sheet .c{text-align:center}
 .sheet .serif{font-family:serif;font-size:14px}.sheet .red{color:#d00}.sheet .sysno{color:#0a7bbf;font-weight:700;font-size:13px}
 .sheet .noy{background:#fff200;color:#c00;font-weight:700;padding:1px 16px}.sheet .yel{background:#ffd800}
-.sheet .logo{width:17%;vertical-align:top;padding:3px 2px 0}.sheet .logo img{height:44px;display:block;margin:0 auto 0}.sheet .logo b{font-size:15px;color:#2a3550;display:block;line-height:1.1;margin-top:-9px}.sheet table.hdrT{table-layout:fixed;width:100%}.sheet table.fm-t{table-layout:fixed;width:100%}.sheet tr.hdr td{height:66px}.sheet tr.hdr td.l{width:38%}.sheet tr.hdr td.r{width:34%}
+.sheet .logo{width:22%;vertical-align:top;padding:3px 2px 0}.sheet .logo img{height:44px;display:block;margin:0 auto 0}.sheet .logo b{font-size:15px;color:#2a3550;display:block;line-height:1.1;margin-top:-9px}.sheet table.hdrT{table-layout:fixed;width:100%}.sheet table.fm-t{table-layout:fixed;width:100%}.sheet tr.hdr td{height:66px}.sheet tr.hdr td.l{width:40%}.sheet tr.hdr td.r{width:25%}
 .sheet .note2{border:1.3px solid #222;border-top:0;text-align:center;font-weight:700;font-size:9.5px;padding:4px;direction:rtl}
 .sheet .note3{border:1.3px solid #222;margin-top:0;text-align:center;font-weight:700;font-size:12px;padding:5px;direction:rtl;line-height:1.5;border-top:0}
 .sheet .sig td{height:26px}.sheet tr.struck td{text-decoration:line-through;color:#888}.sheet .ltr{direction:ltr;display:inline-block;font-size:11px}
@@ -916,4 +916,9 @@ img[data-miss]{animation:none}
 /* v501: خانة الـQR في ترويسة الإذن — على الحرف، في النص، من غير إطار ولا كلام */
 .sheet td.qr{width:11%;max-width:11%;text-align:center;vertical-align:middle;padding:1px 2px;overflow:hidden}
 .sheet td.qr img{width:100%;max-width:38px;height:auto;display:block;margin:0 auto}
+/* v507: الـQR في ترويسة الإذن بس (مش الفورمات التانية) بيكبر يستغل خانته */
+.sheet table.t.hdrT td.qr{width:13%;max-width:13%;padding:0 2px}
+.sheet table.t.hdrT td.qr img{max-width:60px;max-height:60px}
 .sheet td.qrpad{padding-left:26px}
+/* v507: هامش خانة الشركة العربية في ترويسة الإذن بس، عشان الاسم يفضل سطرين */
+.sheet table.t.hdrT td.qrpad{padding-left:8px}

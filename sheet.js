@@ -20,7 +20,7 @@
       if (!text || !window.qrcode) return '';
       const q = window.qrcode(6, 'M');
       q.addData(String(text)); q.make();
-      const n = q.getModuleCount(), S = 4, PAD = 2, size = (n + PAD * 2) * S;
+      const n = q.getModuleCount(), S = 6, PAD = 2, size = (n + PAD * 2) * S; // v507: 6px/وحدة (270px) عشان الـQR المكبّر يفضل حاد في الطباعة
       const cv = document.createElement('canvas'); cv.width = size; cv.height = size;
       const cx = cv.getContext('2d');
       cx.fillStyle = '#fff'; cx.fillRect(0, 0, size, size);
