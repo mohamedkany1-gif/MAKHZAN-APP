@@ -2256,6 +2256,15 @@ ${jardPaper(false)}
     setTimeout(paint, 2500);
   }
   X.reload = () => { try { exReload(); } catch (x) { } };
+  // v519: MAKHZAN AI — قراءة الخارجي بنفس دوال الشاشة (من غير رسم)، وقراءة اللي اتقرا
+  X.aiExt = function () { return { items: EXC.items || [], moves: EXC.moves || [], err: EXC.err || '', loading: !!EXC.loading }; };
+  X.aiLoad = async function (force) {
+    if (!force && (EXC.items || []).length && EXC.tryAt && Date.now() - EXC.tryAt < 20000) return X.aiExt();
+    EXC.tryAt = Date.now();
+    try { await exLoadItems(); } catch (x) { }
+    try { await exLoadMoves(); } catch (x) { }
+    return X.aiExt();
+  };
   function extPage() {
     X.exMvKind = '';
     try { if (CLOUD() && !seedMigrated() && !SEED_MIGRATING) setTimeout(() => seedMigrate(false), 500); } catch (x) { }
