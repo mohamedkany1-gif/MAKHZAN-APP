@@ -1,5 +1,5 @@
 (function () {
-  window.APP_VER = 'v503';
+  window.APP_VER = 'v504';
   const e = U.e, app = document.getElementById('app');
   const S = { items: [], ids: [], docs: [], lines: [], settings: {}, F: null, filter: 'all', q: '', iq: '', itype: '', sq: '', tplOpen: false };
   const A = window.A = window.A || {};
@@ -69,7 +69,13 @@
     // v440: الرسالة العادية تفضل 8 ثواني على الأقل، ورسالة الخطأ تفضل لحد ما المستخدم يقفلها
     const s0 = String(m == null ? '' : m);
     const isErr = !TOAST_QUICK && /خطأ|فشل|فشلت|مقدرتش|مش قادر|مفيش نت|مفيش اتصال|مفيش جلسة|مرفوض|اترفض|ممنوع|متحمّل|ما اترفع|ما اتحفظ|ما اتسجل|ما اتحذف|مش اترفع|مش اتحفظ|مش بتتحفظ|مش متسجل|جرب تاني|جرّب تاني|وقف/.test(s0);
-    const dur = TOAST_QUICK ? Math.max(1800, +ms || 0) : (isErr ? 0 : Math.max(8000, +ms || 0));
+    // v504: كل الرسايل بتختفي لوحده في ٢٠٠٠ مللي كحد أقصى — الخطأ والعادي زي بعض.
+    // (كانت قاعدة v440 بتخلّي رسالة الخطأ تفضل لحد ما محمد يدوس ×؛ هو طلب صريح إنها تختفي لوحدها)
+    const CAP = 2000;
+    let dur = +ms || 0;
+    if (TOAST_QUICK) dur = Math.max(1200, dur);
+    if (!dur) dur = CAP;
+    if (dur > CAP) dur = CAP;
     try {
       const kind = /✓|اتحفظ|اتسجل|اتضاف|جاهز|خلص|تم |تمت/.test(s0) ? 'ok'
         : (/مفيش|مش |خطأ|مقدرتش|متحمّل|مرفوض|ممنوع|لسه/.test(s0) ? 'warn' : 'info');
@@ -591,13 +597,19 @@
     } catch (x) { }
   };
   // النت الحقيقي مش علامة الواي فاي: لو السيرفر مش بيرد (الباقة خلصت مثلاً) بنقولها بوضوح
-  let NET_LAST = null;
+  let NET_LAST = null, NET_SINCE = 0;
   const netSet = ok => {
     try {
-      const v = ok !== false;
+      const v = ok !== false, now = Date.now();
+      // v504: مفيش رسائل اتصال في أول ١٠ ثواني من فتح البرنامج، ومفيش رسالة إلا لو الحالة
+      // استمرت ٢٠ ثانية على الأقل — يعني رجوع نت حقيقي مش إقلاع من الكاش.
       if (NET_LAST !== null && NET_LAST !== v) {
-        try { toast(v ? 'الاتصال رجع ✓' : 'مشكلة في الاتصال — بنشتغل من الموبايل', v ? 2000 : 4000); } catch (e) { }
+        const lasted = now - NET_SINCE, booted = now - BOOT_AT;
+        if (booted > 10000 && lasted >= 20000) {
+          try { toast(v ? 'الاتصال رجع ✓' : 'مشكلة في الاتصال — بنشتغل من الموبايل', v ? 1500 : 4000); } catch (e) { }
+        }
       }
+      if (NET_LAST !== v) NET_SINCE = now;
       NET_LAST = v;
       SRV = v; netTint();
     } catch (x) { }
