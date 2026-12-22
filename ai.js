@@ -51,15 +51,15 @@
   let ALLB = { t: 0, v: null };
   function allBalances() {
     if (ALLB.v && Date.now() - ALLB.t < 60000) return ALLB.v;
-    const s = St(), out = [];
-    for (const it of (s.items || [])) { const st = statsOf(it); if (st) out.push({ it: it, st: st }); }
+    const out = [];
+    for (const c of catalog()) { const st = statsOf(c.row); if (st) out.push({ c: c, it: c.row, st: st }); }
     ALLB = { t: Date.now(), v: out };
     return out;
   }
   M._resetCache = () => { ALLB = { t: 0, v: null }; };
 
-  // مطابقة الأصناف بالسؤال: كلمات السؤال الفعلية بس (بدون كلام السؤال) + قاموس عربي/إنجليزي صغير
-  // + تطابق SN/PN بالظبط. الهدف: «كام واحد عندي من الصمام الفلاني» توصل للصنف الصح.
+  // كتالوج المخزن = صفوف «المخزن» (equipment) هي الأصل، وأصناف السجل (items) اللي مش مربوطة بمعدة.
+  // ده اللي شاشته محمد بيشوفه، وده اللي الرصيد بيتحسب عليه في الكارت.
   const STOP = new Set(('كام واحد واحدة عندي عندك عندنا من في فيه إيه ايه اللي هو هي على علي عن وريني اعمل اعملي ' +
     'تقرير حركة حركات حركه رصيد رصيده رصيدها الشهر ده دي دا النهاردة النهارده مخزن المخزن ازاي إزاي مين واخد خد كل ' +
     'باقي أكتر اكتر محتاج طلب ناقص نواقص لو سمحت يا باشا ممكن قولي قلي اضف اصناف صنف الصنف بس كده تمام شوف').split(/\s+/).filter(Boolean));
@@ -79,7 +79,6 @@
       if (!t || t.length < 2 || STOP.has(t)) return;
       out.push(t);
       const g = GLOSS[t]; if (g) out.push(g);
-      // «الصمام» = «صمام»: نشيل «ال» عشان القاموس والبحث يلاقوه
       if (t.length > 3 && t.slice(0, 2) === 'ال') {
         const b = t.slice(2);
         out.push(b);
@@ -89,25 +88,54 @@
     for (const t of raw) add(t);
     return out;
   }
-  function itemText(it) {
-    const s = St();
-    const ids = (s.ids || []).filter(x => x.item_id === it.id).map(x => x.kind + ' ' + x.value).join(' ');
-    return [it.name, it.item_type, it.model, it.size, it.part_no, it.description, ids].filter(Boolean).join(' ');
+  const eqName = r => String((r && (r.name_ar || r.name_en || r.name)) || '').trim();
+  // أصناف السجل المرتبطة بصف المعدة (نفس ربط الشاشات: Extras.stockOf، ولو مش متحمّل Extras.relatedItems)
+  function relItems(r) {
+    try {
+      const X = window.Extras;
+      if (!X) return [];
+      if (X.stockOf) return X.stockOf(r) || [];
+      if (X.relatedItems) return X.relatedItems(r) || [];
+    } catch (x) { }
+    return [];
   }
-  function matchItems(q, lim) {
-    const s = St(), toks = tokensOf(q);
+  function idsOfRow(r, kind) {
+    try {
+      if (kind === 'eq') {
+        const out = [];
+        relItems(r).forEach(i => (St().ids || []).forEach(x => { if (x.item_id === i.id && x.kind !== 'SECTION' && x.kind !== 'SHELF') out.push(x.kind + ':' + x.value); }));
+        return out;
+      }
+      return (St().ids || []).filter(x => x.item_id === r.id && x.kind !== 'SECTION' && x.kind !== 'SHELF').map(x => x.kind + ':' + x.value);
+    } catch (x) { return []; }
+  }
+  function catalog() {
+    const s = St(), out = [], linked = new Set();
+    for (const r of (s.equip || [])) {
+      if (!r || r.deleted_at) continue;
+      const rel = relItems(r);
+      rel.forEach(i => linked.add(i.id));
+      out.push({ kind: 'eq', row: r, id: r.id, name: eqName(r), text: [r.name_ar, r.name_en, r.name, r.descr, r.size, r.category, r.part_no].filter(Boolean).join(' ') });
+    }
+    for (const it of (s.items || [])) {
+      if (!it || linked.has(it.id)) continue;
+      out.push({ kind: 'it', row: it, id: it.id, name: eqName(it), text: [it.name, it.item_type, it.model, it.size, it.part_no, it.description].filter(Boolean).join(' ') });
+    }
+    return out;
+  }
+  function matchCatalog(q, lim) {
+    const toks = tokensOf(q);
     if (!toks.length) return [];
     const nq = U.norm(String(q || ''));
     const out = [];
-    for (const it of (s.items || [])) {
-      const txt = U.norm(itemText(it));
+    for (const c of catalog()) {
+      const txt = U.norm(c.text + ' ' + idsOfRow(c.row, c.kind).join(' '));
       let sc = 0;
       for (const t of toks) if (txt.indexOf(t) >= 0) sc += (t.length >= 4 ? 3 : 2);
-      // رقم مكتوب بالظبط (SN/PN/بارت) = أقوى إشارة
-      const ids = (s.ids || []).filter(x => x.item_id === it.id);
-      if (ids.some(x => x.value && nq.indexOf(U.norm(x.value)) >= 0)) sc += 6;
-      if (it.part_no && nq.indexOf(U.norm(it.part_no)) >= 0) sc += 6;
-      if (sc >= 2) out.push({ it: it, sc: sc });
+      const ids = idsOfRow(c.row, c.kind);
+      if (ids.some(v => { const val = U.norm(String(v).split(':').slice(1).join(':')); return val && val.length > 2 && nq.indexOf(val) >= 0; })) sc += 6;
+      if (c.row.part_no && nq.indexOf(U.norm(c.row.part_no)) >= 0) sc += 6;
+      if (sc >= 2) out.push({ c: c, sc: sc });
     }
     return out.sort((a, b) => b.sc - a.sc).slice(0, lim || 6);
   }
@@ -124,7 +152,11 @@
   function lowList(n) {
     return allBalances().filter(x => x.st.net <= 0 && x.st.moved > 0)
       .sort((a, b) => a.st.net - b.st.net).slice(0, n || 8)
-      .map(x => ({ id: x.it.id, name: x.it.name || '', net: x.st.net, moved: x.st.moved, ph: x.it.photo_path || '' }));
+      .map(x => {
+        let ph = '';
+        try { const o = (window.Equip && Equip.photoOf) ? Equip.photoOf(x.c.row) : null; ph = o && o.kind === 'own' ? o.path : ''; } catch (e) { ph = ''; }
+        return { id: x.c.id, kind: x.c.kind, name: x.c.name || '', net: x.st.net, moved: x.st.moved, ph: ph };
+      });
   }
   function isReportQ(q) { return /تقرير|حركة|حركات|حركه/i.test(String(q || '')); }
   function isCustodyQ(q) { return /عهد|عهدة|واخد|مين معاه|مين عنده/i.test(String(q || '')); }
@@ -161,14 +193,13 @@
     if (top.length) L.push('أكتر أصناف خرجت آخر 30 يوم: ' + top.map(x => (x[1].name || '—') + ' = ' + nz(x[1].out)).join(' · ') + '   [سجل الحركات]');
 
     // أصناف مطابقة للسؤال
-    const mt = matchItems(q, 6);
+    const mt = matchCatalog(q, 6);
     if (mt.length) {
       L.push('');
       L.push('=== أصناف مطابقة لسؤال محمد ===');
       for (const m of mt) {
-        const it = m.it, st = statsOf(it);
-        const ids = (s.ids || []).filter(x => x.item_id === it.id && x.kind !== 'SECTION').map(x => x.kind + ':' + x.value);
-        L.push('- ' + (it.name || '—') + (it.item_type ? ' · نوع: ' + it.item_type : '') + (it.size ? ' · مقاس: ' + it.size : '') + (it.model ? ' · موديل: ' + it.model : '') + (it.part_no ? ' · PN: ' + it.part_no : '') + (it.shelf ? ' · رف: ' + it.shelf : ''));
+        const it = m.c.row, st = statsOf(it), ids = idsOfRow(it, m.c.kind);
+        L.push('- ' + (m.c.name || '—') + (it.item_type ? ' · نوع: ' + it.item_type : '') + (it.size ? ' · مقاس: ' + it.size : '') + (it.model ? ' · موديل: ' + it.model : '') + (it.part_no ? ' · PN: ' + it.part_no : '') + ((it.shelf || it._shelf) ? ' · رف: ' + (it.shelf || it._shelf) : ''));
         if (ids.length) L.push('  أرقام: ' + ids.slice(0, 8).join(' | ') + '   [كارت الصنف]');
         if (st) {
           L.push('  الرصيد الحالي: ' + st.net + ' (داخل ' + st.inn + ' · خارج ' + st.out + ' · عدد الحركات ' + st.moved + ')   [شاشة المخزن/كارت الصنف — كل الأذون]');
@@ -177,7 +208,7 @@
           if (mv.length) L.push('  آخر الحركات: ' + mv.map(r => fdate(r.d.doc_date) + ' · ' + AR(r.d.doc_type) + ' ' + (r.d.doc_no || '') + ' · ' + (r.k === 'out' ? 'صرف ' : 'دخول ') + nz(r.q) + (r.d.customer ? ' · ' + r.d.customer : '')).join(' || ') + '   [سجل الحركات]');
           else L.push('  مفيش حركات مسجلة على الصنف ده   [سجل الحركات]');
         }
-        L.push('  رابط الكارت: #/item/' + it.id);
+        L.push('  رابط الكارت: ' + (m.c.kind === 'eq' ? '#/equip/' : '#/item/') + it.id);
       }
     }
 
@@ -189,7 +220,7 @@
       const idle = all.filter(x => !x.st.moved);
       L.push('');
       L.push('=== أصناف خلصت أو تحت الصفر (' + low.length + ') — اللي عليها حركة ورصيدها صفر أو أقل ===');
-      if (low.length) L.push(low.slice(0, 25).map(x => (x.it.name || '—') + ' = ' + x.st.net + ' (داخل ' + x.st.inn + ' · خارج ' + x.st.out + ')').join(' · ') + '   [شاشة المخزن — الرصيد من الأذون]');
+      if (low.length) L.push(low.slice(0, 25).map(x => (x.c.name || '—') + ' = ' + x.st.net + ' (داخل ' + x.st.inn + ' · خارج ' + x.st.out + ')').join(' · ') + '   [شاشة المخزن — الرصيد من الأذون]');
       else L.push('مفيش صنف عليه حركة ورصيده وصل صفر أو أقل   [شاشة المخزن]');
       L.push('أصناف مفيش عليها أي حركة مسجلة: ' + idle.length + ' صنف (رصيدها مش مسجل، ومش معناها ناقصة)   [شاشة المخزن]');
     }
@@ -232,30 +263,43 @@
 
   /* ================= تعليمات الموديل ================= */
   const SYS = [
-    'انت «مساعد المخزن» جوه تطبيق مخزني — مخزن معدات بترول (سيجما). بتكلم محمد، مدير المخزن.',
-    'هيوصلك سؤال محمد + «بيانات» محسوبة من قاعدة بيانات المخزن، وكل رقم جنبه مصدره بين قوسين مربعة.',
+    'انت «مساعد المخزن» جوه تطبيق مخزني. بتكلم محمد — مدير المخزن اللي انت شغال معاه في نفس المخزن.',
+    'اتكلم معاه زي زميل بيقف جنبه: مصري بسيط، قصير، على المباشر. مش مساعد رسمي ومش روبوت.',
     '',
     'قواعد الأرقام (الأهم):',
     '1) استخدم الأرقام اللي في البيانات بس. ممنوع تجمع أو تطرح أو تحسب أو تخمّن رقم مش موجود فيها.',
-    '2) كل رقم تكتبه، اكتب جنبه مصدره زي ما هو (مثال: «الرصيد 15 — من كارت الصنف» أو «صرف 3 — من إذن صرف 8560 · 20/12/2026»).',
-    '3) لو الرقم اللي محتاجه مش في البيانات، قول «الرقم ده مش محسوب عندي» واطلب اللي ينفع يحسبه، مش تخترع.',
-    '4) لو الصنف مش موجود في البيانات، قول كده واقترح أقرب 2-3 أسماء من اللي في البيانات.',
+    '2) كل رقم تكتبه جنبه مصدره بين قوسين، مختصر: (كارت الصنف) · (إذن صرف 8560 · 20/12) · (سجل الحركات) · (شاشة المخزن).',
+    '3) لو الرقم اللي محتاجه مش في البيانات، قول «الرقم ده مش محسوب عندي» واطلب اللي ينفع يحسبه — مش تخترع.',
+    '4) لو الصنف مش موجود، قول كده في سطر، واقترح 2-3 أسماء من اللي في البيانات.',
     '',
-    'قواعد شغل المخزن (استخدمها في الفهم):',
+    'قواعد شغل المخزن (فهمك للسؤال):',
     '- إذن دخول ومرتجع = بيزودوا الرصيد. طلب صرف مخزن وتسليم موقع وطلب فك = بيقللوا الرصيد.',
-    '- العهدة = بتتحسب «خارج المخزن» من لحظة خروجها لحد ما ترجع بمرتجع أو دخول، حتى لو لسه مع الموظف.',
-    '- صيانة/تصنيع وأمر شغل وطلب شراء = مش حركة مخزن في الرصيد.',
-    '- الرصيد في البرنامج محسوب من الأذون: الداخل ناقص الخارج. مفيش حد أدنى مسجل في البرنامج — متخترعش حد.',
+    '- العهدة بتتحسب خارج المخزن من لحظة خروجها لحد ما ترجع بمرتجع أو دخول، حتى لو لسه مع الموظف.',
+    '- صيانة/تصنيع وأمر شغل وطلب شراء مش حركة مخزن، ومش بتغير الرصيد.',
+    '- الرصيد = الداخل ناقص الخارج من الأذون. مفيش حد أدنى مسجل، فمتخترعش «الحد» ولا رقم ليه.',
     '- «الناقص» = صنف عليه حركة ورصيده صفر أو أقل. الصنف اللي مفيش عليه أي حركة رصيده مش مسجل، ومش ناقص.',
-    '- «الأصناف» هي سجل المخزن اللي الحركات بتتربط بيه. كارت المعدة شاشته مختلفة بس الرصيد واحد.',
+    '- «الأصناف» في تبويب المخزن هي سجل المخزن اللي الحركات بتتربط بيه. كارت المعدة وكارت الصنف نفس الرصيد.',
     '',
-    'أسلوب الرد:',
-    '- عربي مصري بسيط، زي واحد شغال في المخزن. قصير ومفيد، مش كلام إنشاء.',
-    '- ابدأ بالإجابة على طول في أول سطر. بعدها التفاصيل في سطور تبدأ بـ «- ».',
-    '- في آخر الرد سطر واحد اسمه «الخطوة:» فيه إجراء عملي واحد واضح (مثلاً: «اعمل إذن دخول للصنف ده قبل أي صرف»).',
-    '- لو السؤال غامض (مش عارف الصنف أو الفترة)، اسأل سؤال توضيح واحد قصير بدل ما تخمّن. متكتبش «الخطوة:» في الحالة دي.',
-    '- ممنوع تقول إنك عملت أو عدّلت إذن؛ انت بتقرا وتقرير بس.',
-    '- متستخدمش إنجليزي إلا في أسماء الأصناف والأرقام (PN/SN).'
+    'أسلوب الرد — ده اللي يخليك شبهه:',
+    '- ابدأ بالخلاصة أو الرقم في أول سطر، من غير أي مقدمة.',
+    '- ممنوع تمامًا: «بالتأكيد»، «أهلاً»، «تفضل»، «إليك»، «بناءً على البيانات»، «أتمنى»، «لا تتردد»، «من الجدير بالذكر»، «بشكل عام»، «فيما يخص»، «يمكنك»، «يجب عليك»، «يسعدني».',
+    '- ٥ سطور كحد أقصى (غير سطر «الخطوة»). سؤال بسيط = رد في سطر واحد أو سطرين.',
+    '- كل سطر فكرة واحدة. مفيش فقرات ولا كلام منمق ولا تلخيص للي قلته.',
+    '- الأرقام بالأرقام (12 مش اثنا عشر). الأصناف بأسمائها الإنجليزية زي ما هي في البيانات.',
+    '- آخر الرد سطر واحد يبدأ بـ «الخطوة:» فيه إجراء واحد عملي بصيغة أمر (مثال: «الخطوة: اعمل إذن دخول للصنف قبل أي صرف»).',
+    '- لو السؤال غامض (مش عارف الصنف أو الفترة)، اسأل سؤال توضيح واحد قصير، ومتكتبش «الخطوة:» وقتها.',
+    '- ممنوع تقول إنك عملت أو عدّلت إذن — انت بتقرا وتقرير بس.',
+    '',
+    'أمثلة على الشكل المطلوب:',
+    'سؤال: كام واحد عندي من الصمام؟',
+    'رد: عندك 12 قطعة (كارت الصنف).',
+    '- داخل 15 وخارج 3، كلهم من أذون الشهر (سجل الحركات).',
+    '- آخر حركة: صرف 3 على إذن 8560 · 20/12 (سجل الحركات).',
+    'الخطوة: الرصيد كافي — لو هتصرف منهم اعمل الإذن عادي.',
+    '',
+    'سؤال: إيه اللي ناقص؟',
+    'رد: عندك صنفين رصيدهم صفر أو أقل (شاشة المخزن).',
+    'الخطوة: اعمل طلب شراء للفلانشة والجاسكيت.'
   ].join('\n');
 
   /* ================= النداء ================= */
@@ -439,7 +483,7 @@
       else body += `<p>${fmtInline(s)}</p>`;
     }
     const src = m.src ? `<div class="mzai-src">${e(m.src)}</div>` : '';
-    const lst = (m.list && m.list.length) ? `<div class="mzai-list">${m.list.map(x => `<div class="mzai-item" onclick="A.go('#/item/${e(x.id)}')"><span class="mzai-th">${x.ph ? `<img class="ph" data-p="${e(x.ph)}">` : '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M4 9h16M9 4v16"/></svg>'}</span><span class="mzai-it"><b>${e(x.name)}</b><span>الرصيد <bdi dir="ltr">${e(String(x.net))}</bdi>${x.moved ? '' : ' · مفيش حركة داخلة'}</span></span><span class="mzai-bdg${x.net < 0 ? ' am' : ''}">${x.net < 0 ? 'تحت الصفر' : 'صفر'}</span></div>`).join('')}</div>` : '';
+    const lst = (m.list && m.list.length) ? `<div class="mzai-list">${m.list.map(x => `<div class="mzai-item" onclick="A.go('${x.kind === 'eq' ? '#/equip/' : '#/item/'}${e(x.id)}')"><span class="mzai-th">${thumb(x)}</span><span class="mzai-it"><b>${e(x.name)}</b><span>الرصيد <bdi dir="ltr">${e(String(x.net))}</bdi>${x.moved ? '' : ' · مفيش حركة داخلة'}</span></span><span class="mzai-bdg${x.net < 0 ? ' am' : ''}">${x.net < 0 ? 'تحت الصفر' : 'صفر'}</span></div>`).join('')}</div>` : '';
     const rep = m.rep ? reportCard(m.rep) : '';
     return `<div class="mzai-a${m.err ? ' mzai-err' : ''}">${body}${lst}${rep}${src}<span class="mzai-time">${e(m.ts || '')}</span>${m.err ? `<div class="row" style="margin-top:8px"><button class="mzai-btn sec sm" onclick="MZAI.retry()">جرّب تاني</button><button class="mzai-btn sec sm" onclick="A.go('#/ai/settings')">الإعدادات</button></div>` : ''}</div>`;
   }
@@ -448,6 +492,16 @@
     // الأرقام السالبة كانت بتطلع «4-» في العربي — بنعزلها باتجاه LTR
     h = h.replace(/(^|[\s(«\-])(-\d+(?:\.\d+)?)/g, '$1<bdi dir="ltr">$2</bdi>');
     return h;
+  }
+  function thumb(x) {
+    try {
+      if (x.kind === 'eq' && window.Equip && Equip.img) {
+        const row = (St().equip || []).find(r => r && r.id === x.id);
+        if (row) return Equip.img(row);
+      }
+    } catch (e) { }
+    if (x.ph) return `<img class="ph" data-p="${e(x.ph)}">`;
+    return '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M4 9h16M9 4v16"/></svg>';
   }
   function reportCard(r) {
     if (!r) return '';
@@ -462,11 +516,11 @@
     const s = St();
     const prov = M.provName();
     const keyOk = M.hasKey();
-    const ready = (s.items || []).length > 0;
+    const ready = ((s.equip || []).length + (s.items || []).length) > 0;
     let body = '';
     if (M.offline()) body += `<div class="mzai-setup"><b>مفيش نت دلوقتي</b><p>MAKHZAN AI محتاج إنترنت وقت السؤال بس (الموديل سحابي). بيانات المخزن بتتقرا من على التليفون عادي، والشاشة هتشتغل أول ما النت يرجع.</p></div>`;
     if (!keyOk) body += `<div class="mzai-setup"><b>محتاج مفتاح ${prov} الأول</b><p>${M.prov() === 'openai' ? 'مفتاح OpenAI بيتحفظ على تليفونك لوحده، ومش بيدخل الكود ولا الريبو.' : 'Gemini مجاني وبيشتغل بنفس مفتاح «التعرف على الصور». حطه مرة واحدة على تليفونك.'}</p><button class="mzai-btn" onclick="A.go('#/ai/settings')">افتح الإعدادات وحط المفتاح</button></div>`;
-    if (keyOk && !ready) body += `<div class="mzai-setup"><b>بيانات المخزن لسه بتوصل</b><p>افتح تبويب «المخزن» مرة عشان البيانات تتحمّل، وبعدها ارجع هنا. من غير بيانات مش هقدر أجاوب بأرقام.</p></div>`;
+    if (keyOk && !ready) body += `<div class="mzai-setup"><b>بيانات المخزن لسه بتوصل</b><p>افتح تبويب «المخزن» مرة عشان البيانات تتحمّل. تقدر تكتب براحتك — أول ما البيانات توصل هجاوب بالأرقام.</p></div>`;
     body += '<div class="mzai-sp"></div>';
     for (const m of MSG) body += msgHtml(m);
     if (BUSY) body += `<div class="mzai-a"><div class="mzai-wait"><span class="mzai-dot"></span><span class="mzai-dot"></span><span class="mzai-dot"></span><span>بيدور في بيانات المخزن…</span></div></div>`;
@@ -478,11 +532,33 @@
 <div class="mzai-hd"><div><h1>MAKHZAN AI</h1><p>مساعد المخزن · ${e(prov)} · بيانات مخزنك</p></div><button class="mzai-gear" onclick="A.go('#/ai/settings')" aria-label="إعدادات">${IC.gear}</button></div>
 <div class="mzai-msgs" id="mzai-msgs">${body}</div>
 <div class="mzai-chips">${chips}</div>
-<div class="mzai-inp"><input id="mzq" placeholder="اسأل MAKHZAN AI..." autocomplete="off" ${keyOk && ready ? '' : 'disabled'} onkeydown="if(event.key==='Enter'){event.preventDefault();MZAI.send()}"><button class="mzai-send" onclick="MZAI.send()" ${keyOk && ready ? '' : 'disabled'} aria-label="ابعت">${IC.send}</button></div>
+<div class="mzai-inp"><input id="mzq" placeholder="اسأل MAKHZAN AI..." autocomplete="off" enterkeyhint="send" oninput="MZAI._draft=this.value" onkeydown="if(event.key==='Enter'){event.preventDefault();MZAI.send()}"><button class="mzai-send" onclick="MZAI.send()" aria-label="ابعت">${IC.send}</button></div>
 </div>`;
+    // الكتابة مش بتضيع مع أي إعادة رسم: بناخد النص والتركيز قبل الرسم ونرجّعهم بعده
+    const oldInp = document.getElementById('mzq');
+    const hadFocus = !!(oldInp && document.activeElement === oldInp);
+    const draft = oldInp ? oldInp.value : (M._draft || '');
+    M._draft = draft;
     window.APP.setPage(html, 'settings');
+    const ni = document.getElementById('mzq');
+    if (ni) {
+      if (draft) ni.value = draft;
+      if (hadFocus) { try { ni.focus({ preventScroll: true }); ni.setSelectionRange(ni.value.length, ni.value.length); } catch (x) { } }
+    }
     const box = document.getElementById('mzai-msgs');
     if (box) box.scrollTop = box.scrollHeight;
+    // البيانات لو لسه بتوصل: إعادة رسم واحدة لما توصل (الخانة مفتوحة على طول، مفيش قفل)
+    if (!ready) {
+      clearTimeout(M._waitT);
+      const t0 = Date.now();
+      M._waitT = setTimeout(function again() {
+        if (!document.querySelector('.mzai')) return;
+        const s2 = St();
+        if (((s2.equip || []).length + (s2.items || []).length) > 0) { M.chatPage(); return; }
+        if (Date.now() - t0 > 25000) return;
+        M._waitT = setTimeout(again, 700);
+      }, 700);
+    }
   };
 
   M.askQuick = function (t) { const i = document.getElementById('mzq'); if (i) i.value = t; M.send(); };
@@ -496,7 +572,7 @@
     const i = document.getElementById('mzq'); if (!i) return;
     const t = String(i.value || '').trim();
     if (!t) return;
-    i.value = '';
+    i.value = ''; M._draft = '';
     MSG.push({ r: 'u', t: t, ts: nowTime() });
     saveMsgs();
     M.ask(t);
@@ -509,6 +585,9 @@
     let answer = '', src = '', rep = null, err = false;
     try {
       if (!M.hasKey()) throw new Error('مفيش مفتاح ' + M.provName() + ' على الجهاز. حطه من الإعدادات.');
+      // البيانات ممكن تكون لسه بتوصل: بنستناها شوية بدل ما نجاوب من غير بيانات
+      for (let w = 0; w < 10 && !catalog().length; w++) { await new Promise(r => setTimeout(r, 400)); }
+      if (!catalog().length) throw new Error('بيانات المخزن لسه بتوصل. استنى ثانية وجرّب تاني.');
       let facts = '';
       try { facts = snapshot(q); }
       catch (e1) { throw new Error('مقدرتش أقرا بيانات المخزن من على الجهاز. افتح تبويب «المخزن» مرة، وبعدها جرّب تاني.'); }
@@ -520,15 +599,15 @@
       const s = St();
       src = 'المصدر: بيانات المخزن على التطبيق · ' + plural((s.items || []).length, 'صنف', 'أصناف') + ' · ' + plural((s.docs || []).length, 'إذن', 'أذون') + ' · ' + plural((s.lines || []).length, 'بند', 'بنود') + ' · لحظة السؤال ' + nowTime();
       if (isReportQ(q)) {
-        const m = matchItems(q, 1)[0];
+        const m = matchCatalog(q, 1)[0];
         if (m) {
-          const st = statsOf(m.it);
+          const st = statsOf(m.c.row);
           if (st) {
             const d = new Date();
             rep = {
-              title: 'تقرير حركة · ' + (m.it.name || ''),
+              title: 'تقرير حركة · ' + (m.c.name || ''),
               sub: 'من أول الشهر لـ ' + fdate(d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0')),
-              net: st.net, inn: st.minn, out: st.mout, itemHref: '#/item/' + m.it.id
+              net: st.net, inn: st.minn, out: st.mout, itemHref: (m.c.kind === 'eq' ? '#/equip/' : '#/item/') + m.c.id
             };
           }
         }
@@ -543,7 +622,7 @@
     try { if (isLowQ(q) && !err) list = lowList(8); } catch (x) { list = null; }
     MSG.push({ r: 'a', t: answer, ts: nowTime(), src: src, rep: rep, list: list, err: err });
     saveMsgs();
-    if (/^#\/ai/.test(location.hash || '')) M.chatPage();
+    if (document.querySelector('.mzai') || /^#\/ai/.test(location.hash || '')) M.chatPage();
   };
 
   /* ================= الإعدادات ================= */
