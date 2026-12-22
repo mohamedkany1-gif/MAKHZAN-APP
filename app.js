@@ -1,5 +1,5 @@
 (function () {
-  window.APP_VER = 'v501';
+  window.APP_VER = 'v503';
   const e = U.e, app = document.getElementById('app');
   const S = { items: [], ids: [], docs: [], lines: [], settings: {}, F: null, filter: 'all', q: '', iq: '', itype: '', sq: '', tplOpen: false };
   const A = window.A = window.A || {};
@@ -710,7 +710,12 @@
   // أول ما البرنامج يفتح وهو مسجّل: بنرفع أي حاجة قديمة معلّقة لوحدنا من غير ما يدوس حاجة
   setTimeout(() => { try { if (window.DB && DB.flush && DB.user && !DB.offline()) DB.flush(true).catch(() => { }); } catch (x) { } }, 5000);
   window.addEventListener('offflush', e => {
-    try { const d = (e && e.detail) || {}; if (d.done) toast('اترفع ' + d.done + ' حاجة على السيرفر ✓', 4500); if (d.left) toast('فاضل ' + d.left + ' حاجة مستنية الرفع' + (d.err ? ' · ' + String(d.err).slice(0, 70) : ''), 8000); } catch (x) { }
+    try {
+      const d = (e && e.detail) || {};
+      if (d.done) toast('اترفع ' + d.done + ' حاجة على السيرفر ✓', 4500);
+      // v503: مفيش رسائل إنجليزي على الشاشة — سبب الرفض يظهر بس لو كان رسالة عربية مفهومة
+      if (d.left) { const er = String(d.err || ''); const ar = /[\u0600-\u06FF]/.test(er) ? ' · ' + er.slice(0, 70) : ''; toast('فاضل ' + d.left + ' حاجة مستنية الرفع' + ar, 8000); }
+    } catch (x) { }
   });
   // مش بنحول أحمر غير لما السيرفر يفشل مرتين ورا بعض، عشان أول فحص على نت بطيء ميعملش وميض أوفلاين
   let SRV_FAIL = 0, SRV_BUSY = false, SRV_BUSY_AT = 0, SRV_OK_AT = 0;

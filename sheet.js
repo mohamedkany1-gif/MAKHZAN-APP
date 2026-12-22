@@ -39,7 +39,7 @@
     const rows = lines.map((l, i) => `<tr${l.struck ? ' class=struck' : ''}><td>${i + 1}</td><td>${e(l.pr || '')}</td>${descCell(l)}<td>${l.qty != null && l.qty !== '' ? e(l.qty) : ''}</td><td>${l.meters ? e(l.meters) : ''}</td><td>${l.tons ? e(l.tons) : ''}</td></tr>`).join('');
     const MINROWS = 24, fillN = Math.max(0, MINROWS - lines.length), fillRows = Array(fillN).fill('<tr class=fillr><td></td><td></td><td></td><td></td><td></td><td></td></tr>').join('');
     return `<div class="sheet${many ? ' many' : ''}">
-<table class=t><tr class=hdr><td class=l><b class=serif>SIGMA</b> ${e(T.company_en.replace(/^SIGMA\s*/i, ''))}<br>${e(T.dept_en)}</td><td class=logo><img src="${e(logo)}"><br><b>${e(T.branch)}</b></td><td class="ar r qrpad">${e(T.company_ar)}<br>${e(T.dept_ar)}</td>${qrCell(doc)}</tr></table>
+<table class="t hdrT"><tr class=hdr><td class=l><b class=serif>SIGMA</b> ${e(T.company_en.replace(/^SIGMA\s*/i, ''))}<br>${e(T.dept_en)}</td><td class=logo><img src="${e(logo)}"><br><b>${e(T.branch)}</b></td><td class="ar r qrpad">${e(T.company_ar)}<br>${e(T.dept_ar)}</td>${qrCell(doc)}</tr></table>
 <table class="t up"><tr><td class="l bold" style="width:40%">${e(dt.en === 'Delivery Receipt' ? 'Delivery Receipt' : dt.en)}</td><td style="width:22%" class="sysno">${e(doc.sys_no || '')}</td><td class="ar r big">${e(dt.title)}</td></tr>
 <tr><td class="c bold">${e(T.form_title_en)} &nbsp;<span class=red>NO</span></td><td><span class=noy>${e(doc.doc_no || '')}</span> &nbsp;${e(doc.doc_year || '')}</td><td class="ar r">${e(dt.ar)}</td></tr></table>
 <table class="t up"><tr><td class=lab style="width:13%">Date</td><td class=bold>${e(U.fmtDate(doc.doc_date))}</td><td class="lab ar" style="width:13%">التاريخ</td></tr>

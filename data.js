@@ -423,10 +423,18 @@
   DB.flush = async function (force) {
     if (!cloud || DB.offline()) return 0;
     let a = qGet(); if (!a.length) return 0;
+    // v503: الطابور ما يبدأش رفع قبل ما كلاينت السيرفر يبقى موجود.
+    // قبل كده: أول فتحة أوفلاين بتخلي sb = null، وأول ما النت يرجع الـflush بينادي sb.from
+    // → "Cannot read properties of null (reading 'from')" والعناصر تفضل معلقة في الطابور.
+    if (!sb) {
+      try { await DB.init(); } catch (e) { }
+      if (!sb) return 0;
+    }
     // «ارفع دلوقتي» بيمسح علامة التعليق ويجرّب كل حاجة من جديد
     if (force) { a = a.map(o => { const c = Object.assign({}, o); delete c.stuck; delete c.bad; delete c.err; return c; }); qSet(a); }
     let done = 0;
     for (const op of a) {
+      if (!sb) return done;   // v503: الكلاينت اختفى في النص — نوقف بهدوء بدل ما نعلّم العنصر فشل
       // المرفوض بيتعاد لوحده كل دقيقتين، مش بيقف مستني زرار
       if (op.stuck && !force && Date.now() - (+op.last || 0) < 120000) continue;
       let r, err = '';
@@ -445,7 +453,11 @@
           catch (e) { err = String((e && e.message) || e || 'الرفع فشل'); }
         }
         else { qSet(qGet().filter(x => x !== op)); continue; }
-      } catch (e) { err = String((e && e.message) || e || 'الشبكة'); }
+      } catch (e) {
+        // v503: خطأ «الكلاينت مش موجود» مش خطأ في العنصر نفسه — ما يتسجلش عليه ولا يعلّقه
+        if (!sb || /reading 'from'|Cannot read propert.*null/i.test(String((e && e.message) || ''))) return done;
+        err = String((e && e.message) || e || 'الشبكة');
+      }
       if (r && r.error) err = String(r.error.message || r.error.details || r.error.hint || r.error.code || 'مرفوض من السيرفر');
       if (err) {
         // السيرفر رفض: بنسجّل السبب ونكمّل الباقي بدل ما نوقف الطابور كله.
