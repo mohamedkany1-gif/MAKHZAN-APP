@@ -1,0 +1,612 @@
+// MAKHZAN AI — مساعد المخزن.
+// - الأرقام كلها بتتحسب هنا في الكود بنفس دوال الشاشات (Extras.keyOf / Extras.balance / سجل الحركات).
+//   الموديل ممنوع يحسب: شغله يصيغ الرد بالعربي ويفسّر بس.
+// - المفتاح على التليفون لوحده (مفيش مفتاح في الكود ولا في الريبو).
+// - Gemini (مجاني، نفس مفتاح قراءة الأذون) أو OpenAI (بفلوس، مفتاحه في الإعدادات).
+// - كل رقم في الرد جنبه مصدره، عشان محمد يقدر يراجعه.
+(function () {
+  const A = (window.A = window.A || {});
+  const M = (window.MZAI = {});
+  const e = s => U.e(s);
+  const St = () => (window.APP && window.APP.S) || { items: [], ids: [], docs: [], lines: [], settings: {} };
+  const LS = { prov: 'mz_ai_prov', okey: 'mz_ai_okey', chat: 'mz_ai_chat' };
+  const OMODEL = 'gpt-4.1-mini';
+  const OUTD = ['delivery', 'custody', 'site', 'disassembly'], IND = ['entry', 'return'];
+  const dirOf = t => OUTD.indexOf(t) >= 0 ? 'out' : IND.indexOf(t) >= 0 ? 'in' : 'n';
+  const AR = t => ((U.DOC_TYPES || {})[t] || {}).ar || t;
+  const nz = n => { const v = Math.round((+n || 0) * 1000) / 1000; return v === 0 ? 0 : v; };
+  const fdate = d => (U.fmtDate ? U.fmtDate(d) : String(d || ''));
+  const plural = (n, one, many) => n + ' ' + (n === 1 ? one : many);
+  const nowTime = () => { const d = new Date(); let h = d.getHours(); const ap = h >= 12 ? 'م' : 'ص'; h = h % 12 || 12; return h + ':' + String(d.getMinutes()).padStart(2, '0') + ' ' + ap; };
+
+  /* ================= المزوّد والمفتاح ================= */
+  const VIS = () => window.Vision || null;
+  M.prov = () => { try { return localStorage.getItem(LS.prov) === 'openai' ? 'openai' : 'gemini'; } catch (x) { return 'gemini'; } };
+  M.setProv = p => { try { localStorage.setItem(LS.prov, p === 'openai' ? 'openai' : 'gemini'); } catch (x) { } };
+  M.provName = () => M.prov() === 'openai' ? 'OpenAI' : 'Gemini';
+  // مفتاح Gemini هو نفسه اللي بيدخله في «التعرف على الصور» — نفس الخانة ونفس التخزين
+  M.gkey = () => { const v = VIS(); if (v && v.key) return v.key(); try { return String(localStorage.getItem('sg_vkey') || '').trim(); } catch (x) { return ''; } };
+  M.gkeyOk = () => { const v = VIS(); if (v && v.keyOk) return v.keyOk(); return /^(AIza[0-9A-Za-z_\-]{30,60}|AQ\.[0-9A-Za-z_\-\.]{20,120})$/.test(M.gkey()); };
+  M.okey = () => { try { return String(localStorage.getItem(LS.okey) || '').trim(); } catch (x) { return ''; } };
+  M.setOkey = k => { try { localStorage.setItem(LS.okey, String(k || '').trim()); } catch (x) { } };
+  M.okeyOk = () => /^sk-[A-Za-z0-9_\-]{20,}$/.test(M.okey());
+  M.hasKey = () => M.prov() === 'openai' ? M.okeyOk() : M.gkeyOk();
+  M.offline = () => { try { if (window.DB && DB.offline && DB.offline()) return true; } catch (x) { } try { return navigator.onLine === false; } catch (x) { return false; } };
+
+  /* ================= الأرقام (من نفس دوال الشاشات) ================= */
+  // رصيد الصنف = نفس Extras.balance اللي كارت الصنف والجرد وفحص الصرف بيستخدموها (v435)
+  function statsOf(it) {
+    const X = window.Extras;
+    if (!X || !X.keyOf || !X.balance || !it) return null;
+    try {
+      const k = X.keyOf(it), b = X.balance(k);
+      const ym = (function () { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); })();
+      let minn = 0, mout = 0, mcnt = 0;
+      (b.rows || []).forEach(r => { const d = r.d; if (!d) return; if (String(d.doc_date || '').slice(0, 7) !== ym) return; if (r.k === 'in') minn += r.qty; else mout += r.qty; mcnt++; });
+      const rows = (b.rows || []).filter(r => r.d).map(r => ({ d: r.d, k: r.k, q: r.qty, sn: (r.l || {}).sn || '' }))
+        .sort((x, y) => String(y.d.doc_date || '').localeCompare(String(x.d.doc_date || '')) || (parseInt(y.d.doc_no) || 0) - (parseInt(x.d.doc_no) || 0));
+      return { net: nz(b.net), inn: nz(b.inn), out: nz(b.out), moved: b.moved, minn: nz(minn), mout: nz(mout), mcnt: mcnt, rows: rows, key: k };
+    } catch (x) { return null; }
+  }
+  let ALLB = { t: 0, v: null };
+  function allBalances() {
+    if (ALLB.v && Date.now() - ALLB.t < 60000) return ALLB.v;
+    const s = St(), out = [];
+    for (const it of (s.items || [])) { const st = statsOf(it); if (st) out.push({ it: it, st: st }); }
+    ALLB = { t: Date.now(), v: out };
+    return out;
+  }
+  M._resetCache = () => { ALLB = { t: 0, v: null }; };
+
+  // مطابقة الأصناف بالسؤال: كلمات السؤال الفعلية بس (بدون كلام السؤال) + قاموس عربي/إنجليزي صغير
+  // + تطابق SN/PN بالظبط. الهدف: «كام واحد عندي من الصمام الفلاني» توصل للصنف الصح.
+  const STOP = new Set(('كام واحد واحدة عندي عندك عندنا من في فيه إيه ايه اللي هو هي على علي عن وريني اعمل اعملي ' +
+    'تقرير حركة حركات حركه رصيد رصيده رصيدها الشهر ده دي دا النهاردة النهارده مخزن المخزن ازاي إزاي مين واخد خد كل ' +
+    'باقي أكتر اكتر محتاج طلب ناقص نواقص لو سمحت يا باشا ممكن قولي قلي اضف اصناف صنف الصنف بس كده تمام شوف').split(/\s+/).filter(Boolean));
+  const GLOSS = {
+    'صمام': 'valve', 'بلف': 'valve', 'فالف': 'valve', 'محبس': 'valve',
+    'فلانشة': 'flange', 'فلنجة': 'flange', 'فلانشات': 'flange',
+    'فلتر': 'filter', 'فلاتر': 'filter', 'جاسكيت': 'gasket', 'جاسكت': 'gasket', 'وجه': 'gasket',
+    'عداد': 'gauge', 'عدادات': 'gauge', 'مضخة': 'pump', 'طرمبة': 'pump', 'موتور': 'motor', 'محرك': 'motor',
+    'كوع': 'elbow', 'تي': 'tee', 'ماسورة': 'pipe', 'مواسير': 'pipe', 'مفتاح': 'switch', 'سيفتي': 'safety',
+    'ضغط': 'pressure', 'بريشر': 'pressure', 'سلك': 'cable', 'كابل': 'cable', 'لمبة': 'lamp', 'لمبات': 'lamp'
+  };
+  function tokensOf(q) {
+    const nq = U.norm(q);
+    const raw = nq.split(/[^0-9a-z\u0621-\u064a\"\/.]+/).filter(Boolean);
+    const out = [];
+    const add = t => {
+      if (!t || t.length < 2 || STOP.has(t)) return;
+      out.push(t);
+      const g = GLOSS[t]; if (g) out.push(g);
+      // «الصمام» = «صمام»: نشيل «ال» عشان القاموس والبحث يلاقوه
+      if (t.length > 3 && t.slice(0, 2) === 'ال') {
+        const b = t.slice(2);
+        out.push(b);
+        const g2 = GLOSS[b]; if (g2) out.push(g2);
+      }
+    };
+    for (const t of raw) add(t);
+    return out;
+  }
+  function itemText(it) {
+    const s = St();
+    const ids = (s.ids || []).filter(x => x.item_id === it.id).map(x => x.kind + ' ' + x.value).join(' ');
+    return [it.name, it.item_type, it.model, it.size, it.part_no, it.description, ids].filter(Boolean).join(' ');
+  }
+  function matchItems(q, lim) {
+    const s = St(), toks = tokensOf(q);
+    if (!toks.length) return [];
+    const nq = U.norm(String(q || ''));
+    const out = [];
+    for (const it of (s.items || [])) {
+      const txt = U.norm(itemText(it));
+      let sc = 0;
+      for (const t of toks) if (txt.indexOf(t) >= 0) sc += (t.length >= 4 ? 3 : 2);
+      // رقم مكتوب بالظبط (SN/PN/بارت) = أقوى إشارة
+      const ids = (s.ids || []).filter(x => x.item_id === it.id);
+      if (ids.some(x => x.value && nq.indexOf(U.norm(x.value)) >= 0)) sc += 6;
+      if (it.part_no && nq.indexOf(U.norm(it.part_no)) >= 0) sc += 6;
+      if (sc >= 2) out.push({ it: it, sc: sc });
+    }
+    return out.sort((a, b) => b.sc - a.sc).slice(0, lim || 6);
+  }
+  function matchDocs(q) {
+    const s = St(), t = String(q || '');
+    const nums = (t.match(/\d{3,6}/g) || []);
+    if (!nums.length) return [];
+    return (s.docs || []).filter(d => d.doc_no && nums.indexOf(String(d.doc_no)) >= 0).slice(0, 3);
+  }
+
+  /* ================= بيانات تُحسب قبل السؤال ================= */
+  function isLowQ(q) { return /ناقص|نواقص|محتاج طلب|تحت الحد|رصيد(ه|ها)? ?(صفر|خلص|خالص)|مفيش رصيد|أطلب إيه|اطلب ايه/i.test(String(q || '')); }
+  // قايمة الأصناف الناقصة ككروت (زي الموك-أب): الاسم + الرصيد + شارة الحالة
+  function lowList(n) {
+    return allBalances().filter(x => x.st.net <= 0 && x.st.moved > 0)
+      .sort((a, b) => a.st.net - b.st.net).slice(0, n || 8)
+      .map(x => ({ id: x.it.id, name: x.it.name || '', net: x.st.net, moved: x.st.moved, ph: x.it.photo_path || '' }));
+  }
+  function isReportQ(q) { return /تقرير|حركة|حركات|حركه/i.test(String(q || '')); }
+  function isCustodyQ(q) { return /عهد|عهدة|واخد|مين معاه|مين عنده/i.test(String(q || '')); }
+
+  function snapshot(q) {
+    const s = St(), L = [];
+    const d = new Date();
+    const ds = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    L.push('تاريخ البيانات: ' + fdate(ds) + ' · ' + nowTime() + '   [من التطبيق، لحظة السؤال]');
+    L.push('عدد الأصناف في المخزن: ' + (s.items || []).length + '   [شاشة المخزن]');
+    L.push('عدد الأذون: ' + (s.docs || []).length + ' · عدد بنود الأذون: ' + (s.lines || []).length + '   [شاشة العمليات]');
+
+    // حركة آخر 30 يوم (من البنود نفسها)
+    let i30 = 0, o30 = 0, n30 = 0;
+    const dm = new Map((s.docs || []).map(x => [x.id, x]));
+    const lim30 = new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10);
+    const perItem = new Map();
+    for (const l of (s.lines || [])) {
+      if (l.struck) continue;
+      const d0 = dm.get(l.document_id); if (!d0) continue;
+      const k = dirOf(d0.doc_type); if (k === 'n') continue;
+      if (String(d0.doc_date || '') < lim30) continue;
+      const qy = U.num(l.qty) || 0;
+      if (k === 'in') i30 += qy; else o30 += qy;
+      n30++;
+      const key = l.item_id || ('n:' + U.norm(l.description));
+      const o = perItem.get(key) || { out: 0, in: 0, name: l.description || '' };
+      if (k === 'out') o.out += qy; else o.in += qy;
+      if (!o.name && l.description) o.name = l.description;
+      perItem.set(key, o);
+    }
+    L.push('حركة آخر 30 يوم: داخل ' + nz(i30) + ' · خارج ' + nz(o30) + ' · عدد البنود ' + n30 + '   [سجل الحركات]');
+    const top = [...perItem.entries()].filter(x => x[1].out > 0).sort((a, b) => b[1].out - a[1].out).slice(0, 8);
+    if (top.length) L.push('أكتر أصناف خرجت آخر 30 يوم: ' + top.map(x => (x[1].name || '—') + ' = ' + nz(x[1].out)).join(' · ') + '   [سجل الحركات]');
+
+    // أصناف مطابقة للسؤال
+    const mt = matchItems(q, 6);
+    if (mt.length) {
+      L.push('');
+      L.push('=== أصناف مطابقة لسؤال محمد ===');
+      for (const m of mt) {
+        const it = m.it, st = statsOf(it);
+        const ids = (s.ids || []).filter(x => x.item_id === it.id && x.kind !== 'SECTION').map(x => x.kind + ':' + x.value);
+        L.push('- ' + (it.name || '—') + (it.item_type ? ' · نوع: ' + it.item_type : '') + (it.size ? ' · مقاس: ' + it.size : '') + (it.model ? ' · موديل: ' + it.model : '') + (it.part_no ? ' · PN: ' + it.part_no : '') + (it.shelf ? ' · رف: ' + it.shelf : ''));
+        if (ids.length) L.push('  أرقام: ' + ids.slice(0, 8).join(' | ') + '   [كارت الصنف]');
+        if (st) {
+          L.push('  الرصيد الحالي: ' + st.net + ' (داخل ' + st.inn + ' · خارج ' + st.out + ' · عدد الحركات ' + st.moved + ')   [شاشة المخزن/كارت الصنف — كل الأذون]');
+          L.push('  حركة الشهر الحالي: داخل ' + st.minn + ' · خارج ' + st.mout + '   [سجل الحركات — أذون الشهر]');
+          const mv = st.rows.slice(0, 6);
+          if (mv.length) L.push('  آخر الحركات: ' + mv.map(r => fdate(r.d.doc_date) + ' · ' + AR(r.d.doc_type) + ' ' + (r.d.doc_no || '') + ' · ' + (r.k === 'out' ? 'صرف ' : 'دخول ') + nz(r.q) + (r.d.customer ? ' · ' + r.d.customer : '')).join(' || ') + '   [سجل الحركات]');
+          else L.push('  مفيش حركات مسجلة على الصنف ده   [سجل الحركات]');
+        }
+        L.push('  رابط الكارت: #/item/' + it.id);
+      }
+    }
+
+    // الناقص = صنف عليه حركة ووصل رصيده لصفر أو أقل. الصنف اللي مفيش عليه أي حركة مش «ناقص»،
+    // رصيده بس مش مسجل. (مفيش «حد أدنى» متسجل في البرنامج، فمفيش رقم حد نخترعه.)
+    if (isLowQ(q) || !mt.length) {
+      const all = allBalances();
+      const low = all.filter(x => x.st.net <= 0 && x.st.moved > 0).sort((a, b) => a.st.net - b.st.net);
+      const idle = all.filter(x => !x.st.moved);
+      L.push('');
+      L.push('=== أصناف خلصت أو تحت الصفر (' + low.length + ') — اللي عليها حركة ورصيدها صفر أو أقل ===');
+      if (low.length) L.push(low.slice(0, 25).map(x => (x.it.name || '—') + ' = ' + x.st.net + ' (داخل ' + x.st.inn + ' · خارج ' + x.st.out + ')').join(' · ') + '   [شاشة المخزن — الرصيد من الأذون]');
+      else L.push('مفيش صنف عليه حركة ورصيده وصل صفر أو أقل   [شاشة المخزن]');
+      L.push('أصناف مفيش عليها أي حركة مسجلة: ' + idle.length + ' صنف (رصيدها مش مسجل، ومش معناها ناقصة)   [شاشة المخزن]');
+    }
+
+    // آخر الأذون
+    const docs = (s.docs || []).slice().sort((a, b) => String(b.doc_date || '').localeCompare(String(a.doc_date || '')) || (parseInt(b.doc_no) || 0) - (parseInt(a.doc_no) || 0)).slice(0, 12);
+    if (docs.length) {
+      L.push('');
+      L.push('=== آخر 12 إذن ===');
+      L.push(docs.map(d0 => fdate(d0.doc_date) + ' · ' + AR(d0.doc_type) + ' ' + (d0.doc_no || '—') + (d0.customer ? ' · ' + d0.customer : '') + ' · ' + ((s.lines || []).filter(l => l.document_id === d0.id && !l.struck).length) + ' بند').join(' || ') + '   [شاشة العمليات]');
+    }
+
+    // إذن بالرقم
+    const md = matchDocs(q);
+    for (const d0 of md) {
+      const ls = (s.lines || []).filter(l => l.document_id === d0.id && !l.struck).slice(0, 30);
+      L.push('');
+      L.push('=== إذن مطلوب بالرقم: ' + AR(d0.doc_type) + ' ' + (d0.doc_no || '') + ' · ' + fdate(d0.doc_date) + (d0.customer ? ' · ' + d0.customer : '') + ' ===');
+      L.push(ls.map(l => (l.line_no ? l.line_no + '. ' : '') + (l.description || '') + (l.sn ? ' · SN ' + l.sn : '') + ' · عدد ' + nz(U.num(l.qty) || 0)).join(' || ') + '   [شاشة العمليات — بنود الإذن]');
+    }
+
+    // العهدة
+    if (isCustodyQ(q)) {
+      try {
+        const X = window.Extras;
+        if (X && X.overdue) {
+          const od = X.overdue();
+          L.push('');
+          L.push('=== العهدة المفتوحة (' + od.length + ') — العهدة محسوبة خارج المخزن لحد ما ترجع ===');
+          if (od.length) L.push(od.slice(0, 20).map(x => (x.l.description || '—') + ' · ' + AR('custody') + ' ' + (x.d.doc_no || '') + ' · ' + fdate(x.d.doc_date) + ' · ' + x.days + ' يوم' + (x.d.receiver || x.d.customer ? ' · ' + (x.d.receiver || x.d.customer) : '')).join(' || ') + '   [شاشة العهدة المتأخرة]');
+          else L.push('مفيش عهدة مفتوحة   [شاشة العهدة المتأخرة]');
+        }
+      } catch (x) { }
+    }
+
+    let out = L.join('\n');
+    if (out.length > 16000) out = out.slice(0, 16000) + '\n…(الباقي اتقصّر عشان الحجم)';
+    return out;
+  }
+
+  /* ================= تعليمات الموديل ================= */
+  const SYS = [
+    'انت «مساعد المخزن» جوه تطبيق مخزني — مخزن معدات بترول (سيجما). بتكلم محمد، مدير المخزن.',
+    'هيوصلك سؤال محمد + «بيانات» محسوبة من قاعدة بيانات المخزن، وكل رقم جنبه مصدره بين قوسين مربعة.',
+    '',
+    'قواعد الأرقام (الأهم):',
+    '1) استخدم الأرقام اللي في البيانات بس. ممنوع تجمع أو تطرح أو تحسب أو تخمّن رقم مش موجود فيها.',
+    '2) كل رقم تكتبه، اكتب جنبه مصدره زي ما هو (مثال: «الرصيد 15 — من كارت الصنف» أو «صرف 3 — من إذن صرف 8560 · 20/12/2026»).',
+    '3) لو الرقم اللي محتاجه مش في البيانات، قول «الرقم ده مش محسوب عندي» واطلب اللي ينفع يحسبه، مش تخترع.',
+    '4) لو الصنف مش موجود في البيانات، قول كده واقترح أقرب 2-3 أسماء من اللي في البيانات.',
+    '',
+    'قواعد شغل المخزن (استخدمها في الفهم):',
+    '- إذن دخول ومرتجع = بيزودوا الرصيد. طلب صرف مخزن وتسليم موقع وطلب فك = بيقللوا الرصيد.',
+    '- العهدة = بتتحسب «خارج المخزن» من لحظة خروجها لحد ما ترجع بمرتجع أو دخول، حتى لو لسه مع الموظف.',
+    '- صيانة/تصنيع وأمر شغل وطلب شراء = مش حركة مخزن في الرصيد.',
+    '- الرصيد في البرنامج محسوب من الأذون: الداخل ناقص الخارج. مفيش حد أدنى مسجل في البرنامج — متخترعش حد.',
+    '- «الناقص» = صنف عليه حركة ورصيده صفر أو أقل. الصنف اللي مفيش عليه أي حركة رصيده مش مسجل، ومش ناقص.',
+    '- «الأصناف» هي سجل المخزن اللي الحركات بتتربط بيه. كارت المعدة شاشته مختلفة بس الرصيد واحد.',
+    '',
+    'أسلوب الرد:',
+    '- عربي مصري بسيط، زي واحد شغال في المخزن. قصير ومفيد، مش كلام إنشاء.',
+    '- ابدأ بالإجابة على طول في أول سطر. بعدها التفاصيل في سطور تبدأ بـ «- ».',
+    '- في آخر الرد سطر واحد اسمه «الخطوة:» فيه إجراء عملي واحد واضح (مثلاً: «اعمل إذن دخول للصنف ده قبل أي صرف»).',
+    '- لو السؤال غامض (مش عارف الصنف أو الفترة)، اسأل سؤال توضيح واحد قصير بدل ما تخمّن. متكتبش «الخطوة:» في الحالة دي.',
+    '- ممنوع تقول إنك عملت أو عدّلت إذن؛ انت بتقرا وتقرير بس.',
+    '- متستخدمش إنجليزي إلا في أسماء الأصناف والأرقام (PN/SN).'
+  ].join('\n');
+
+  /* ================= النداء ================= */
+  function gErr(er) {
+    const st = +((er && er.status) || 0), msg = String((er && (er.msg || er.message)) || '');
+    if (/per ?day|daily|free.?tier|quota/i.test(msg) && st === 429) return 'خلص حد Gemini المجاني بتاع النهاردة. بيرجع لوحده بكرة — أو من الإعدادات شغّل OpenAI لو حاطط رصيد.';
+    if (st === 429) return 'جوجل مشغول دلوقتي (طلبات كتير). استنى لحظة وجرّب تاني.';
+    if (st === 400 || st === 401 || st === 403) return 'جوجل رفض المفتاح. راجعه من الإعدادات، أو اعمل مفتاح جديد من AI Studio.';
+    if (!st || st >= 500) return 'جوجل مش راجع دلوقتي. اتأكد من النت وجرّب تاني.';
+    return 'الرد ما جاش (' + st + '). جرّب تاني.';
+  }
+  function oErr(er, st, body) {
+    const m = String(body || (er && er.message) || '');
+    if (st === 401 || st === 403) return 'OpenAI رفض المفتاح. اتأكد إنك لزقت المفتاح كامل (بيبدأ بـ sk-) أو اعمل واحد جديد.';
+    if (st === 429 && /insufficient_quota|no credits|billing|quota/i.test(m)) return 'مفتاح OpenAI شغال بس الرصيد صفر. اشحن من platform.openai.com/settings/organization/billing — أو ارجع لـ Gemini المجاني من الإعدادات.';
+    if (st === 429) return 'OpenAI مشغول دلوقتي (طلبات كتير). استنى لحظة وجرّب تاني.';
+    if (st === 404) return 'الموديل مش متاح على المفتاح ده. جرّب Gemini من الإعدادات.';
+    if (!st) return 'مفيش اتصال بـ OpenAI. اتأكد من النت وجرّب تاني.';
+    return 'OpenAI ما ردّش (' + st + '). جرّب تاني.';
+  }
+  async function askGemini(sys, user) {
+    const v = VIS();
+    if (!v || !v.chat) throw new Error('محرك Gemini لسه بيحمّل. استنى ثانية وجرّب تاني.');
+    if (!M.gkeyOk()) throw new Error('مفيش مفتاح Gemini على الجهاز. سجّله من إعدادات MAKHZAN AI (نفس مفتاح قراءة الأذون).');
+    try { return await v.chat(sys, user); }
+    catch (er) {
+      // الأخطاء اللي جاية من غير كود HTTP (زي «الخدمة رفضت الرد» أو «الرد فاضي») بتوصل برسالتها العربي زي ما هي
+      if (!er || !er.status || er.status < 400) throw new Error((er && er.message) || 'الرد ما جاش. جرّب تاني.');
+      const x = new Error(gErr(er)); x.status = er.status; x.msg = er.msg || er.message; throw x;
+    }
+  }
+  async function askOpenAI(sys, user) {
+    if (!M.okeyOk()) throw new Error('مفيش مفتاح OpenAI على الجهاز. سجّله من إعدادات MAKHZAN AI.');
+    const c = new AbortController();
+    const t = setTimeout(() => c.abort(), 45000);
+    let r;
+    try {
+      r = await fetch('https://api.openai.com/v1/chat/completions', {
+        method: 'POST', signal: c.signal,
+        headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + M.okey() },
+        body: JSON.stringify({ model: OMODEL, temperature: 0.2, max_tokens: 900, messages: [{ role: 'system', content: sys }, { role: 'user', content: user }] })
+      });
+    } catch (x) {
+      clearTimeout(t);
+      throw new Error(/abort/i.test(String(x && x.name)) ? 'OpenAI اتأخر في الرد (45 ثانية). جرّب تاني.' : 'مفيش اتصال بـ OpenAI. اتأكد من النت وجرّب تاني.');
+    }
+    clearTimeout(t);
+    let body = '';
+    try { body = await r.text(); } catch (x) { }
+    if (!r.ok) { const x = new Error(oErr(null, r.status, body)); x.status = r.status; x.msg = body; throw x; }
+    let j = null; try { j = JSON.parse(body); } catch (x) { }
+    const txt = j && j.choices && j.choices[0] && j.choices[0].message ? String(j.choices[0].message.content || '').trim() : '';
+    if (!txt) throw new Error('OpenAI رجع رد فاضي. جرّب تاني.');
+    return txt;
+  }
+  async function askModel(sys, user) { return M.prov() === 'openai' ? askOpenAI(sys, user) : askGemini(sys, user); }
+
+  /* ================= الحالة والمحادثة ================= */
+  let MSG = loadMsgs();
+  function loadMsgs() { try { const a = JSON.parse(localStorage.getItem(LS.chat) || '[]'); return Array.isArray(a) ? a.slice(-24) : []; } catch (x) { return []; } }
+  function saveMsgs() { try { localStorage.setItem(LS.chat, JSON.stringify(MSG.slice(-24))); } catch (x) { } }
+  let BUSY = false, ERRTXT = '';
+
+  /* ================= الشكل (CSS) ================= */
+  const CSS = `
+.mzai-row{display:flex;align-items:center;gap:12px;padding:14px;background:#FFFCF3;border-top:1px solid var(--line);cursor:pointer}
+.mzai-row .mzai-ic{width:44px;height:44px;border-radius:14px;background:#0F1B2D;color:#F59E0B;display:flex;align-items:center;justify-content:center;flex:none}
+.mzai-row .mzai-ic svg{width:24px;height:24px}
+.mzai-row .mzai-tx{flex:1;min-width:0}
+.mzai-row .mzai-t{display:flex;align-items:center;gap:7px;font-size:15.5px;font-weight:800;color:#0F1B2D;line-height:1.2}
+.mzai-row .mzai-new{font-size:10.5px;font-weight:700;color:#B45309;background:#FDEBC8;border-radius:999px;padding:3px 8px;line-height:1}
+.mzai-row .mzai-s{display:block;font-size:12.5px;color:#556070;margin-top:4px}
+.mzai-row .mzai-ch{color:#556070;display:flex}.mzai-row .mzai-ch svg{width:18px;height:18px}
+.mzai{position:fixed;inset:0;max-width:520px;margin:0 auto;background:#F3F5F8;display:flex;flex-direction:column;z-index:4;padding-bottom:calc(69px + var(--nbh,0px))}
+.mzai-hd{flex:none;padding:calc(14px + var(--sbh,0px)) 18px 10px;display:flex;align-items:flex-start;gap:10px}
+.mzai-hd h1{font-size:23px;font-weight:800;color:#0F1B2D;line-height:1.2;letter-spacing:.2px}
+.mzai-hd p{font-size:12.5px;color:#556070;margin-top:3px}
+.mzai-gear{margin-inline-start:auto;flex:none;width:38px;height:38px;border:1px solid #E1E6EE;background:#fff;border-radius:12px;color:#0F1B2D;display:flex;align-items:center;justify-content:center}
+.mzai-gear svg{width:19px;height:19px}
+.mzai-msgs{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:6px 15px 10px;display:flex;flex-direction:column;gap:10px;direction:ltr}
+.mzai-sp{flex:1 1 auto;min-height:0}
+.mzai-u{align-self:flex-end;direction:rtl;text-align:right;max-width:63%;background:#0F1B2D;color:#fff;border-radius:18px 18px 6px 18px;padding:12px 14px 8px;font-size:14.5px;line-height:1.6}
+.mzai-u .mzai-time{display:block;font-size:11px;color:#AEB9CC;margin-top:6px}
+.mzai-a{align-self:flex-start;direction:rtl;text-align:right;max-width:67%;background:#fff;border:1px solid #E1E6EE;border-radius:18px 18px 18px 6px;padding:13px 14px;box-shadow:0 1px 2px rgba(15,27,45,.05)}
+.mzai-a .mzai-time{display:block;font-size:11px;color:#8A94A6;margin-top:8px}
+.mzai-a .mzai-li{display:flex;gap:7px;font-size:13.5px;line-height:1.7;color:#0F1B2D;padding-top:7px;margin-top:7px;border-top:1px solid #EEF1F6}
+.mzai-a .mzai-li i{color:#B45309;font-style:normal;flex:none;font-size:11px;line-height:1.9}
+.mzai-a p{font-size:14px;line-height:1.75;color:#0F1B2D;margin:0 0 3px}
+.mzai-a b{font-weight:800}
+.mzai-a .mzai-src{font-size:10.5px;color:#8A94A6;margin-top:8px;border-top:1px dashed #E1E6EE;padding-top:7px;line-height:1.6}
+.mzai-err{background:#FFF4F2;border-color:#F7CFC7}
+.mzai-err p{color:#B42318}
+.mzai-wait{display:flex;align-items:center;gap:8px;font-size:13.5px;color:#556070}
+.mzai-dot{width:7px;height:7px;border-radius:50%;background:#F59E0B;animation:mzaiB 1s infinite}
+.mzai-dot:nth-child(2){animation-delay:.15s}.mzai-dot:nth-child(3){animation-delay:.3s}
+@keyframes mzaiB{0%,100%{opacity:.25;transform:translateY(0)}50%{opacity:1;transform:translateY(-2px)}}
+.mzai-chips{flex:none;display:flex;gap:8px;overflow-x:auto;padding:6px 15px 8px;scrollbar-width:none;direction:ltr}
+.mzai-chips::-webkit-scrollbar{display:none}
+.mzai-chip{flex:none;background:#fff;border:1px solid #E1E6EE;border-radius:999px;padding:9px 14px;font-size:12.5px;font-weight:600;color:#0F1B2D;font-family:inherit}
+.mzai-inp{flex:none;display:flex;align-items:center;gap:8px;margin:0 15px 12px;background:#fff;border:1px solid #E1E6EE;border-radius:18px;padding:0 14px 0 12px;height:68px;box-shadow:0 2px 8px rgba(15,27,45,.06)}
+.mzai-inp input{flex:1;border:0;background:none;font-size:14.5px;color:#0F1B2D;padding:8px 0;min-width:0}
+.mzai-inp input:focus{outline:none}
+.mzai-send{flex:none;width:36px;height:36px;border:0;border-radius:12px;background:#F59E0B;color:#0F1B2D;display:flex;align-items:center;justify-content:center}
+.mzai-send svg{width:18px;height:18px}
+.mzai-send[disabled]{opacity:.5}
+.mzai-setup{background:#fff;border:1px solid #E1E6EE;border-radius:18px;padding:14px;margin:2px 0 6px}
+.mzai-setup b{font-size:14.5px;color:#0F1B2D}
+.mzai-setup p{font-size:13px;color:#556070;line-height:1.7;margin:6px 0 10px}
+.mzai-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;border:0;border-radius:12px;background:#0F1B2D;color:#fff;font-weight:700;font-size:13.5px;padding:11px 16px;font-family:inherit}
+.mzai-btn.sec{background:#fff;color:#0F1B2D;border:1px solid #CBD3DF}
+.mzai-btn.sm{padding:8px 12px;font-size:12.5px}
+.mzai-list{margin-top:9px}
+.mzai-item{display:flex;align-items:center;gap:8px;padding:10px 0;border-top:1px solid #EEF1F6;cursor:pointer}
+.mzai-item:first-child{border-top:0}
+.mzai-item .mzai-th{width:32px;height:32px;border-radius:10px;background:#EDEFF4;overflow:hidden;flex:none;display:flex;align-items:center;justify-content:center;color:#9AA6B2}
+.mzai-item .mzai-th img{width:100%;height:100%;object-fit:cover;display:block}
+.mzai-item .mzai-it{flex:1;min-width:0}
+.mzai-item .mzai-it b{display:block;font-size:13px;color:#0F1B2D;font-weight:800;line-height:1.35}
+.mzai-item .mzai-it span{display:block;font-size:11.5px;color:#8A94A6;margin-top:3px}
+.mzai-bdg{flex:none;font-size:11px;font-weight:800;border-radius:10px;padding:5px 8px;background:#FBE3E3;color:#B42318;white-space:nowrap}
+.mzai-bdg.am{background:#FCEFD6;color:#B45309}
+.mzai-rep{background:#fff;border:1px solid #E1E6EE;border-radius:18px;padding:14px;margin-top:8px}
+.mzai-rep h4{font-size:13px;color:#0F1B2D;font-weight:800;line-height:1.5}
+.mzai-rep .sub{font-size:11.5px;color:#8A94A6;margin-top:3px}
+.mzai-rep .g{display:flex;gap:8px;margin-top:10px;direction:ltr}
+.mzai-rep .g>div{flex:1;border-radius:14px;padding:10px 6px;text-align:center;background:#F3F5F8;border:1px solid #E1E6EE}
+.mzai-rep .g b{display:block;font-size:19px;font-weight:800;color:#0F1B2D}
+.mzai-rep .g span{display:block;font-size:11.5px;color:#556070;margin-top:2px}
+.mzai-rep .g .o{background:#FFF6E8;border-color:#F7E2B8}.mzai-rep .g .i{background:#EDF9F1;border-color:#CDEBD8}
+.mzai-rep .b{display:flex;gap:8px;margin-top:10px}
+.mzai-rep .b button{flex:1;white-space:nowrap;padding:11px 8px;font-size:12.5px}
+.mzai-pg{padding:0 0 20px}
+.mzai-pg .card{margin:12px 16px}
+.mzai-k{margin:0 16px 14px;background:#fff;border:1px solid #E1E6EE;border-radius:16px;padding:14px}
+.mzai-k b{font-size:14.5px;color:#0F1B2D}
+.mzai-k .st{font-size:12px;color:#556070;margin-top:4px}
+.mzai-k input{width:100%;margin-top:10px;border:1px solid #CBD3DF;border-radius:10px;padding:11px 12px;font-size:13px;background:#fff;color:#0F1B2D;direction:ltr;text-align:left}
+.mzai-k .row{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+.mzai-seg{display:flex;gap:8px;margin:0 16px 12px}
+.mzai-seg button{flex:1;border:1px solid #CBD3DF;background:#fff;border-radius:14px;padding:13px 8px;font-size:13.5px;font-weight:700;color:#0F1B2D;font-family:inherit}
+.mzai-seg button.on{background:#0F1B2D;color:#fff;border-color:#0F1B2D}
+.mzai-note{font-size:12px;color:#556070;line-height:1.8;margin:0 16px 14px;background:#FFFCF3;border:1px solid #F3E6C8;border-radius:14px;padding:12px}
+`;
+
+  function css() { if (document.getElementById('mzai-css')) return; const s = document.createElement('style'); s.id = 'mzai-css'; s.textContent = CSS; document.head.appendChild(s); }
+
+  const IC = {
+    spark: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.6l1.9 5.1 5.1 1.9-5.1 1.9L12 16.6l-1.9-5.1L5 9.6l5.1-1.9z"/><path d="M18.6 14.2l.9 2.4 2.4.9-2.4.9-.9 2.4-.9-2.4-2.4-.9 2.4-.9z"/></svg>',
+    chev: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg>',
+    gear: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.2 5.2l2.1 2.1M16.7 16.7l2.1 2.1M18.8 5.2l-2.1 2.1M7.3 16.7l-2.1 2.1"/></svg>',
+    send: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h13"/><path d="M12 5l7 7-7 7"/></svg>'
+  };
+
+  /* ================= صف «حسابي» ================= */
+  M.acctRow = () => (css(), `<div class="mzai-row" onclick="A.go('#/ai')">
+<span class="mzai-ic">${IC.spark}</span>
+<span class="mzai-tx"><span class="mzai-t">MAKHZAN AI<em class="mzai-new">جديد</em></span><span class="mzai-s">اسال عن رصيد أو حركة، أو اطلب تقرير</span></span>
+<span class="mzai-ch">${IC.chev}</span></div>`);
+  // الكارت ده موجود عشان الصف يترسم في حسابي (A.acctPage بيجمع الكروت بمفتاح الكلمة)
+  M.settingsCard = () => (css(), `<div class=card><b>MAKHZAN AI</b><div class=sm style="margin:6px 0">مساعد بيقرا بيانات مخزنك ويجاوب بالأرقام.</div><button class="btn sm" onclick="A.go('#/ai')">افتح MAKHZAN AI</button></div>`);
+
+  /* ================= الشاشة ================= */
+  M.go = function (h) {
+    css();
+    try {
+      if (h && h[1] === 'settings') return M.settingsPage();
+      return M.chatPage();
+    } catch (x) {
+      // أي عطل في الرسم بيطلع رسالة عربي، مش خطأ إنجليزي على شاشته
+      return window.APP.setPage('<div class=top><h1>MAKHZAN AI</h1></div><div class=card><b>الشاشة ما فتحتش</b><div class=sm style="margin:6px 0 10px">حصلت مشكلة وأنا بقرا بيانات المخزن. جرّب تاني، ولو كررت ابعتلي صورة الشاشة.</div><button class="btn sm" onclick="A.go(\'#/ai\')">جرّب تاني</button></div>', 'settings');
+    }
+  };
+
+  function msgHtml(m) {
+    if (m.r === 'u') return `<div class="mzai-u">${e(m.t)}<span class="mzai-time">${e(m.ts || '')}</span></div>`;
+    const lines = String(m.t || '').split(/\n/).filter(x => x.trim() !== '');
+    let body = '';
+    for (const ln of lines) {
+      const s = ln.trim();
+      if (/^[-•*]\s+/.test(s)) body += `<div class="mzai-li"><i>•</i><span>${fmtInline(s.replace(/^[-•*]\s+/, ''))}</span></div>`;
+      else body += `<p>${fmtInline(s)}</p>`;
+    }
+    const src = m.src ? `<div class="mzai-src">${e(m.src)}</div>` : '';
+    const lst = (m.list && m.list.length) ? `<div class="mzai-list">${m.list.map(x => `<div class="mzai-item" onclick="A.go('#/item/${e(x.id)}')"><span class="mzai-th">${x.ph ? `<img class="ph" data-p="${e(x.ph)}">` : '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M4 9h16M9 4v16"/></svg>'}</span><span class="mzai-it"><b>${e(x.name)}</b><span>الرصيد <bdi dir="ltr">${e(String(x.net))}</bdi>${x.moved ? '' : ' · مفيش حركة داخلة'}</span></span><span class="mzai-bdg${x.net < 0 ? ' am' : ''}">${x.net < 0 ? 'تحت الصفر' : 'صفر'}</span></div>`).join('')}</div>` : '';
+    const rep = m.rep ? reportCard(m.rep) : '';
+    return `<div class="mzai-a${m.err ? ' mzai-err' : ''}">${body}${lst}${rep}${src}<span class="mzai-time">${e(m.ts || '')}</span>${m.err ? `<div class="row" style="margin-top:8px"><button class="mzai-btn sec sm" onclick="MZAI.retry()">جرّب تاني</button><button class="mzai-btn sec sm" onclick="A.go('#/ai/settings')">الإعدادات</button></div>` : ''}</div>`;
+  }
+  function fmtInline(s) {
+    let h = e(s).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
+    // الأرقام السالبة كانت بتطلع «4-» في العربي — بنعزلها باتجاه LTR
+    h = h.replace(/(^|[\s(«\-])(-\d+(?:\.\d+)?)/g, '$1<bdi dir="ltr">$2</bdi>');
+    return h;
+  }
+  function reportCard(r) {
+    if (!r) return '';
+    const g = (v, l, c) => `<div class="${c || ''}"><b>${e(String(v))}</b><span>${e(l)}</span></div>`;
+    return `<div class="mzai-rep"><h4>${e(r.title)}</h4><div class="sub">${e(r.sub)}</div>
+<div class="g">${g(r.net, 'الرصيد')}${g(r.out, 'خارج', 'o')}${g(r.inn, 'داخل', 'i')}</div>
+<div class="b"><button class="mzai-btn" onclick="A.go('${r.itemHref}')">كارت الصنف</button><button class="mzai-btn sec" onclick="A.go('#/report')">سجل الحركات</button></div></div>`;
+  }
+
+  M.chatPage = function () {
+    css();
+    const s = St();
+    const prov = M.provName();
+    const keyOk = M.hasKey();
+    const ready = (s.items || []).length > 0;
+    let body = '';
+    if (M.offline()) body += `<div class="mzai-setup"><b>مفيش نت دلوقتي</b><p>MAKHZAN AI محتاج إنترنت وقت السؤال بس (الموديل سحابي). بيانات المخزن بتتقرا من على التليفون عادي، والشاشة هتشتغل أول ما النت يرجع.</p></div>`;
+    if (!keyOk) body += `<div class="mzai-setup"><b>محتاج مفتاح ${prov} الأول</b><p>${M.prov() === 'openai' ? 'مفتاح OpenAI بيتحفظ على تليفونك لوحده، ومش بيدخل الكود ولا الريبو.' : 'Gemini مجاني وبيشتغل بنفس مفتاح «التعرف على الصور». حطه مرة واحدة على تليفونك.'}</p><button class="mzai-btn" onclick="A.go('#/ai/settings')">افتح الإعدادات وحط المفتاح</button></div>`;
+    if (keyOk && !ready) body += `<div class="mzai-setup"><b>بيانات المخزن لسه بتوصل</b><p>افتح تبويب «المخزن» مرة عشان البيانات تتحمّل، وبعدها ارجع هنا. من غير بيانات مش هقدر أجاوب بأرقام.</p></div>`;
+    body += '<div class="mzai-sp"></div>';
+    for (const m of MSG) body += msgHtml(m);
+    if (BUSY) body += `<div class="mzai-a"><div class="mzai-wait"><span class="mzai-dot"></span><span class="mzai-dot"></span><span class="mzai-dot"></span><span>بيدور في بيانات المخزن…</span></div></div>`;
+
+    const chips = ['إيه اللي ناقص ومحتاج طلب؟', 'كام واحد عندي من الصمام الفلاني؟', 'إيه حركة المخزن الشهر ده؟', 'مين واخد عهدة؟']
+      .map(c => `<button class="mzai-chip" onclick="MZAI.askQuick(this.textContent)">${e(c)}</button>`).join('');
+
+    const html = `<div class="mzai">
+<div class="mzai-hd"><div><h1>MAKHZAN AI</h1><p>مساعد المخزن · ${e(prov)} · بيانات مخزنك</p></div><button class="mzai-gear" onclick="A.go('#/ai/settings')" aria-label="إعدادات">${IC.gear}</button></div>
+<div class="mzai-msgs" id="mzai-msgs">${body}</div>
+<div class="mzai-chips">${chips}</div>
+<div class="mzai-inp"><input id="mzq" placeholder="اسأل MAKHZAN AI..." autocomplete="off" ${keyOk && ready ? '' : 'disabled'} onkeydown="if(event.key==='Enter'){event.preventDefault();MZAI.send()}"><button class="mzai-send" onclick="MZAI.send()" ${keyOk && ready ? '' : 'disabled'} aria-label="ابعت">${IC.send}</button></div>
+</div>`;
+    window.APP.setPage(html, 'settings');
+    const box = document.getElementById('mzai-msgs');
+    if (box) box.scrollTop = box.scrollHeight;
+  };
+
+  M.askQuick = function (t) { const i = document.getElementById('mzq'); if (i) i.value = t; M.send(); };
+  M.retry = function () {
+    const last = MSG.filter(m => m.r === 'u').slice(-1)[0];
+    if (!last) return;
+    MSG = MSG.filter(m => !(m.r === 'a' && m.err));
+    saveMsgs(); M.ask(last.t);
+  };
+  M.send = function () {
+    const i = document.getElementById('mzq'); if (!i) return;
+    const t = String(i.value || '').trim();
+    if (!t) return;
+    i.value = '';
+    MSG.push({ r: 'u', t: t, ts: nowTime() });
+    saveMsgs();
+    M.ask(t);
+  };
+
+  M.ask = async function (q) {
+    if (BUSY) return;
+    BUSY = true; M._resetCache();
+    M.chatPage();
+    let answer = '', src = '', rep = null, err = false;
+    try {
+      if (!M.hasKey()) throw new Error('مفيش مفتاح ' + M.provName() + ' على الجهاز. حطه من الإعدادات.');
+      let facts = '';
+      try { facts = snapshot(q); }
+      catch (e1) { throw new Error('مقدرتش أقرا بيانات المخزن من على الجهاز. افتح تبويب «المخزن» مرة، وبعدها جرّب تاني.'); }
+      let note = '';
+      if (isLowQ(q)) note = '\n\nملاحظة من التطبيق: الأصناف الناقصة التطبيق بيعرضها كقايمة كروت تحت ردك. متكتبهاش في النص — اكتب سطر ملخص واحد (عددها) + «الخطوة:» بس.';
+      const user = 'سؤال محمد:\n' + q + note + '\n\nالبيانات (محسوبة من التطبيق — استخدم أرقامها بس، وكل رقم جنبه مصدره):\n' + facts;
+      answer = await askModel(SYS, user);
+      // مصدر عام للرد: منين جت الأرقام + وقت اللقطة
+      const s = St();
+      src = 'المصدر: بيانات المخزن على التطبيق · ' + plural((s.items || []).length, 'صنف', 'أصناف') + ' · ' + plural((s.docs || []).length, 'إذن', 'أذون') + ' · ' + plural((s.lines || []).length, 'بند', 'بنود') + ' · لحظة السؤال ' + nowTime();
+      if (isReportQ(q)) {
+        const m = matchItems(q, 1)[0];
+        if (m) {
+          const st = statsOf(m.it);
+          if (st) {
+            const d = new Date();
+            rep = {
+              title: 'تقرير حركة · ' + (m.it.name || ''),
+              sub: 'من أول الشهر لـ ' + fdate(d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0')),
+              net: st.net, inn: st.minn, out: st.mout, itemHref: '#/item/' + m.it.id
+            };
+          }
+        }
+      }
+    } catch (x) {
+      err = true;
+      answer = String((x && x.message) || 'حصلت مشكلة. جرّب تاني.');
+      src = '';
+    }
+    BUSY = false;
+    let list = null;
+    try { if (isLowQ(q) && !err) list = lowList(8); } catch (x) { list = null; }
+    MSG.push({ r: 'a', t: answer, ts: nowTime(), src: src, rep: rep, list: list, err: err });
+    saveMsgs();
+    if (/^#\/ai/.test(location.hash || '')) M.chatPage();
+  };
+
+  /* ================= الإعدادات ================= */
+  M.settingsPage = function () {
+    css();
+    const p = M.prov();
+    const gk = M.gkey(), ok = M.okey();
+    const gst = gk ? (M.gkeyOk() ? 'متسجل ✓ · …' + gk.slice(-4) : 'المفتاح مش شكله صح') : 'مفيش مفتاح';
+    const ost = ok ? (M.okeyOk() ? 'متسجل ✓ · …' + ok.slice(-4) : 'المفتاح مش شكله صح') : 'مفيش مفتاح';
+    const html = `<div class="mzai-pg">
+<div class=top><h1>MAKHZAN AI</h1><p>الإعدادات · المفتاح على تليفونك بس</p></div>
+<div class="mzai-seg">
+<button class="${p === 'gemini' ? 'on' : ''}" onclick="MZAI.setProv('gemini');MZAI.settingsPage()">Gemini (ببلاش)</button>
+<button class="${p === 'openai' ? 'on' : ''}" onclick="MZAI.setProv('openai');MZAI.settingsPage()">OpenAI (بفلوس)</button>
+</div>
+<div class="mzai-k"><b>مفتاح Gemini</b><div class="st">${e(gst)} — نفس مفتاح «التعرف على الصور» في حسابي، والخانة دي بتكتب في نفس المكان.</div>
+<input id="mzg" type=password dir=ltr placeholder="${gk ? '•••••••• متسجل' : 'AIza…'}" autocomplete=off>
+<div class="row"><button class="mzai-btn sm" onclick="MZAI.saveG()">حفظ</button><button class="mzai-btn sec sm" onclick="MZAI.test('gemini')">اختبر المفتاح</button><button class="mzai-btn sec sm" onclick="MZAI.clearG()">امسح</button></div><div id="mzgt" class="st"></div></div>
+<div class="mzai-k"><b>مفتاح OpenAI</b><div class="st">${e(ost)} — بيتحفظ على التليفون لوحده. مش بيدخل الكود ولا الريبو.</div>
+<input id="mzo" type=password dir=ltr placeholder="${ok ? '•••••••• متسجل' : 'sk-…'}" autocomplete=off>
+<div class="row"><button class="mzai-btn sm" onclick="MZAI.saveO()">حفظ</button><button class="mzai-btn sec sm" onclick="MZAI.test('openai')">اختبر المفتاح</button><button class="mzai-btn sec sm" onclick="MZAI.clearO()">امسح</button></div><div id="mzot" class="st"></div></div>
+<div class="mzai-note">الموديل: ${p === 'openai' ? 'gpt-4.1-mini' : 'Gemini Flash (نفس موديل قراءة الأذون)'}.<br>
+التكلفة: Gemini بالحد المجاني اليومي (بيتجدد لوحده) · OpenAI بالاستخدام على رصيدك.<br>
+الخصوصية: بيانات المخزن اللي السؤال محتاجها بتتبعت للمزوّد وقت السؤال بس.<br>
+الأرقام كلها محسوبة في التطبيق من قاعدة البيانات — الموديل بيصيغ الرد بس.</div>
+<div style="margin:0 16px"><button class="mzai-btn sec" style="width:100%" onclick="MZAI.clearChat()">امسح المحادثة</button></div>
+</div>`;
+    window.APP.setPage(html, 'settings');
+  };
+  M.saveG = function () {
+    const i = document.getElementById('mzg'); if (!i) return;
+    const k = String(i.value || '').trim();
+    if (!k) return window.APP.toast('اكتب المفتاح الأول');
+    if (!/^(AIza[0-9A-Za-z_\-]{30,60}|AQ\.[0-9A-Za-z_\-\.]{20,120})$/.test(k)) return window.APP.toast('شكل المفتاح مش صح — لازم يبدأ بـ AIza أو AQ.');
+    try { localStorage.setItem('sg_vkey', k); } catch (x) { }
+    window.APP.toast('اتحفظ على التليفون ✓');
+    M.settingsPage();
+  };
+  M.clearG = function () { try { localStorage.removeItem('sg_vkey'); } catch (x) { } window.APP.toast('اتمسح'); M.settingsPage(); };
+  M.saveO = function () {
+    const i = document.getElementById('mzo'); if (!i) return;
+    const k = String(i.value || '').trim();
+    if (!k) return window.APP.toast('اكتب المفتاح الأول');
+    if (!/^sk-[A-Za-z0-9_\-]{20,}$/.test(k)) return window.APP.toast('شكل مفتاح OpenAI مش صح — لازم يبدأ بـ sk-');
+    M.setOkey(k);
+    window.APP.toast('اتحفظ على التليفون ✓');
+    M.settingsPage();
+  };
+  M.clearO = function () { M.setOkey(''); window.APP.toast('اتمسح'); M.settingsPage(); };
+  M.clearChat = function () { MSG = []; saveMsgs(); window.APP.toast('اتمسحت'); M.settingsPage(); };
+  M.test = async function (p) {
+    const box = document.getElementById(p === 'openai' ? 'mzot' : 'mzgt');
+    if (box) box.textContent = 'بيسأل الخدمة…';
+    const old = M.prov();
+    M.setProv(p);
+    try {
+      const r = await askModel('انت مساعد مخزن. رد بكلمة واحدة بس.', 'اكتب: تمام');
+      if (box) box.textContent = 'شغال ✓ — الخدمة ردت: ' + String(r).replace(/\s+/g, ' ').slice(0, 40);
+    } catch (x) {
+      if (box) box.textContent = String((x && x.message) || 'فشل');
+    } finally {
+      M.setProv(old);
+    }
+  };
+  M._snapshot = snapshot;   // للاختبار
+})();

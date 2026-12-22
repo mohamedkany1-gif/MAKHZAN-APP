@@ -1,5 +1,5 @@
 (function () {
-  window.APP_VER = 'v516';
+  window.APP_VER = 'v518';
   const e = U.e, app = document.getElementById('app');
   const S = { items: [], ids: [], docs: [], lines: [], settings: {}, F: null, filter: 'all', q: '', iq: '', itype: '', sq: '', tplOpen: false };
   const A = window.A = window.A || {};
@@ -457,6 +457,7 @@
       if (h[0] === 'equip' && window.Equip) return Equip.go(h);
       if (h[0] === 'scan') return window.Vision ? Vision.scan() : home();
       if (h[0] === 'sn') return snPage();
+      if (h[0] === 'ai' && window.MZAI) return MZAI.go(h);
       if (window.Extras && Extras.has(h[0])) return Extras.go(h);
       if (h[0] === 'settings') { const _o = settings(); setTimeout(() => { try { A.cacheSize(); } catch (x) { } }, 60); return _o; }
       return home();
@@ -1701,6 +1702,22 @@ ${qtyRow(l, i)}
     snPage();
   };
   A.snDrop = i => { const a = snCart(); a.splice(i, 1); snCartSet(a); snPage(); };
+  // v517: الكمية بتتخزن في البند نفسه — ولو البند بسريال تفضل القطعة لوحدها (العداد مش بيزود)
+  A.snQty = (i, d) => {
+    const a = snCart(); const x = a[i]; if (!x) return;
+    const ser = !!String(x.sn || '').trim();
+    let q = Math.max(1, parseInt(x.qty, 10) || 1);
+    if (d > 0 && ser) { toast('الصنف ده بالسريال — كل قطعة بسريالها'); return; }
+    q = Math.min(999, Math.max(1, q + d));
+    if (q === (parseInt(x.qty, 10) || 1)) return;
+    x.qty = q; snCartSet(a);
+    try {
+      const el = document.getElementById('snq' + i); if (el) el.textContent = q;
+      const hd = document.getElementById('snch'); if (hd) { const p = snCart().reduce((n, y) => n + Math.max(1, parseInt(y.qty, 10) || 1), 0); hd.textContent = a.length + ' بند' + (p > a.length ? ' · ' + p + ' قطعة' : ''); }
+      const mn = document.getElementById('snm' + i);
+      if (mn) { mn.style.color = q <= 1 ? '#C3CAD6' : '#0F1B2D'; mn.style.cursor = q <= 1 ? 'default' : 'pointer'; }
+    } catch (x2) { snPage(); }
+  };
   A.snTypeSel = v => { SNS.type = v; try { localStorage.setItem(SNTK, v); } catch (x) { } snPage(); };
   A.snLocSel = v => { SNS.loc = v; };
   A.snGo = () => {
@@ -1708,7 +1725,7 @@ ${qtyRow(l, i)}
     let t = SNS.type || 'delivery';
     // المخازن الخارجية: لازم نعرف أي مخزن من الخمسة، وده بيتسجل في الإذن نفسه (wo_type)
     if (t === 'extwh') { const loc = SNS.loc || ((U.EXWH_LOCS || [])[0] || {}).code || ''; t = 'extwh.' + loc; }
-    const lines = a.map(c => Object.assign(blankLine(), { description: c.desc || c.name || '', sn: c.sn || '', pn: c.pn || '', qty: 1 }));
+    const lines = a.map(c => Object.assign(blankLine(), { description: c.desc || c.name || '', sn: c.sn || '', pn: c.pn || '', qty: Math.max(1, Math.min(999, parseInt(c.qty, 10) || 1)) }));
     docForm(null, t, null).then(() => {
       if (!S.F || !S.F.doc) return;
       S.F.lines = lines.concat((S.F.lines || []).filter(l => (l.description || '').trim()));
@@ -1731,9 +1748,11 @@ ${qtyRow(l, i)}
       <div style="flex:1;min-width:0"><b style="font-size:14.5px">${e(c.name)}</b><div class=sm style="font-size:11.5px;direction:ltr;text-align:right;margin-top:3px">${e(c.sn || c.pn || '')}</div></div></div>
       <div style="display:flex;gap:8px;margin-top:11px"><button class=btn style="margin:0;flex:1" onclick="A.snOk()">موافق ✓</button><button class="btn sec" style="margin:0;flex:1" onclick="A.snNo()">مش هي</button></div>
     </div>` : '';
+    // v517: عداد كمية لكل بند في السلة (الرقم بيتحفظ في البند وينزل بيه الإذن)
+    const pieces = a.reduce((n, x) => n + Math.max(1, parseInt(x.qty, 10) || 1), 0);
     const cart = `<div class=card style="padding:0;overflow:hidden">
-      <div style="display:flex;align-items:center;padding:12px 14px;border-bottom:1px solid var(--line)"><b style="flex:1;font-size:14px">السلة</b><span class=sm style="margin:0">${a.length ? a.length + ' بند' : 'فاضية'}</span></div>
-      ${a.length ? a.map((x, i) => `<div style="display:flex;align-items:center;gap:10px;padding:11px 14px;border-bottom:1px solid var(--line)"><div style="flex:1;min-width:0"><b style="font-size:13.5px">${e(x.name)}</b><div class=sm style="font-size:11px;direction:ltr;text-align:right;margin-top:2px">${e(x.sn || x.pn || '')}</div></div><span onclick="A.snDrop(${i})" style="width:28px;height:28px;border-radius:9px;background:#F2F5FA;display:flex;align-items:center;justify-content:center;color:#C2410C;font-weight:800;cursor:pointer">✕</span></div>`).join('')
+      <div style="display:flex;align-items:center;padding:12px 14px;border-bottom:1px solid var(--line)"><b style="flex:1;font-size:14px">السلة</b><span class=sm id=snch style="margin:0">${a.length ? (a.length + ' بند' + (pieces > a.length ? ' · ' + pieces + ' قطعة' : '')) : 'فاضية'}</span></div>
+      ${a.length ? a.map((x, i) => { const q = Math.max(1, parseInt(x.qty, 10) || 1); const ser = !!String(x.sn || '').trim(); return `<div style="display:flex;align-items:center;gap:9px;padding:11px 14px;border-bottom:1px solid var(--line)"><div style="flex:1;min-width:0"><b style="font-size:13.5px">${e(x.name)}</b><div class=sm style="font-size:11px;direction:ltr;text-align:right;margin-top:2px">${e(x.sn || x.pn || '')}</div></div><div style="display:flex;align-items:center;border:1px solid var(--line);border-radius:12px;background:#fff;flex:none;overflow:hidden"><span id=snp${i} onclick="A.snQty(${i},1)" style="width:30px;height:34px;display:flex;align-items:center;justify-content:center;font-size:17px;font-weight:800;color:${ser ? '#C3CAD6' : '#0F1B2D'};cursor:pointer">+</span><span id=snq${i} style="min-width:28px;text-align:center;font-size:14px;font-weight:800;color:#0F1B2D">${q}</span><span id=snm${i} onclick="A.snQty(${i},-1)" style="width:30px;height:34px;display:flex;align-items:center;justify-content:center;font-size:17px;font-weight:800;color:${q <= 1 ? '#C3CAD6' : '#0F1B2D'};cursor:${q <= 1 ? 'default' : 'pointer'}">−</span></div><span onclick="A.snDrop(${i})" style="width:28px;height:28px;border-radius:9px;background:#F2F5FA;display:flex;align-items:center;justify-content:center;color:#C2410C;font-weight:800;cursor:pointer;flex:none">✕</span></div>`; }).join('')
         : '<div class=sm style="padding:18px 14px;text-align:center">اكتب السريال فوق أو امسحه بالكاميرا</div>'}
     </div>`;
     const opts = Object.entries(U.DOC_TYPES).map(([k, v]) => `<option value="${k}"${k === SNS.type ? ' selected' : ''}>${e(v.title || v.ar)}</option>`).join('');
@@ -2574,6 +2593,7 @@ ${window.Vision ? Vision.settingsCard() : ''}
 <input id=trq placeholder="ابحث برقم الإذن أو النوع أو العميل" oninput="A.trq(this.value)" style="margin-bottom:8px">
 <div id=trlist style="max-height:52vh;overflow:auto;-webkit-overflow-scrolling:touch;border:1px solid #eef1f6;border-radius:12px;padding:2px 6px">${trashList(dd, di, de, S.trq || '', S.trN || 300)}</div></div>
 
+${window.MZAI ? MZAI.settingsCard() : ''}
 <div class=card style="text-align:center"><b>عن البرنامج</b><div class=sm style="margin:6px 0">MAKHZAN ERP · الإصدار 75 · بناء ${e(window.APP_VER || '')}</div><img src="sig.png" alt="توقيع" style="width:200px;max-width:72%;height:auto;display:block;margin:10px auto 2px"><div class=sm>توقيع المسؤول</div><div class=sm style="margin-top:8px;color:#8a94a6">برنامج المخزن · نسخة الموبايل · 2026</div></div>
 <div class=card><b>الحفظ التلقائي للمسودات</b><div class=sm style="margin:4px 0">أي إذن جديد بيتحفظ لوحده على الموبايل وانت بتكتب، من غير نت. لو البرنامج اتقفل أو النت قطع، تفتحه تاني وتلاقي زرار يرجّعك لنفس النقطة.</div><div class=ln>الحالة: <b>${Draft.on() ? 'شغال' : 'متوقف'}</b><button class="btn sm ${Draft.on() ? 'sec' : ''}" style="float:left;margin:0" onclick="A.draftToggle()">${Draft.on() ? 'إيقاف' : 'تشغيل'}</button></div>${Draft.list().length ? `<div class=sm style="margin-top:6px">مسودات محفوظة دلوقتي: ${Draft.list().length}</div>` : '<div class=sm style="margin-top:6px">مفيش مسودات محفوظة دلوقتي.</div>'}</div>
 `; setPage(A.acctPage(cards), 'settings');
@@ -2597,11 +2617,12 @@ ${window.Vision ? Vision.settingsCard() : ''}
     cam: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>',
     bin: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>',
     user: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>',
+    spark: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.6l1.9 5.1 5.1 1.9-5.1 1.9L12 16.6l-1.9-5.1L5 9.6l5.1-1.9z"/><path d="M18.6 14.2l.9 2.4 2.4.9-2.4.9-.9 2.4-.9-2.4-2.4-.9 2.4-.9z"/></svg>',
     disk: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3h11l3 3v15H5z"/><path d="M8 3v6h7V3M8 15h8"/></svg>',
     out: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg>',
     chev: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg>'
   };
-  const SECS = [['cloud', 'إدارة المستخدمين', 'user'], ['late', 'تنبيه العهدة المتأخرة', 'bell'], ['backup', 'النسخ الاحتياطي والاستعادة', 'save'], ['draft', 'الحفظ التلقائي للمسودات', 'disk'], ['tpl', 'قالب الطباعة', 'doc'], ['xl', 'إكسيل (استيراد وتصدير)', 'xl'], ['vision', 'التعرف على الصور', 'cam'], ['trash', 'السلة', 'bin'], ['acct', 'الحساب والأمان', 'user'], ['about', 'عن البرنامج', 'user']];
+  const SECS = [['cloud', 'إدارة المستخدمين', 'user'], ['late', 'تنبيه العهدة المتأخرة', 'bell'], ['backup', 'النسخ الاحتياطي والاستعادة', 'save'], ['draft', 'الحفظ التلقائي للمسودات', 'disk'], ['tpl', 'قالب الطباعة', 'doc'], ['xl', 'إكسيل (استيراد وتصدير)', 'xl'], ['vision', 'التعرف على الصور', 'cam'], ['trash', 'السلة', 'bin'], ['ai', 'MAKHZAN AI', 'spark'], ['acct', 'الحساب والأمان', 'user'], ['about', 'عن البرنامج', 'user']];
   const SECK = { late: 'تنبيه العهدة', backup: 'النسخ الاحتياطي', tpl: 'قالب الطباعة', xl: 'إكسيل', vision: 'الصور', trash: 'السلة', acct: 'الحساب' };
   A.secT = k => {
     S.secOpen = S.secOpen || {}; S.secOpen[k] = !S.secOpen[k];
@@ -2612,10 +2633,10 @@ ${window.Vision ? Vision.settingsCard() : ''}
   };
   A.acctPage = function (cards) {
     const tmp = document.createElement('div'); tmp.innerHTML = cards; const by = {};
-    const kw = { late: ['تنبيه العهدة'], draft: ['الحفظ التلقائي'], about: ['عن البرنامج'], backup: ['النسخ الاحتياطي'], tpl: ['قالب الطباعة'], xl: ['إكسيل'], vision: ['تمييز الصور', 'التعرف على الصور'], trash: ['السلة'], acct: ['الحساب'] };
+    const kw = { late: ['تنبيه العهدة'], draft: ['الحفظ التلقائي'], about: ['عن البرنامج'], backup: ['النسخ الاحتياطي'], tpl: ['قالب الطباعة'], xl: ['إكسيل'], vision: ['تمييز الصور', 'التعرف على الصور'], trash: ['السلة'], ai: ['MAKHZAN AI'], acct: ['الحساب'] };
     Array.from(tmp.children).forEach(c => { const tx = (c.querySelector('b') || c).textContent || ''; const k = Object.keys(kw).find(k => kw[k].some(w => tx.indexOf(w) >= 0)); if (k) by[k] = (by[k] || '') + c.outerHTML; else by.other = (by.other || '') + c.outerHTML; });
     const cloud = DB.mode === 'cloud'; S.secOpen = S.secOpen || {}; by.cloud = A.cloudCard();
-    const rows = SECS.filter(s => by[s[0]]).map(s => `<div class="acr${S.secOpen[s[0]] ? ' on' : ''}" id=acr_${s[0]} onclick="A.secT('${s[0]}')"><span class=aci>${AI[s[2]]}</span><span class=acl>${s[1]}</span><span class=acc>${AI.chev}</span></div><div class=acb id=acs_${s[0]} ${S.secOpen[s[0]] ? '' : 'hidden'} style="${S.secOpen[s[0]] ? '' : 'display:none'}">${by[s[0]]}</div>`).join('');
+    const rows = SECS.filter(s => by[s[0]]).map(s => (s[0] === 'ai' && window.MZAI) ? MZAI.acctRow() : `<div class="acr${S.secOpen[s[0]] ? ' on' : ''}" id=acr_${s[0]} onclick="A.secT('${s[0]}')"><span class=aci>${AI[s[2]]}</span><span class=acl>${s[1]}</span><span class=acc>${AI.chev}</span></div><div class=acb id=acs_${s[0]} ${S.secOpen[s[0]] ? '' : 'hidden'} style="${S.secOpen[s[0]] ? '' : 'display:none'}">${by[s[0]]}</div>`).join('');
     return `<div class=top><h1>حسابي</h1></div>
 <div class=acp><div class=acn>${e(ownerName())}</div><div class=acm>${cloud ? e((DB.user || {}).email || "") : 'مدير المخزن · نسخة تجريبية على الموبايل'}</div><div class=acpill>المخزن الرئيسي</div></div>
 <div class=acg>${rows}</div>${by.other || ''}

@@ -73,11 +73,11 @@
   // الأسرع الأول دايماً: لو الموديل الحالي مشغول/بطيء نجرّب flash-lite قبل أي حاجة
   const FAST = 'gemini-3.5-flash-lite';
   const galts = () => { const cur = V.model(); return [FAST].concat(MODELS).filter((m, i2, a) => m !== cur && a.indexOf(m) === i2).slice(0, 3); };
-  const gpost = async function (mk) {
+  const gpost = async function (mk, MS) {
     if (!V.keyOk()) throw new Error(V.keyErr());
     const h = { 'Content-Type': 'application/json', 'x-goog-api-key': V.key() };
     const th = m => (/lite/.test(m) ? {} : THINK()); // flash-lite مش بيدعم التفكير، فمنبعتلوش الإعداد ونوفر وقت
-    const post = (m, extra) => fto(gurl(m), { method: 'POST', headers: h, body: JSON.stringify(mk(extra)) }, 10000);   // v486: مهلة v475 زي ما كانت
+    const post = (m, extra) => fto(gurl(m), { method: 'POST', headers: h, body: JSON.stringify(mk(extra)) }, MS || 10000);   // v486: مهلة v475 زي ما كانت
     let r = await post(V.model(), th(V.model()));
     if (r.status === 400 && localStorage.getItem('sg_vthink') !== '0') { noThink(); r = await post(V.model(), {}); }
     if (r.status === 400 || r.status === 404) {
@@ -120,6 +120,31 @@
       let o; try { o = JSON.parse(String(t[0].text).replace(/^```json|```$/g, '').trim()); } catch (x) { return ''; }
       return String((o && o.ar) || '').replace(/\s+/g, ' ').trim();
     } catch (x) { return ''; }
+  };
+  // v518: نداء نصي (شات) — نفس المسار والمفاتيح والأخطاء بتاعة القراءة، عشان MAKHZAN AI
+  // يستخدم نفس مفتاح Gemini اللي على التليفون بدل ما نكتب عميل تاني.
+  V.chat = async function (sys, user) {
+    if (!V.keyOk()) throw new Error(V.keyErr());
+    const r = await gpost(() => ({
+      systemInstruction: { parts: [{ text: String(sys || '') }] },
+      contents: [{ role: 'user', parts: [{ text: String(user || '') }] }],
+      generationConfig: { temperature: 0.2, maxOutputTokens: 1200 }
+    }), 45000);
+    if (!r.ok) {
+      // بنمسك نص الرد كله: رسالة جوجل لوحدها مش بتقول لو الحد اليومي خلص (الحقيقة في details/quotaId)
+      let raw = ''; try { raw = await r.text(); } catch (x) { }
+      let m = raw; try { const o = JSON.parse(raw); m = String(((o.error || {}).message || '')) + ' ' + JSON.stringify((o.error || {}).details || ''); } catch (x) { }
+      const er = new Error(V.errAr(r.status, m)); er.status = r.status; er.msg = m; throw er;
+    }
+    const j = await r.json();
+    const c = (j.candidates || [])[0] || {};
+    const t = (c.content || {}).parts;
+    const txt = t && t[0] ? String(t[0].text || '').trim() : '';
+    if (!txt) {
+      const why = (c.finishReason === 'SAFETY' || (j.promptFeedback || {}).blockReason) ? 'الخدمة رفضت الرد على السؤال ده' : 'الرد فاضي';
+      const er = new Error(why + ' — جرّب تاني'); er.status = 200; er.msg = ''; throw er;
+    }
+    return txt;
   };
   V.askGemini = async function (dataUrl) {
     const b64 = dataUrl.split(',')[1];
