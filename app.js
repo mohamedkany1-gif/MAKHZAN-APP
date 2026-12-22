@@ -1,5 +1,5 @@
 (function () {
-  window.APP_VER = 'v511';
+  window.APP_VER = 'v513';
   const e = U.e, app = document.getElementById('app');
   const S = { items: [], ids: [], docs: [], lines: [], settings: {}, F: null, filter: 'all', q: '', iq: '', itype: '', sq: '', tplOpen: false };
   const A = window.A = window.A || {};
@@ -1982,6 +1982,7 @@ ${qtyRow(l, i)}
     A.go('#/qr');
   };
 
+  let EQ_REFRESHED = false;
   A.pickStore = (mode) => {
     PQ = '';
     // إذن المخازن الخارجية: البنود بتيجي من أصناف الخارجي بس، مش من المخزن الرئيسي
@@ -1990,12 +1991,17 @@ ${qtyRow(l, i)}
     // v510: زرارين — «+ من المخزن» (رئيسي) و«+ من المخزن الخارجي» (خارجي بس)
     const onlyExt = mode === 'ext' || isExtDoc;
     const mainOnly = mode === 'main' && !isExtDoc;
-    const eq = onlyExt ? [] : (S.equip || []).filter(r => !r.deleted_at);
-    const ext = (mainOnly || !(window.Extras && Extras.extItems)) ? [] : (Extras.extItems() || []);
-    const rows = [];
-    eq.forEach(r => rows.push({ kind: 'eq', r, name: (r.name_ar || '') + (r.name_en ? ' - ' + r.name_en : ''), d: PDESC(r), sns: PSN(r) }));
-    ext.forEach(r => rows.push({ kind: 'ext', r, name: r.name_ar || '', d: String(r.descr || r.name_en || r.name_ar || ''), sns: [] }));
-    const list = rows;
+    // v512: القايمة بتبني نفسها من المصدر في أي وقت — عشان تتحدّث بعد التحميل من غير ما نقفل الشيت
+    let list = [];
+    const extSrc = () => (mainOnly || !(window.Extras && Extras.extItems)) ? [] : (Extras.extItems() || []);
+    const build = () => {
+      const eq = onlyExt ? [] : (S.equip || []).filter(r => !r.deleted_at);
+      const ext = extSrc();
+      const rows = [];
+      eq.forEach(r => rows.push({ kind: 'eq', r, name: (r.name_ar || '') + (r.name_en ? ' - ' + r.name_en : ''), d: PDESC(r), sns: PSN(r) }));
+      ext.forEach(r => rows.push({ kind: 'ext', r, name: r.name_ar || '', d: String(r.descr || r.name_en || r.name_ar || ''), sns: [] }));
+      list = rows; window.__PK = list; return list;
+    };
     const card = (x) => {
       const r = x.r || {};
       // نفس دالة عرض صورة المعدة اللي في المخزن (مصدر واحد للحقيقة)
@@ -2004,23 +2010,47 @@ ${qtyRow(l, i)}
           : '<div class="eqi eqn">لا توجد صورة</div>';
       return `<div class=eqc onclick="A.pickAdd(${list.indexOf(x)})">${im}<b>${e(x.name)}</b>${x.d && x.d !== x.name ? `<div class=sm style="font-size:11.5px;margin-top:2px" dir=ltr>${e(x.d.slice(0, 60))}</div>` : ''}<div style="margin-top:6px"><span class=chip style="margin:0;font-size:11.5px">+ ضيف البند</span></div></div>`;
     };
+    let LOADING = false, LERR = '';
     const draw = () => {
-      const q = PQ.trim().toLowerCase();
-      const show = (q ? list.filter(x => (x.name + ' ' + x.d + ' ' + (x.sns || []).join(' ')).toLowerCase().indexOf(q) >= 0) : list).slice(0, 80);
       const el = document.getElementById('pklist');
       if (!el) return;
-      el.innerHTML = show.length ? (onlyExt ? `<div class=eqg style="padding:2px 0">${show.map(card).join('')}</div>` : show.map((x, i) => `<div class=ln onclick="A.pickAdd(${list.indexOf(x)})" style="display:flex;gap:10px;align-items:center;padding:11px 2px;border-bottom:1px solid var(--line);cursor:pointer"><div style="flex:1;min-width:0"><b style="font-size:14px">${e(x.name)}</b>${x.d && x.d !== x.name ? `<div class=sm style="font-size:11.5px;margin-top:2px" dir=ltr>${e(x.d.slice(0, 70))}</div>` : ''}${x.sns.length ? `<div class=sm style="font-size:11px;margin-top:2px" dir=ltr>SN: ${e(x.sns.slice(0, 3).join(', '))}</div>` : ''}</div><span style="font-size:22px;color:#0F1B2D">+</span></div>`).join('')) : '<div class=sm style="padding:16px 2px">مفيش نتيجة.</div>';
-      if (onlyExt) { try { el.querySelectorAll('img[data-p]').forEach(im => { DB.photoLocal(im.dataset.p).then(u => { if (u) im.src = u; }).catch(() => { }); }); } catch (x) { } }
+      if (LOADING) { el.innerHTML = '<div class="sm" style="padding:18px 2px;text-align:center">بيحمّل أصناف المخزن…</div>'; try { const c1 = document.getElementById('pkcnt'); if (c1) c1.textContent = '…'; } catch (x) { } return; }
+      if (LERR) { el.innerHTML = '<div class=card style="margin:8px 0;padding:12px"><div class=sm style="text-align:center">' + e(LERR) + '</div><button class=btn style="margin:10px 0 0" onclick="A.pickRetry()">جرّب تاني</button></div>'; try { const c2 = document.getElementById('pkcnt'); if (c2) c2.textContent = ''; } catch (x) { } return; }
+      const q = PQ.trim().toLowerCase();
+      const show = (q ? list.filter(x => (x.name + ' ' + x.d + ' ' + (x.sns || []).join(' ')).toLowerCase().indexOf(q) >= 0) : list).slice(0, 5000);
+      // v512: رقم حقيقي من القايمة نفسها — «٣٠٠ صنف» ولما يبحث «١٤ من ٣٠٠»
+      try { const c0 = document.getElementById('pkcnt'); if (c0) c0.textContent = q ? (show.length + ' من ' + list.length) : (list.length + ' صنف'); } catch (x) { }
+      // v513: كروت زي الخارجي بالظبط (نفس eqg/eqc) للرئيسي والخارجي
+      el.innerHTML = show.length ? `<div class=eqg style="padding:2px 0">${show.map(card).join('')}</div>` : '<div class=sm style="padding:16px 2px">مفيش نتيجة.</div>';
+      try { el.querySelectorAll('img[data-p]').forEach(im => { DB.photoLocal(im.dataset.p).then(u => { if (u) im.src = u; }).catch(() => { }); }); } catch (x) { }
     };
     const box = document.createElement('div');
     box.id = 'pksheet';
     box.style.cssText = 'position:fixed;inset:0;z-index:10000;background:rgba(15,27,45,.45);display:flex;align-items:flex-end';
-    box.innerHTML = `<div style="background:#fff;width:100%;max-height:88vh;border-radius:18px 18px 0 0;padding:14px 16px 20px;box-sizing:border-box;display:flex;flex-direction:column"><div class=hd><b>${onlyExt ? 'ضيف من المخزن الخارجي' : 'ضيف من المخزن'}</b><span class=sm style="cursor:pointer" onclick="document.getElementById('pksheet').remove()">إغلاق ✕</span></div><input placeholder="ابحث بالاسم أو الوصف أو الـ SN" oninput="A.pickQ(this.value)" style="width:100%;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--bg2);font-family:inherit;font-size:15px;margin:8px 0"><div id=pklist style="overflow:auto;flex:1"></div></div>`;
+    box.innerHTML = `<div style="background:#fff;width:100%;max-height:88vh;border-radius:18px 18px 0 0;padding:14px 16px 20px;box-sizing:border-box;display:flex;flex-direction:column"><div class=hd><b>${onlyExt ? 'ضيف من المخزن الخارجي' : 'ضيف من المخزن'}</b><span id=pkcnt class=sm style="margin-inline-start:8px;font-weight:800;color:#0F1B2D"></span><span class=sm style="cursor:pointer;margin-inline-start:auto" onclick="document.getElementById('pksheet').remove()">إغلاق ✕</span></div><input placeholder="ابحث بالاسم أو الوصف أو الـ SN" oninput="A.pickQ(this.value)" style="width:100%;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--bg2);font-family:inherit;font-size:15px;margin:8px 0"><div id=pklist style="overflow:auto;flex:1"></div></div>`;
     document.body.appendChild(box);
     window.__PKDRAW = draw;
-    if (!list.length) { const el = document.getElementById('pklist'); if (el) el.innerHTML = '<div class=sm style="padding:16px 2px">' + (onlyExt ? 'مفيش أصناف في الخارجي لسه. ضيفهم من صفحة «خارجي».' : 'مفيش أصناف.') + '</div>'; }
-    window.__PK = list;
-    draw();
+    // v512: لو المصدر فاضي وقت الفتح — بنحمّل الأول ونعرض «بيحمّل» بدل «مفيش أصناف»
+    const load = (force) => {
+      const empty = !list.length;
+      // v512: مش بس لما تبقى فاضية — كمان لو لسه ما اتحمّلتش من السيرفر في الفتحة دي (القايمة القديمة بتقف عند ٢٠)
+      const needMain = !onlyExt && (force || empty || !EQ_REFRESHED);
+      const needExt = !mainOnly && (force || empty || !(window.Extras && Extras.extLoaded && Extras.extLoaded()));
+      if (!needMain && !needExt) { build(); draw(); return; }
+      if (empty) { LOADING = true; LERR = ''; draw(); }
+      const jobs = [];
+      if (needMain) jobs.push(Promise.resolve().then(() => (window.Equip && Equip.load) ? Equip.load() : null));
+      if (needExt) jobs.push(Promise.resolve().then(() => (window.Extras && Extras.loadItems) ? Extras.loadItems() : null));
+      const tmo = new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 15000));
+      Promise.race([Promise.all(jobs), tmo]).then(() => {
+        LOADING = false; if (needMain) EQ_REFRESHED = true; build();
+        if (!list.length) LERR = onlyExt ? 'مفيش أصناف في المخزن الخارجي لسه. ضيفهم من صفحة «خارجي».' : 'مفيش أصناف في المخزن.';
+        draw();
+      }).catch(() => { LOADING = false; LERR = 'مش قادر يحمّل أصناف المخزن. اتأكد من النت وجرّب تاني.'; draw(); });
+    };
+    A.pickRetry = () => { LERR = ''; load(true); };
+    build(); draw();
+    load(false);
   };
   A.pickQ = v => { PQ = v || ''; const el = document.getElementById('pklist'); if (!el) return; if (window.__PKDRAW) return window.__PKDRAW(); const q = PQ.trim().toLowerCase(); const list = window.__PK || []; const show = (q ? list.filter(x => (x.name + ' ' + x.d + ' ' + (x.sns || []).join(' ')).toLowerCase().indexOf(q) >= 0) : list).slice(0, 80); el.innerHTML = show.length ? show.map(x => `<div class=ln onclick="A.pickAdd(${list.indexOf(x)})" style="display:flex;gap:10px;align-items:center;padding:11px 2px;border-bottom:1px solid var(--line);cursor:pointer"><div style="flex:1;min-width:0"><b style="font-size:14px">${e(x.name)}</b>${x.d && x.d !== x.name ? `<div class=sm style="font-size:11.5px;margin-top:2px" dir=ltr>${e(x.d.slice(0, 70))}</div>` : ''}${x.sns.length ? `<div class=sm style="font-size:11px;margin-top:2px" dir=ltr>SN: ${e(x.sns.slice(0, 3).join(', '))}</div>` : ''}</div><span style="font-size:22px;color:#0F1B2D">+</span></div>`).join('') : '<div class=sm style="padding:16px 2px">مفيش نتيجة.</div>'; };
   A.pickAdd = idx => {

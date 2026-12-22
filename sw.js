@@ -5,7 +5,7 @@
 // بينزّل نسخة جديدة وبياخد السيطرة (نفس السلوك القديم).
 // صور الكتالوج ليها كاش مستقل، وبتتأكد من نفسها كل 6 ساعات بس.
 
-const V = 'sigma-store-v511';
+const V = 'sigma-store-v513';
 
 const FILES = [
   'index.html','app.css','config.js','logo.png','iso.png',

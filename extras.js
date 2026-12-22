@@ -1699,6 +1699,7 @@ ${jardPaper(false)}
     if (!EXC.items) { try { const raw = await DB.kvGet('extitems'); if (raw) { const a = JSON.parse(raw); if (Array.isArray(a) && a.length) EXC.items = a; } } catch (x) { } }
     if (!EXC.items) EXC.items = lsGet(EXI);
     EXC.loading = false;
+    EXC.loadedAt = Date.now();
     return EXC.items;
   }
   async function exLoadMoves() {
@@ -1714,8 +1715,9 @@ ${jardPaper(false)}
   }
   // v511: لو الذاكرة فاضية، نقرأ من كاش الجداول (IndexedDB) قبل نسخة localStorage القديمة
   const exItems = () => {
-    if (EXC.items && EXC.items.length) return EXC.items;
-    try { const c = (window.DB && DB.cache) ? (DB.cache('ext_items') || []) : []; if (c.length) { EXC.items = c; return c; } } catch (x) { }
+    let best = EXC.items || [];
+    try { const c = (window.DB && DB.cache) ? (DB.cache('ext_items') || []) : []; if (c.length > best.length) { best = c; EXC.items = c; } } catch (x) { }
+    if (best.length) return best;
     return lsGet(EXI);
   };
   const exMoves = () => EXC.moves || lsGet(EXK);
@@ -1874,6 +1876,8 @@ ${jardPaper(false)}
     setTimeout(() => { try { if (DB.warmPhotos) DB.warmPhotos(rows, 'photo_path'); } catch (x) { } }, 80);
   };
   X.extItems = exItems;
+  X.loadItems = () => exLoadItems(); // v512: app.js بينادي التحميل لما القايمة تبقى فاضية
+  X.extLoaded = () => !!EXC.loadedAt; // v512: هل اتحمّلت من السيرفر في الفتحة دي؟
   X.exMode = false;
   let EXF = { img: '' };
 
