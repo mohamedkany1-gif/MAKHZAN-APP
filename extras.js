@@ -671,6 +671,9 @@ const bestCode = list => {
   A.bcNo = () => { const p = pick; if (!p) return; if (p.i + 1 < p.hits.length) { p.i++; drawPick(); } else { pick = null; qr(); } };
   function handleCode(txt) {
     const s = S(); txt = String(txt || '').trim(); stopCam();
+    // v501: QR الإذن MAKHZAN:PERMIT:<الرقم>:TYPE:<النوع> — بيفتح الإذن نفسه ببياناته كاملة.
+    // من نسخة الموبايل الأول (شغال أوفلاين)، ولو مش موجود بيروح للسيرفر.
+    if (/^MAKHZAN:PERMIT:/i.test(txt)) { return openPermitCode(txt); }
     const q = QRparse(txt);
     // جاي من شاشة «إذن بالسريال»؟ نرجّع له الأجزاء المفكوكة عشان يعبّي الخانات
     try { if (typeof window.__snBack === 'function') { const f = window.__snBack; window.__snBack = null; f(q); return; } } catch (x) { }
@@ -691,6 +694,18 @@ const bestCode = list => {
     pick = { code: txt, hits: cands, i: 0 };
     drawPick();
   }
+  async function openPermitCode(txt) {
+    try {
+      const p = txt.split(':');
+      const no = String(p[2] || '').trim(), ty = String(p[4] || '').trim();
+      const hit = list => (list || []).find(d => String(d.doc_no || '').trim() === no && (!ty || d.doc_type === ty)) || (list || []).find(d => String(d.doc_no || '').trim() === no);
+      let d = hit(S().docs);
+      if (!d) { try { const rows = await DB.list('documents', true); d = hit(rows); } catch (e) { } }
+      if (d) return A.go('#/doc/' + d.id);
+      H().toast('الإذن رقم ' + (no || '—') + ' مش موجود على الجهاز' + (navigator.onLine === false ? '' : ' ولا على السيرفر'), 5000);
+    } catch (e) { H().toast('الكود ده مش إذن مفهوم'); }
+  }
+  try { window.__openPermitCode = openPermitCode; } catch (e) { }
   async function qr() {
     let pending, perr;
     try { pending = pre || navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false }); pre = null; } catch (x) { perr = x; }
@@ -856,8 +871,8 @@ const bestCode = list => {
   }
   function renderPS() {
     const has = window.Vision && Vision.key(), r = PS.r;
-    page('تصوير ورقة إذن', 'بيقرا الورقة وبيجهز البنود. أنت اللي بتراجع وتحفظ', `<div class=psw>${has ? '' : '<div class=sm style="color:#ffc857;margin-bottom:8px" onclick="A.go(\'#/settings\')">مفيش مفتاح قراءة. دوس هنا وسجّله من الإعدادات (تمييز الصور)، أو اكتب البنود بإيدك.</div>'}<div class=psc><div class=psc-i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.6"/></svg></div><b class=psc-t>صوّر ورقة الإذن</b><div class=psc-s>الكاميرا بتفتح على طول، والبنود بتتقرا وتظهرلك تراجعها قبل الحفظ</div><label class=psc-b>افتح الكاميرا<input type=file accept="image/*" capture=environment hidden onchange="A.psPick(this)"></label></div><div class=psc2><label class=psc2-b><i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="8.5" cy="9.5" r="1.6"/><path d="M4 17l5-5 4 4 3-3 4 4"/></svg></i><span>صورة من الجهاز</span><input type=file accept="image/*" hidden onchange="A.psPick(this)"></label><button class=psc2-b onclick="A.go('#/doc/new/${PS.type}')"><i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4l10-10-4-4L4 16z"/><path d="M14 6l4 4"/></svg></i><span>إذن بإيدي</span></button></div>${PS.img ? `<div class="card" style="padding:8px"><img class=ph src="${PS.img}" style="height:auto"></div>` : ''}${PS.busy ? '<div class=card><div class=sm>بيقرا الورقة... <b id=pssec dir=ltr>0 ث</b></div><div class=sm id=ptime dir=rtl style="margin-top:4px;opacity:.75"></div></div>' : ''}${(!PS.busy && PS.pending && r) ? '<div class=card><div class=sm>الورقة ظهرت — بيكمّل الحقول الناقصة في الخلفية <span id=pssec2 dir=ltr></span></div></div>' : ''}${PS.err ? `<div class=card><div class=sm style="color:#ff6b76">${e(PS.err)}</div>${(PS.du || PS.file) ? '<button class="btn sec sm" style="margin-top:8px" onclick="A.psRetry()">جرّب تاني على نفس الصورة</button>' : ''}</div>` : ''}</div>` +
-      (r ? `<div class=card><div class=hd><b>اللي اتقرى</b><span class=sm>${r.lines.length} بند</span></div><div class=sm dir=rtl style="opacity:.65;margin-bottom:6px">${X.ptLine()}</div><label>نوع الإذن</label><select onchange="A.psType(this.value)">${Object.entries(U.DOC_TYPES).map(([k, v]) => `<option value="${k}"${PS.type === k ? ' selected' : ''}>${v.ar}</option>`).join('')}</select><div class=fgrid style="margin-top:12px"><div class="fb${r.fl.customer ? ' yl' : ''}"><small>العميل${r.fl.customer ? ' · مش واضح' : ''}</small><b>${e(r.customer || '—')}</b></div><div class="fb${r.fl.doc_date ? ' yl' : ''}"><small>التاريخ${r.doc_date ? (r.fl.doc_date ? ' · مش واضح' : '') : ' · اكتبه'}</small><b>${e(r.doc_date || 'اكتب التاريخ')}</b></div></div>${r.lines.map((l, k) => `<div class="ln${Object.keys(l.fl).length ? ' yl' : ''}"><b>${k + 1}.</b> ${(function (dd) { const p = String(dd).split('\n'); return '<bdi dir=auto>' + e(p[0]) + '</bdi>' + p.slice(1).map(x => '<div style="margin-top:2px"><bdi dir=auto>' + e(x) + '</bdi></div>').join(''); })(l.description || '(مش واضح، سيبناه فاضي)')}${(function (ar, dd) {
+    page('تصوير ورقة إذن', 'بيقرا الورقة وبيجهز البنود. أنت اللي بتراجع وتحفظ', `<div class=psw>${has ? '' : '<div class=sm style="color:#ffc857;margin-bottom:8px" onclick="A.go(\'#/settings\')">مفيش مفتاح قراءة. دوس هنا وسجّله من الإعدادات (تمييز الصور)، أو اكتب البنود بإيدك.</div>'}<div class=psc><div class=psc-i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.6"/></svg></div><b class=psc-t>صوّر ورقة الإذن</b><div class=psc-s>الكاميرا بتفتح على طول، والبنود بتتقرا وتظهرلك تراجعها قبل الحفظ</div><label class=psc-b>افتح الكاميرا<input type=file accept="image/*" capture=environment hidden onchange="A.psPick(this)"></label></div><div class=psc2><label class=psc2-b><i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="8.5" cy="9.5" r="1.6"/><path d="M4 17l5-5 4 4 3-3 4 4"/></svg></i><span>صورة من الجهاز</span><input type=file accept="image/*" hidden onchange="A.psPick(this)"></label><button class=psc2-b onclick="A.go('#/doc/new/${PS.type}')"><i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4l10-10-4-4L4 16z"/><path d="M14 6l4 4"/></svg></i><span>إذن بإيدي</span></button></div>${PS.img ? `<div class="card" style="padding:8px"><img class=ph src="${PS.img}" style="height:auto"></div>` : ''}${PS.busy ? '<div class=card><span class=sk style="width:38%;height:13px;border-radius:7px"></span><span class=sk style="width:86%;height:16px;border-radius:8px;margin-top:12px"></span><span class=sk style="width:64%;height:16px;border-radius:8px;margin-top:8px"></span><span class=sk style="width:74%;height:16px;border-radius:8px;margin-top:8px"></span></div>' : ''}${(!PS.busy && PS.pending && r) ? '<div class=card><div class=sm>الورقة ظهرت — بيكمّل الحقول الناقصة في الخلفية <span id=pssec2 dir=ltr></span></div></div>' : ''}${PS.err ? `<div class=card><div class=sm style="color:#ff6b76">${e(PS.err)}</div>${(PS.du || PS.file) ? '<button class="btn sec sm" style="margin-top:8px" onclick="A.psRetry()">جرّب تاني على نفس الصورة</button>' : ''}</div>` : ''}</div>` +
+      (r ? `<div class=card><div class=hd><b>اللي اتقرى</b><span class=sm>${r.lines.length} بند</span></div><label>نوع الإذن</label><select onchange="A.psType(this.value)">${Object.entries(U.DOC_TYPES).map(([k, v]) => `<option value="${k}"${PS.type === k ? ' selected' : ''}>${v.ar}</option>`).join('')}</select><div class=fgrid style="margin-top:12px"><div class="fb${r.fl.customer ? ' yl' : ''}"><small>العميل${r.fl.customer ? ' · مش واضح' : ''}</small><b>${e(r.customer || '—')}</b></div><div class="fb${r.fl.doc_date ? ' yl' : ''}"><small>التاريخ${r.doc_date ? (r.fl.doc_date ? ' · مش واضح' : '') : ' · اكتبه'}</small><b>${e(r.doc_date || 'اكتب التاريخ')}</b></div></div>${r.lines.map((l, k) => `<div class="ln${Object.keys(l.fl).length ? ' yl' : ''}"><b>${k + 1}.</b> ${(function (dd) { const p = String(dd).split('\n'); return '<bdi dir=auto>' + e(p[0]) + '</bdi>' + p.slice(1).map(x => '<div style="margin-top:2px"><bdi dir=auto>' + e(x) + '</bdi></div>').join(''); })(l.description || '(مش واضح، سيبناه فاضي)')}${(function (ar, dd) {
           if (!ar || ar === dd) return '';
           // v465: سطر الأرقام/المقاسات بيتكتب مرة واحدة بس (في الوصف الإنجليزي)، مش تاني تحت الاسم العربي
           const keep = String(ar).split('\n').filter(x => /[\u0600-\u06FF]/.test(x));
@@ -1253,7 +1268,9 @@ const bestCode = list => {
     // v495: نفس مسار v460 بالظبط — lite الأول (أسرع)، والباقي احتياطي لو الخدمة رفضت.
     // مفيش thinkingConfig خالص: جوجل بترفضها على موديلات 3 (400 متقطع).
     const cur = (window.Vision && Vision.model) ? Vision.model() : 'gemini-3.5-flash-lite';
-    const CHAIN = ['gemini-3.6-flash', cur].filter((m, i2, a) => m && a.indexOf(m) === i2);
+    // v501: السريع الأول. قبل كده كان بيجرّب الموديل التقيل الأول بمهلة ١٢ ثانية، ولو نجح كان ده الوقت
+    // اللي محمد بيشوفه (٢٤.٨ ثانية في تجربته). التقيل بقى احتياطي بس لو السريع رفض.
+    const CHAIN = [cur, 'gemini-3.6-flash'].filter((m, i2, a) => m && a.indexOf(m) === i2);
     let r;
     try {
       for (const m of CHAIN) {
@@ -1268,7 +1285,10 @@ const bestCode = list => {
           try { PT.calls.push(Math.round(performance.now() - _t0)); X.ptTick(); } catch (e2) { }
           r = rr;
           if (rr.ok) break;
-          if (k === 0) { await new Promise(z => setTimeout(z, 800)); }
+          // إعادة المحاولة على نفس الموديل للحظات اللي الخدمة فيها مشغولة بس (429/5xx).
+          // خطأ 400/403 (مفتاح أو طلب) مش بيتحسن بإعادة، وكان بيضيّع ٨٠٠ مللي + محاولة كاملة على الفاضي.
+          if (k === 0 && BUSY(rr.status)) { await new Promise(z => setTimeout(z, 600)); continue; }
+          break;
         }
         if (r && r.ok) break;
       }

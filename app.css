@@ -56,7 +56,7 @@ input[type=file]{padding:10px;font-size:13px}
 .sheet{width:794px;background:#fff;padding:22px 26px;color:#111;direction:ltr;font-family:'Noto Sans','Noto Sans Arabic',Arial,sans-serif}
 .sheet table{border-collapse:collapse;width:100%;table-layout:fixed}
 .sheet td,.sheet th{border:1.3px solid #222;padding:3px 4px;font-size:12px;text-align:center;line-height:1.25;overflow-wrap:anywhere;margin:0}
-.sheet table.up{margin-top:-1.3px}.sheet table.items,.sheet table.sig{margin-top:4px}.sheet table.sig.up{margin-top:4px}
+.sheet table.up{margin-top:-1.3px}.sheet table.items,.sheet table.sig{margin-top:-1.3px}.sheet table.sig.up{margin-top:-1.3px}
 .sheet td.d{direction:rtl;font-size:13px}
 /* v450: MN/SN جزء مستقل: بيتكتب من الشمال لليمين وما بيتقسمش على سطرين */
 .sheet .pnx{direction:ltr;unicode-bidi:isolate}
@@ -904,3 +904,12 @@ img[data-miss]{animation:none}
 .pwx-pct{font-style:normal;font-size:11.5px;font-weight:800;color:#B26B00;background:#FDF1DC;border-radius:999px;padding:4px 9px}
 .pwx-bar{height:6px;border-radius:3px;background:#EEF1F6;overflow:hidden;margin:0 2px}
 .pwx-bar i{display:block;height:100%;background:#F59E0B;border-radius:3px;transition:width .3s}
+
+/* ---- v501: هيكل تحميل بشكل الشاشة الحقيقية — بلوكات في نفس مكان وأحجام العناصر الحقيقية ---- */
+.sk{display:block;background:linear-gradient(90deg,#e9edf4 0%,#f6f8fc 45%,#e9edf4 90%)!important;background-size:220% 100%!important;animation:sklsh 1.05s linear infinite;border-radius:10px}
+.hv-card .sk{background:linear-gradient(90deg,rgba(255,255,255,.22) 0%,rgba(255,255,255,.46) 45%,rgba(255,255,255,.22) 90%)!important;background-size:220% 100%!important}
+
+/* v501: خانة الـQR في ترويسة الإذن — على الحرف، في النص، من غير إطار ولا كلام */
+.sheet td.qr{width:11%;text-align:center;vertical-align:middle;padding:1px 2px}
+.sheet td.qr img{width:40px;height:40px;display:block;margin:0 auto}
+.sheet td.qrpad{padding-left:26px}

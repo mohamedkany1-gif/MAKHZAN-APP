@@ -170,7 +170,8 @@
       // أي طلب للسيرفر رد = النت شغال، فبنطفي علامة الأوفلاين لو كانت عالقة
       const alive = () => { try { if (DB.offline() && !DB.offManual()) { DB.setOffline(false); window.dispatchEvent(new Event('offrecover')); } } catch (x) { } };
       if (/\/storage\/v1\//.test(String(u && u.url || u))) return fetch(u, o).then(r => { if (r) alive(); return r; });
-      const ac = new AbortController(), tm = setTimeout(() => ac.abort(), 30000);
+      // v501: ٦ ثواني بدل ٣٠ — الطلب الميت ما يعلّقش الشاشة، وبعدها بنرجع للكاش فورًا
+      const ac = new AbortController(), tm = setTimeout(() => ac.abort(), 6000);
       if (o && o.signal) o.signal.addEventListener('abort', () => ac.abort());
       return fetch(u, Object.assign({}, o, { signal: ac.signal })).then(r => { if (r) alive(); return r; }).finally(() => clearTimeout(tm));
     };
@@ -314,22 +315,40 @@
   const OFFK = 'sg_off', QK = 'sg_q', CK = 'sg_cache';
   const lsJ = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k) || 'null'); return v == null ? d : v; } catch (e) { return d; } };
   let LSFULL = 0;
+  // v501: المساحة اتملت؟ بنمسح النسخ القديمة من الصور (ph:/phid:) الأول ونحاول تاني
+  const pruneLs = () => {
+    try { if (typeof DB.phTrim === 'function') DB.phTrim(); } catch (x) { }
+    try {
+      const ids = [];
+      for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.indexOf('phid:') === 0) ids.push(k); }
+      ids.slice(0, Math.max(1, Math.ceil(ids.length / 2))).forEach(k => { try { localStorage.removeItem(k); } catch (e) { } });
+    } catch (x) { }
+  };
   const lsW = (k, v) => {
-    try { localStorage.setItem(k, JSON.stringify(v)); return true; }
-    catch (e) {
-      // المساحة اتملت: بنقولها مرة واحدة بدل ما الكاش يوقف في صمت
-      try { if (Date.now() - LSFULL > 600000) { LSFULL = Date.now(); window.dispatchEvent(new Event('lsfull')); } } catch (x) { }
-      return false;
-    }
+    const put = () => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } };
+    if (put()) return true;
+    // v501: مفيش كتابة في صمت — نفضّي مكان من النسخ القديمة ونجرب تاني
+    try { pruneLs(); } catch (x) { }
+    if (put()) return true;
+    // المساحة اتملت: بنقولها مرة واحدة بدل ما الكاش يوقف في صمت
+    try { if (Date.now() - LSFULL > 600000) { LSFULL = Date.now(); window.dispatchEvent(new Event('lsfull')); } } catch (x) { }
+    return false;
   };
   DB.offline = () => lsJ(OFFK, false) === true;
+  // v501: الجهاز بيقول مفيش نت = أوفلاين على طول، من غير ما نستنى محاولة شبكة تفشل
+  const syncOff = () => { try { if (typeof navigator !== 'undefined' && navigator.onLine === false && !DB.offline()) DB.setOffline(true); } catch (x) { } };
   DB.pending = () => lsJ(QK, []).length;
   const qGet = () => lsJ(QK, []);
   // الطابور بيتكتب في مكانين: localStorage (سريع) و IndexedDB (بيتسجل على القرص فورًا لو الموبايل اتطفي)
   const qSet = a => { const ok = lsW(QK, a); try { KV.put('offq', JSON.stringify(a)); } catch (e) { } return ok; };
   try { KV.get('offq').then(v => { if (v && !qGet().length) { try { const a = JSON.parse(v); if (Array.isArray(a) && a.length) lsW(QK, a); } catch (e) { } } }); } catch (e) { }
   const cGet = () => lsJ(CK, {}), cSet = o => lsW(CK, o);
-  const cRows = (t, rows) => { const c = cGet(); c[t] = rows; return cSet(c); };
+  // v501: الكتابة في كاش الجداول ما تفشلش في صمت: لو المساحة اتملت بنفضّي ونجرب تاني
+  const cRows = (t, rows) => {
+    const c = cGet(); c[t] = rows; let ok = cSet(c);
+    if (ok === false) { try { pruneLs(); } catch (x) { } const c2 = cGet(); c2[t] = rows; ok = cSet(c2); }
+    return ok;
+  };
   // دمج اللي اتغير في النسخة المحلية (السحب الفرقي بيرجّع اللي اتعدل بس)
   const cMerge = (t, rows) => {
     const c = cGet(); const a = c[t] || [];
@@ -416,6 +435,7 @@
         else if (op.op === 'del') r = await sb.from(op.t).update({ deleted_at: op.val }).eq('id', op.id).eq('workspace_id', DB.ws);
         else if (op.op === 'harddel') r = await sb.from(op.t).delete().eq('id', op.id).eq('workspace_id', DB.ws);
         else if (op.op === 'delwhere') r = await sb.from(op.t).update({ deleted_at: now() }).eq(op.col, op.val).eq('workspace_id', DB.ws).is('deleted_at', null);
+        else if (op.op === 'patch') r = await sb.from(op.t).update(op.cols).eq('id', op.id).eq('workspace_id', DB.ws);
         else if (op.op === 'settings') r = await sb.from('settings').upsert({ workspace_id: DB.ws, data: op.data, updated_at: now() });
         else if (op.op === 'kv') r = await sb.from('app_kv').upsert({ workspace_id: DB.ws, k: op.id, data: op.data, updated_at: now() });
         else if (op.op === 'photo') {
@@ -497,10 +517,11 @@
   }
   DB.list = async function (t, force) {
     if (!cloud) return D.t[t].filter(r => !r.deleted_at);
+    syncOff();
     if (DB.offline()) {
-      await offlineRecover(t, force);
-      // لو الفحص شال علم الأوفلاين، بنكمّل للقراءة الحقيقية في نفس النداء
-      if (DB.offline()) return (cGet()[t] || []).filter(r => !r.deleted_at);
+      // v501: أوفلاين = كاش فورًا. فحص رجوع النت بيشتغل في الخلفية ومش بيعطّل القراءة ولا الزرار
+      try { offlineRecover(t, force); } catch (x) { }
+      return (cGet()[t] || []).filter(r => !r.deleted_at);
     }
     // نقطة البداية: فرقي لو عندنا آخر updated_at وعدّى أقل من 24 ساعة على آخر سحب كامل
     const nd = jsGet(NO_DELTA), sy = jsGet(SYNK), fu = jsGet(FULLK);
@@ -559,6 +580,7 @@
   };
   DB.listDeleted = async function (t) {
     if (!cloud) return D.t[t].filter(r => r.deleted_at);
+    syncOff();
     if (DB.offline()) return (cGet()[t] || []).filter(r => r.deleted_at);
     try {
       // الفلترة على السيرفر: بنجيب المحذوف بس (بدل ما نسحب الجدول كله بصفوفه الحية)
@@ -643,6 +665,7 @@
     return er;
   }
   DB.save = async function (t, row, opts) {
+    syncOff();
     row = Object.assign({}, row);
     row.id = row.id || uid();
     row.workspace_id = DB.ws;
@@ -683,7 +706,18 @@
   DB.patch = async function (t, id, patchObj) {
     const p = Object.assign({}, patchObj || {});
     if (!cloud || !id) return { ok: false, err: 'off' };
-    if (DB.offline()) return { ok: false, err: 'offline' };
+    syncOff();
+    // v501: أوفلاين = التعديل بيتطبق على نسخة الموبايل وبيترفع لوحده لما النت يرجع.
+    // قبل كده كان بيرجع فشل، فعلامة «لا توجد صورة» وكل تعديل عمود واحد كان بيضيع أوفلاين.
+    if (DB.offline()) {
+      try {
+        const c = cGet(); const a = c[t] || []; const i = a.findIndex(r => r.id === id);
+        if (i >= 0) a[i] = Object.assign({}, a[i], p); else { const n = Object.assign({ id: id }, p); a.push(n); }
+        c[t] = a; cSet(c);
+        enq({ t, id, op: 'patch', cols: p }); offFire();
+      } catch (x) { }
+      return { ok: true, offline: true };
+    }
     try {
       for (let a = 0; a < 4; a++) {
         if (!Object.keys(p).length) return { ok: false, nocol: true };
@@ -790,9 +824,11 @@
   const SET_TS = 'sg_set_ts';
   DB.getSettings = async function () {
     if (!cloud) return D.settings || {};
+    syncOff();
     if (DB.offline()) return cGet()._settings || {};
     return once('SET', async () => {
       const cached = cGet()._settings;
+      const work = (async () => {
       let known = '';
       try { known = localStorage.getItem(SET_TS) || ''; } catch (x) { }
       try {
@@ -808,12 +844,26 @@
         if (cached) return cached;
         throw e;
       }
+      })();
+      // v501: عندنا نسخة محلية؟ ما نستناش السيرفر أكتر من ٢.٥ ثانية — الشاشة تفتح فورًا والتحديث يكمل في الخلفية
+      if (!cached) return work;
+      return Promise.race([work, new Promise(r => setTimeout(() => r(cached), 2500))]).catch(() => cached);
     });
   };
   DB.saveSettings = async function (obj) {
     if (!cloud) { D.settings = obj; persist(); return; }
+    syncOff();
     if (DB.offline()) { const c = cGet(); c._settings = obj; cSet(c); enq({ t: 'settings', id: 'settings', op: 'settings', data: obj }); offFire(); return; }
-    chk(await sb.from('settings').upsert({ workspace_id: DB.ws, data: obj, updated_at: now() }));
+    try {
+      chk(await sb.from('settings').upsert({ workspace_id: DB.ws, data: obj, updated_at: now() }));
+    } catch (e) {
+      // v501: النت قطع في نص الحفظ — الإعدادات تتحفظ محليًا وتترفع لما يرجع بدل ما الحفظ يفشل
+      if (!isNetErr(e)) throw e;
+      const c = cGet(); c._settings = obj; cSet(c);
+      enq({ t: 'settings', id: 'settings', op: 'settings', data: obj });
+      try { DB.setOffline(true); } catch (x) { }
+      offFire();
+    }
   };
 
   // ---------- v437: صفوف تخزين صغيرة خارج settings (app_kv) ----------

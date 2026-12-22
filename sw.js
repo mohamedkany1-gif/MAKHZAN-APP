@@ -5,7 +5,7 @@
 // بينزّل نسخة جديدة وبياخد السيطرة (نفس السلوك القديم).
 // صور الكتالوج ليها كاش مستقل، وبتتأكد من نفسها كل 6 ساعات بس.
 
-const V = 'sigma-store-v500';
+const V = 'sigma-store-v501';
 
 const FILES = [
   'index.html','app.css','config.js','logo.png','iso.png',
@@ -13,15 +13,18 @@ const FILES = [
   'apple-touch-icon.png','manifest.json','logo.js','fittings.js',
   'util.js','data.js','sheet.js','forms.js','app.js','ptr.js',
   'vision.js','local.js','equip.js','glossary.js','extras.js','cairo.woff2',
-  'sig.png','exceljs.js'
+  'sig.png','qrcode.js','jszip.js'
 ];
+// v501: exceljs (٩٤٨ كيلو) اتشال من التحميل الأول — بيتحمّل أول مرة يتصدّر إكسل ويفضل في الكاش بعدها.
+// qrcode/jszip دخلوا القايمة لأن الـQR والتصدير محتاجينهم أوفلاين من غير ما يكونوا استُخدموا قبل كده.
 
 // v437: في الأول كنا بننزّل ~2 ميجا مكتبات في الخلفية مع أول فتحة بعد أي تحديث (إكسل، PDF،
 // سكانر...). دلوقتي بننزّل بس اللي البرنامج محتاجه فعلًا في الفتحة، والباقي عند أول استخدام.
-const HEAVY = ['supabase.js'];
+const HEAVY = ['supabase.js', 'jsqr.js', 'zxing.min.js', 'html2canvas.js'];
 
 // ملفات الصور: ملفات الكتالوج القديمة (js) والجديدة (webp/bin) — كلها في كاش واحد
-const MEDIA_RE = /\/equip-img\/catalog\/[0-9a-f]+\.webp$/;
+// v501: كل صور المخزن (الكتالوج + صور الأصناف المرفوعة في التخزين) بتتكاش وتتعرض أوفلاين، مش الكتالوج بس
+const MEDIA_RE = /\/equip-img\/[^?]+\.(webp|jpe?g|png)$/i;
 const LOCAL_MEDIA_RE = /\/__none__$/;
 
 const MODEL_HOSTS = [
@@ -82,13 +85,26 @@ self.addEventListener('activate', event => {
         const oldCache = await caches.open(key);
         const requests = await oldCache.keys();
         for (const request of requests) {
-          const path = new URL(request.url).pathname;
+          const u = new URL(request.url);
+          const path = u.pathname;
           if (MEDIA_RE.test(path) || LOCAL_MEDIA_RE.test(path)) {
             const k = canonKey(request.url);
             if (!await mediaCache.match(k, { ignoreSearch: true })) {
               const response = await oldCache.match(request);
               if (response) await mediaCache.put(k, response);
             }
+          } else if (u.origin === self.location.origin) {
+            // v501: ملفات البرنامج اللي بتتحمّل عند الطلب (إكسل، السكانر، الطباعة) بتتنقل للكاش الجديد.
+            // قبل كده كل تحديث كان بيمسحها، فالأجزاء دي كانت ترجع ميتة أوفلاين لحد ما تُستخدم مرة على النت.
+            const name = path.replace(/^\//, '');
+            if (!name) continue;
+            const nc = await caches.open(V);
+            try {
+              if (!await nc.match(name)) {
+                const response = await oldCache.match(request);
+                if (response) await nc.put(name, response);
+              }
+            } catch (_) {}
           }
         }
         await caches.delete(key);

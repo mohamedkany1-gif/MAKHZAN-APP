@@ -6,7 +6,7 @@
   const WO_TYPES = { ACC: { code: 'WO/ACC', ar: 'اكسسوارات', label: 'WO/ACC No.' }, M: { code: 'WO/M', ar: 'صيانة', label: 'WO/M No.' }, SP: { code: 'WO/SPARE PARTS', ar: 'قطع غيار', label: 'WO/Spare.P No.' }, EQ: { code: 'WO/EQ', ar: 'معدات', label: 'WO/EQ No.' } };
   const dmy = (d, sep, pad) => { const m = String(d || '').match(/^(\d{4})-(\d{2})-(\d{2})/); if (!m) return String(d || ''); const p = x => pad ? x : String(+x); return p(m[3]) + sep + p(m[2]) + sep + m[1]; };
   const fill = (n, cells) => Array(Math.max(0, n)).fill('<tr class=fm-fr>' + cells + '</tr>').join('');
-  const hdr3 = (T, logo, withLogo) => `<table class="fm-t f"><tr class=fm-h><td class=l style="width:${withLogo ? 41 : 50}%"><b class=serif>SIGMA</b> ${e(T.company_en.replace(/^SIGMA\s*/i, ''))}<br>${e(T.dept_en)}</td><td class="fm-bs" style="width:${withLogo ? 19 : 21}%">${withLogo ? `<img src="${e(logo)}"><br>` : ''}<b>${e(T.branch)}</b></td><td class="ar r">${e(T.company_ar)}<br>${e(T.dept_ar)}</td></tr></table>`;
+  const hdr3 = (T, logo, withLogo, doc) => `<table class="fm-t f"><tr class=fm-h><td class=l style="width:${withLogo ? 41 : 50}%"><b class=serif>SIGMA</b> ${e(T.company_en.replace(/^SIGMA\s*/i, ''))}<br>${e(T.dept_en)}</td><td class="fm-bs" style="width:${withLogo ? 19 : 21}%">${withLogo ? `<img src="${e(logo)}"><br>` : ''}<b>${e(T.branch)}</b></td><td class="ar r qrpad">${e(T.company_ar)}<br>${e(T.dept_ar)}</td>${window.SheetQR ? SheetQR.cell(doc) : ''}</td></tr></table>`;
   const sigRows = (labels, names, w, signH, sub) => `<table class="fm-t fm-sg"><tr class=fm-l>${labels.map((x, i) => `<td style="width:${w[i]}%">${x}</td>`).join('')}</tr><tr>${names.map(x => `<td class=ar>${x}</td>`).join('')}</tr><tr class=fm-s>${names.map((_, i) => sub && sub[i] ? '<td class=ar>' + sub[i] + '</td>' : '<td></td>').join('')}</tr></table>`;
   // خانة العميل في الورقة: سطرين لو فيه موقع (من الموقع / من العميل)، وإلا زي الأول
   const cuCell = doc => doc.site ? (e(doc.site) + (doc.customer ? '<br>' + e(doc.customer) : '')) : e(doc.customer || '');
@@ -24,7 +24,7 @@
   function woHTML(doc, lines, settings, T) {
     const wt = WO_TYPES[doc.wo_type] || WO_TYPES.SP, N = 24, tot = lines.length;
     const rows = lines.map((l, i) => `<tr${l.struck ? ' class=struck' : ''}><td>${i + 1}</td>${descCell(l)}<td>${l.qty != null && l.qty !== '' ? e(l.qty) : ''}</td><td>${e(l.unit || '')}</td><td>${l.origin === 'CH' ? '✓' : ''}</td><td>${l.origin === 'W' ? '✓' : ''}</td><td>${e(l.notes || '')}</td></tr>`).join('');
-    return `<div class="sheet fm fm-wo">${hdr3(T, '', false)}
+    return `<div class="sheet fm fm-wo">${hdr3(T, '', false, doc)}
 <table class="fm-t"><tr class=fm-r2><td class="fm-title" style="width:33%">WORK ORDER</td><td class=fm-b style="width:21%">${e(wt.label)}</td><td class=fm-b style="width:13%">${e(doc.doc_no || '')}${doc.doc_no ? '/' + e(doc.doc_year || '') : ''}</td><td class=fm-b style="width:12%">PAGE<br>${e(doc.page_no || '1/1')}</td><td class=fm-b>SIGMA WORK SHOP</td></tr></table>
 <table class="fm-t"><tr><td class=fm-lb style="width:21%">Date</td><td class=fm-b>${e(dmy(doc.doc_date, '/', false))}</td><td class="fm-ar" style="width:11%">التاريخ</td></tr>
 <tr class=fm-cu><td class=fm-lb>Customer</td><td class=fm-b>${cuCell(doc)}</td><td class="fm-ar">العميل</td></tr>
@@ -39,7 +39,7 @@ ${sigRows(['Responsible Sigma Base', 'Coordinated by', 'Requested By', 'CONFIRM'
   function prHTML(doc, lines, settings, T, logo) {
     const N = 25;
     const rows = lines.map((l, i) => `<tr${l.struck ? ' class=struck' : ''}><td>${i + 1}</td>${descCell(l)}<td>${l.qty != null && l.qty !== '' ? e(l.qty) : ''}</td><td>${l.meters ? e(l.meters) : ''}</td><td>${l.tons ? e(l.tons) : ''}</td></tr>`).join('');
-    return `<div class="sheet fm fm-pr"><table class="fm-t f"><tr><td class=fm-ph><div class=fm-pl><img src="${e(logo)}"></div><div class=fm-pc><span class=fm-pa>شركة <b>سيجمــا</b> للخدمات البترولية (منطقة حرة)</span><span class=fm-pf>PUF-10-01</span></div><div class=fm-pi><img src="iso.png" alt=""></div></td></tr></table>
+    return `<div class="sheet fm fm-pr"><table class="fm-t f"><tr><td class=fm-ph><div class=fm-pl><img src="${e(logo)}"></div><div class=fm-pc><span class=fm-pa>شركة <b>سيجمــا</b> للخدمات البترولية (منطقة حرة)</span><span class=fm-pf>PUF-10-01</span></div><div class=fm-pi><img src="iso.png" alt=""></div>${window.SheetQR ? SheetQR.cell(doc) : ''}</td></tr></table>
 <table class="fm-t"><tr><td class="fm-title2" style="width:28%">Purchasing Request</td><td class=fm-b style="width:51%">${e(doc.doc_no || '')}</td><td class="fm-ar">طلب شراء من السوق المحلي</td></tr></table>
 <table class="fm-t"><tr><td class=fm-lb style="width:13%">Date</td><td class=fm-b>${e(dmy(doc.doc_date, '-', false))}</td><td class="fm-ar" style="width:12.7%">التاريـــــخ</td></tr>
 <tr><td class=fm-lb>Customer</td><td class=fm-b>${cuCell(doc)}</td><td class="fm-ar">العمـيـــــل</td></tr>
@@ -56,7 +56,7 @@ ${sigRows(['R.S.B', 'CONFIRM', Sheet.mlabel(doc)], [e(doc.rsb_name || T.confirm_
     const rows = lines.map((l, i) => `<tr${l.struck ? ' class=struck' : ''}><td>${i + 1}</td><td>${e(l.pr || '')}</td>${descCell(l)}<td>${l.qty != null && l.qty !== '' ? e(l.qty) : ''}</td><td>${l.meters ? e(l.meters) : ''}</td><td>${l.tons ? e(l.tons) : ''}</td></tr>`).join('');
     const fillRows = Array(Math.max(0, N - lines.length)).fill(0).map((_, k) => `<tr class=fm-fr><td>${lines.length + k + 1}</td><td></td><td></td><td></td><td></td><td></td></tr>`).join('');
     const v = String(doc.vehicle_no || '').trim(), sp = v.indexOf(' '), v1 = sp > 0 ? v.slice(0, sp) : v, v2 = sp > 0 ? v.slice(sp + 1) : '';
-    return `<div class="sheet fm fm-rt">${hdr3(T, logo, true)}
+    return `<div class="sheet fm fm-rt">${hdr3(T, logo, true, doc)}
 <table class="fm-t"><tr><td colspan=2 class="l bold fm-en">ENTRY Receipt</td><td class="sysno">${e(doc.sys_no || '')}</td><td colspan=2 class="ar r big">إذن دخـــول</td></tr>
 <tr><td class="bold" style="width:32.7%">Receipt Statement</td><td class="ar big" style="width:9.2%">مرتجع</td><td class="fm-no" style="width:19.1%">${e(doc.doc_no || '')}</td><td class="bold" style="width:9.7%">${e(doc.doc_year || '')}</td><td class="ar r big">بيان إستلام</td></tr></table>
 <table class="fm-t"><tr><td class=lab style="width:20.6%">Date</td><td class=bold>${e(dmy(doc.doc_date, '/', true))}</td><td class="lab ar" style="width:11.3%">التاريخ</td></tr>

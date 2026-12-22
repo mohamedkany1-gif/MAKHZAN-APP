@@ -1,5 +1,5 @@
 (function () {
-  window.APP_VER = 'v500';
+  window.APP_VER = 'v501';
   const e = U.e, app = document.getElementById('app');
   const S = { items: [], ids: [], docs: [], lines: [], settings: {}, F: null, filter: 'all', q: '', iq: '', itype: '', sq: '', tplOpen: false };
   const A = window.A = window.A || {};
@@ -114,6 +114,7 @@
     finally { clearTimeout(t); busyHide(); }
   }
   function applyData(r) {
+    try { if ((r[0] || []).length || (r[2] || []).length) window.__READY = 1; } catch (x) { }
     S.items = r[0] || []; S.ids = r[1] || []; S.docs = r[2] || []; S.lines = r[3] || []; S.settings = r[4] || {};
     __DV++; STASH.clear(); netDrop(); try { window.__DV = __DV; } catch (x) { }
     PERF.lineMap.clear(); PERF.idMap.clear(); try { U.normClear && U.normClear(); } catch (x) { }
@@ -127,14 +128,21 @@
   function saveBootCache() {
     if (DB.mode !== 'cloud' || !DB.user) return;
     clearTimeout(BC_T);
-    BC_T = setTimeout(() => { try { DB.kvPut('sg_boot_cache', JSON.stringify({ v: 1, ts: Date.now(), user: { id: DB.user.id, email: DB.user.email, user_metadata: DB.user.user_metadata }, ws: DB.ws, isAdmin: DB.isAdmin, items: S.items, ids: S.ids, docs: S.docs, lines: S.lines, settings: S.settings })); } catch (x) { } }, 400);
+    BC_T = setTimeout(() => {
+      try {
+        const json = JSON.stringify({ v: 1, ts: Date.now(), user: { id: DB.user.id, email: DB.user.email, user_metadata: DB.user.user_metadata }, ws: DB.ws, isAdmin: DB.isAdmin, items: S.items, ids: S.ids, docs: S.docs, lines: S.lines, settings: S.settings });
+        // v501: نسختين — واحدة في localStorage بتتقرا فورًا وقت الفتح (بدون أي انتظار)، وواحدة في IndexedDB
+        try { localStorage.setItem('sg_boot_ls', json); } catch (x) { }
+        DB.kvPut('sg_boot_cache', json);
+      } catch (x) { }
+    }, 400);
   }
   // بصمة البيانات: بتتغير بس لما يحصل تعديل حقيقي — عشان التحديث ما يعيدش رسم الشاشة من غير داعي
   const sigOf = (items, ids, docs, lines, settings) => [items, ids, docs, lines].map(a => (a || []).length + ':' + (a || []).reduce((m, r) => { const t = r.updated_at || r.created_at || ''; return t > m ? t : m; }, '')).join('|') + '|' + JSON.stringify(settings || {}).length;
   const dataSig = () => sigOf(S.items, S.ids, S.docs, S.lines, S.settings);
   // الحفظ بيظهر على طول: بنحدّث نسخة الموبايل بنفس اللي اتكتب، والتحديث الكامل من السيرفر يكمل وراه
   const mergeRows = (arr, rows) => { const m = new Map(rows.map(r => [r.id, r])); const seen = new Set(); const out = arr.map(r => { if (m.has(r.id)) { seen.add(r.id); return Object.assign({}, r, m.get(r.id)); } return r; }); rows.forEach(r => { if (!seen.has(r.id)) out.push(r); }); return out; };
-  const quickApply = (p) => { try { applyData([p.items || S.items, p.ids || S.ids, p.docs || S.docs, p.lines || S.lines, S.settings]); saveBootCache(); } catch (x) { } setTimeout(() => { reload().catch(() => { }); }, 400); };
+  const quickApply = (p) => { try { applyData([p.items || S.items, p.ids || S.ids, p.docs || S.docs, p.lines || S.lines, S.settings]); saveBootCache(); } catch (x) { } setTimeout(() => { reload(true).catch(() => { }); }, 3000); };
   let _reloadP = null, _reloadAt = 0;
   async function reload(bg, force) {
     // فيديو «50 طلب والسيرفر»: لو نفس السحب شغال منرجعش نبعته تاني، ولو لسه سحبنا من ثانية منسحبش تاني
@@ -188,6 +196,43 @@
   const top = (h, p, x) => `<div class=top><h1>${e(h)}</h1>${p ? '<p>' + p + '</p>' : ''}${x ? `<button type=button class=tx aria-label="إغلاق" onclick="${x}">✕</button>` : ''}</div>` ;
   const TESTMODE = () => !!(window.ERP_CONFIG && window.ERP_CONFIG.TEST_MODE);
   let LAST_FULL = '';
+  // v501: هياكل تحميل (skeleton) بدل الشاشة البيضا وقت التحميل — نفس بلوكات .skl المستخدمة في المخزن،
+  // شكلها زي الشاشة اللي جاية (رأس + كروت + صفوف)، ومفيش أي تغيير في التصميم بعد ما البيانات توصل.
+  // v501: هياكل تحميل (skeleton) بشكل الشاشة الحقيقية — نفس المكان ونفس المقاسات ونفس الاستدارات
+  // لكل بلوك (بحث، كارت الاستلام/التسليم، الصفوف، آخر العمليات). مفيش أي كلام تحميل على الشاشة.
+  const SKH = (w, h, r, extra) => `<span class=sk style="width:${w};height:${h}px;border-radius:${r || 8}px;${extra || ''}"></span>`;
+  const skelHome = () => `<div class=hv>
+<div class=hv-top><div><small>${SKH('66px', 11, 6)}</small><h1>${SKH('140px', 24, 8, 'margin-top:7px')}</h1></div><div class="hv-av sk" style="border-radius:50%"></div></div>
+<div class=hv-sr><span class=sk style="width:20px;height:20px;border-radius:10px;flex:none"></span><span class=sk style="width:190px;height:13px;border-radius:7px"></span></div>
+<div class=hv-big>
+<div class="hv-card in"><div class="hv-cic sk" style="background:rgba(255,255,255,.3)"></div><b>${SKH('72%', 20, 8)}</b><span>${SKH('94%', 12, 6, 'margin-top:9px')}</span></div>
+<div class="hv-card out"><div class="hv-cic sk" style="background:rgba(255,255,255,.22)"></div><b>${SKH('72%', 20, 8)}</b><span>${SKH('94%', 12, 6, 'margin-top:9px')}</span></div>
+</div>
+<div class=hv-mini><div><span class=sk style="width:24px;height:24px;border-radius:8px;margin:0 auto"></span><span class=sk style="width:64px;height:11px;border-radius:6px;margin:9px auto 0"></span></div><div><span class=sk style="width:24px;height:24px;border-radius:8px;margin:0 auto"></span><span class=sk style="width:58px;height:11px;border-radius:6px;margin:9px auto 0"></span></div><div><span class=sk style="width:24px;height:24px;border-radius:8px;margin:0 auto"></span><span class=sk style="width:60px;height:11px;border-radius:6px;margin:9px auto 0"></span></div><div><span class=sk style="width:24px;height:24px;border-radius:8px;margin:0 auto"></span><span class=sk style="width:70px;height:11px;border-radius:6px;margin:9px auto 0"></span></div></div>
+<div class=hv-st><div>${SKH('34px', 22, 7)}${SKH('48px', 11, 6, 'margin:8px auto 0')}</div><div>${SKH('34px', 22, 7)}${SKH('52px', 11, 6, 'margin:8px auto 0')}</div><div>${SKH('34px', 22, 7)}${SKH('58px', 11, 6, 'margin:8px auto 0')}</div></div>
+<div class=hv-h>${SKH('92px', 15, 7)}<span class=sk style="width:58px;height:12px;border-radius:6px"></span></div>
+<div class=hv-tl>
+<div class=hv-it><div class="hv-dot sk"></div><div class=hv-c>${SKH('54px', 10, 5)}${SKH('82%', 15, 7, 'margin-top:8px')}<div class=hv-g>${SKH('58%', 10, 5, 'margin-top:7px')}</div></div></div>
+<div class=hv-it><div class="hv-dot sk"></div><div class=hv-c>${SKH('54px', 10, 5)}${SKH('70%', 15, 7, 'margin-top:8px')}<div class=hv-g>${SKH('50%', 10, 5, 'margin-top:7px')}</div></div></div>
+<div class=hv-it><div class="hv-dot sk"></div><div class=hv-c>${SKH('54px', 10, 5)}${SKH('76%', 15, 7, 'margin-top:8px')}<div class=hv-g>${SKH('44%', 10, 5, 'margin-top:7px')}</div></div></div>
+</div>
+<div class=hv-more><span class=sk style="height:34px;border-radius:12px"></span><span class=sk style="height:34px;border-radius:12px"></span><span class=sk style="height:34px;border-radius:12px"></span><span class=sk style="height:34px;border-radius:12px"></span><span class=sk style="height:34px;border-radius:12px"></span><span class=sk style="height:34px;border-radius:12px"></span><span class=sk style="height:34px;border-radius:12px"></span><span class=sk style="height:34px;border-radius:12px"></span></div>
+</div><div id=bst class=sm style="display:none"></div>`;
+  // شاشة الأذون: نفس الترويسة والبحث والشيبس وكروت الأذون
+  const skelDocs = () => `<div class=dv>
+<div class=dv-top><div><h1>${SKH('96px', 26, 8)}</h1><small style="display:block">${SKH('128px', 11, 6, 'margin-top:8px')}</small></div><div class=dv-plus></div></div>
+<div class="dv-sr sk"></div>
+<div class=dv-chips><span class=sk style="width:70px;height:32px;border-radius:16px"></span><span class=sk style="width:86px;height:32px;border-radius:16px"></span><span class=sk style="width:78px;height:32px;border-radius:16px"></span><span class=sk style="width:64px;height:32px;border-radius:16px"></span></div>
+<div class=dv-sum><span class=sk style="width:64px;height:12px;border-radius:6px"></span><span class=sk style="width:74px;height:12px;border-radius:6px"></span></div>
+<div class=eqg>
+<div class=card>${SKH('70%', 16, 7)}${SKH('46%', 11, 6, 'margin-top:11px')}${SKH('62%', 11, 6, 'margin-top:8px')}</div>
+<div class=card>${SKH('64%', 16, 7)}${SKH('42%', 11, 6, 'margin-top:11px')}${SKH('58%', 11, 6, 'margin-top:8px')}</div>
+<div class=card>${SKH('74%', 16, 7)}${SKH('50%', 11, 6, 'margin-top:11px')}${SKH('66%', 11, 6, 'margin-top:8px')}</div>
+<div class=card>${SKH('66%', 16, 7)}${SKH('44%', 11, 6, 'margin-top:11px')}${SKH('60%', 11, 6, 'margin-top:8px')}</div>
+</div></div><div id=bst class=sm style="display:none"></div>`;
+  const skelList = () => skelDocs();
+  try { window.__SKEL = { home: skelHome, docs: skelDocs }; } catch (x) { }
+
   function setPage(html, on) {
     PAINT_UNTIL = Date.now() + 1500;
     // مكان الوقوف بيتحدد من ذاكرة الشاشة نفسها — مش من مكان الصفحة الحالية ولا من المتصفح
@@ -378,6 +423,8 @@
       if (window.Equip && !(S.equip && S.equip.length) && NEED_EQ.test(h[0])) {
         if (h[0] === 'items') { try { Equip.load().catch(() => { }); } catch (x) { } }
         else {
+          // v501: الشاشات اللي محتاجة بيانات المخزن بتطلع هيكل تحميل فورًا بدل ما الشاشة القديمة تفضل ثابتة
+          try { const cachedEq = !!(window.DB && DB.cache && DB.cache('equipment').length); if (!(S.equip && S.equip.length) && !cachedEq) setPage(skelDocs(), 'docs'); } catch (x) { }
           try { await Promise.race([Equip.load(), new Promise(r => setTimeout(r, 8000))]); } catch (x) { }
           if (routeSeq !== ROUTE_SEQ) return;
         }
@@ -410,6 +457,10 @@
     } catch (x) { console.error(x); app.innerHTML = '<div class=card>حصلت مشكلة في الشاشة: ' + e(x.message) + '</div>' + nav('home'); }
   }
   // هزة خفيفة عند الضغط على أي زر — إحساس إن الزرار استجاب
+  // v501: وقت آخر لمسة حقيقية — أي تحديث في الخلفية بيستناه بدل ما يستبدل الشاشة تحت صبعه
+  try {
+    ['pointerdown', 'touchstart', 'keydown'].forEach(ev => document.addEventListener(ev, () => { window.__LAST_TAP = Date.now(); }, { passive: true, capture: true }));
+  } catch (x) { }
   try {
     document.addEventListener('pointerdown', ev => {
       const t = ev.target && ev.target.closest && ev.target.closest('.btn,button,.chip,.tab');
@@ -450,7 +501,8 @@
   A.go = h => {
     try { window.__NAVGONE = true; window.__NAVWHY = 'go'; } catch (x) { }
     if (location.hash !== h) { location.hash = h; return; }
-    if (GOING) return;
+    // v501: الضغطة اللي بتيجي والانتقال شغال كانت بتتبلع خالص. بقت تتنفذ بعد ما الانتقال يخلص (مرة واحدة).
+    if (GOING) { clearTimeout(A._goT); A._goT = setTimeout(() => { try { if ((location.hash || '') === h) { GOING = false; A.go(h); } } catch (x) { } }, 80); return; }
     GOING = true;
     // route بترجع وعد، فالعلامة تتشال لما الرسمة تخلص فعلاً (قبل كده كانت بتتشال فورًا والضغط المزدوج بيدخل مرتين)
     let p;
@@ -650,8 +702,8 @@
     try { if (typeof route === 'function' && /^#\/(home|items)/.test(location.hash || '#/home')) route(); } catch (x) { }
   });
   window.addEventListener('offsave', () => {
-    // الرسالة دي بتظهر بس لو الجهاز نفسه مش متصل — غير كده الحفظ بيكمل في صمت
-    if (typeof navigator !== 'undefined' && navigator.onLine !== false) return;
+    // v501: الرسالة بتظهر كل مرة الحفظ يروح للطابور — مش بس لما الجهاز يقول مفيش نت.
+    // (الشبكة الميتة والجهاز بيقول متصل كانت بتحفظ في صمت ومحمد مش عارف)
     const n = Date.now(); if (n - OFF_T < 30000) return; OFF_T = n;
     try { toast('اتحفظ على الموبايل · هيتسجل لما النت يرجع', 5000); } catch (x) { }
   });
@@ -720,16 +772,21 @@
   // v446: بدل setInterval كل 60 ثانية: أول ما التطبيق يفتح بنسأل السيرفر فورًا، وبعدها لوب بيلف لوحده —
   // كل ثانية والنقطة حمرا (عشان تخضر أول ما السيرفر يرد)، وكل 15 ثانية وهي خضرا
   // كل ثانية بنبص: النقطة حمرا (أو فحص فشل مرة) → نسأل السيرفر كل ثانية، وهي خضرا → كل 15 ثانية بس
-  let SRV_T = 0, SRV_OKPROBE = 0;
+  let SRV_T = 0, SRV_OKPROBE = 0, SRV_OFF_AT = 0;
   const srvTick = async () => {
     let wait = 1000;
     try {
-      if (netDown() || !SRV_OKPROBE || (Date.now() - SRV_OKPROBE >= 15000)) {
+      const off = netDown();
+      if (off) {
+        // v501: أوفلاين = فحص خفيف كل ١٠ ثواني. قبل كده كان بيبعت طلب سيرفر كل ثانية والنت مقطوع،
+        // والطلبات الفاشلة دي كانت بتزحم أي لمسة على الشاشة.
+        if (Date.now() - SRV_OFF_AT >= 10000) { SRV_OFF_AT = Date.now(); srvCheck(); }
+      } else if (!SRV_OKPROBE || (Date.now() - SRV_OKPROBE >= 15000)) {
         const ok = await srvCheck();
         if (ok) SRV_OKPROBE = Date.now();
       }
       const quiet = !netDown() && SRV_OKPROBE && (Date.now() - SRV_OKPROBE < 15000);
-      wait = quiet ? 15000 : 1000;
+      wait = quiet ? 15000 : (netDown() ? 4000 : 1000);
     } catch (x) { wait = 1000; }
     SRV_T = setTimeout(srvTick, wait);
   };
@@ -1180,6 +1237,8 @@
       // كانت بتستبدل الصفحة تحت صباع محمد، فالضغطة اللي بيبدأها في اللحظة دي بتضيع وبيضطر يدوس تاني وتالت.
       if ((v || null) !== lb && (location.hash || '#/home').replace(/^#\/?/, '').split('/')[0] === 'home') {
         lb = v || null;
+        // v501: مفيش استبدال لكارت تحت صبعه — بنستنى لحد ما يبطل يلمس
+        if (Date.now() - (window.__LAST_TAP || 0) < 900) { try { setTimeout(() => { try { if ((location.hash || '#/home').indexOf('#/home') === 0) route(); } catch (x) { } }, 950); } catch (x) { } return; }
         const el = document.getElementById('bkcard');
         if (el) {
           const a2 = lb ? (Date.now() - new Date(lb)) / 36e5 : null;
@@ -1230,6 +1289,9 @@ ${Extras.homeCards('rest')}
   }
   function docText(d) { return [d.doc_no, d.sys_no, d.site, d.customer, d.eq_description, d.maintenance_name, d.warehouse_name, d.receiver, d.driver, (U.DOC_TYPES[d.doc_type] || {}).ar].concat(linesOf(d.id).map(l => [l.description, l.sn, l.pn].join(' '))).join(' '); }
   function docs() {
+    // v501: أول فتحة ومفيش أذون محفوظة لسه؟ هيكل تحميل بدل شاشة فاضية — البيانات بتوصل وتعيد الرسم لوحدها
+    // v501: الهيكل للحالة الباردة بس — لو الأذون محفوظة على الموبايل الشاشة بتفتح بمحتواها فورًا بدون أي هيكل
+    if (!(S.docs || []).length && !window.__READY && DB.mode === 'cloud' && !DB.offline() && !(DB.cache && DB.cache('documents').length)) { setPage(skelDocs(), 'docs'); return; }
     let list = sortDocs(S.docs); if (S.filter !== 'all') list = list.filter(d => d.doc_type === S.filter);
     if (S.q) list = list.map(d => [d, U.fuzzy(S.q, docText(d))]).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]).map(x => x[0]);
     const counts = docCounts();
@@ -2623,8 +2685,12 @@ ${dev ? '' : '<div class=lgl><span onclick="A.forgot()">كلم مدير المخ
     try { if ((localStorage.getItem(UPD_K) || '') === window.APP_VER) return; } catch (x) { }
     const go = async () => {
       let txt = '';
+      // v501: مفيش فحص بناء والجهاز أوفلاين/الشبكة ميتة، ومهلة ٣ ثواني بدل ما الطلب يقعد في الطابور
+      try { if (netDown()) return; } catch (x) { }
       try {
-        const r = await fetch('config.js?t=' + Date.now(), { cache: 'no-store' });
+        const ctl = new AbortController();
+        const tm = setTimeout(() => { try { ctl.abort(); } catch (x) { } }, 3000);
+        const r = await fetch('config.js?t=' + Date.now(), { cache: 'no-store', signal: ctl.signal }).finally(() => clearTimeout(tm));
         if (!r || !r.ok) return;
         txt = await r.text();
       } catch (x) { return; }
@@ -2651,24 +2717,25 @@ ${dev ? '' : '<div class=lgl><span onclick="A.forgot()">كلم مدير المخ
     try { window.__LAUNCH = true; setTimeout(() => { window.__LAUNCH = false; }, 6000); } catch (x) { }
     // البرنامج بيفتح على قايمة المعدات: لو الموبايل فتح على كارت معدة (من آخر مرة)، نرجّعه للقايمة قبل أي رسم
     try { if (/^#\/equip\/[^/]+$/.test(location.hash || '')) history.replaceState(null, '', location.pathname + location.search + '#/items'); } catch (x) { }
-    if (!window.__CACHED_HOME) app.innerHTML = '<div class=card>بحمّل...<div id=bst class=sm style="margin-top:6px"></div></div>';
+    // v501: الشاشة البيضا وقت التحميل بقت هيكل تحميل بنفس شكل الرئيسية (والـbst جواه عشان شاشة البداية تقفل زي ما هي)
+    if (!window.__CACHED_HOME) app.innerHTML = skelHome();
     let bootStep = 'بداية التشغيل';
     const bstep = n => { bootStep = n; const el = document.getElementById('bst'); if (el) el.textContent = n; };
     DB.step = bstep;
     // watchdog: if boot hangs, say where instead of staying on the loading card
     setTimeout(() => { if (document.getElementById('bst')) { app.innerHTML = '<div class=card>التحميل اتأخر. آخر خطوة: ' + e(bootStep) + '<br><br><span class=chip onclick="location.reload()">إعادة المحاولة</span></div>'; } }, 25000);
     const noAcc = () => { document.body.classList.add('lg'); app.innerHTML = '<div class=lgp><div class=lgt><b>MAKHZAN ERP</b><span>الحساب ده مش مضاف للمخزن. كلم مدير المخزن.</span></div><div class=lgf><div class=lgb onclick="A.logout()">خروج</div></div></div>'; };
-    // no internet at launch: the app is only a window on the server, so it does not open (it never kicks you out once it is open)
-    if (DB.mode === 'cloud' && navigator.onLine === false) {
-      const OG = '<style>.og{position:fixed;inset:0;z-index:2147483600;background:#F3F5F8;color:#0F1B2D;font-family:Cairo,"Noto Sans Arabic",Tahoma,sans-serif;display:flex;align-items:center;justify-content:center;padding:28px;direction:rtl}.og *{box-sizing:border-box;margin:0;padding:0}.og .bx{width:100%;max-width:360px;text-align:center}.og .ic{width:96px;height:96px;margin:0 auto 22px;border-radius:26px;background:#0F1B2D;display:flex;align-items:center;justify-content:center}.og .ic svg{width:52px;height:52px}.og h1{font-size:24px;font-weight:800;margin-bottom:10px}.og p{font-size:15px;line-height:1.7;color:#556070;margin-bottom:24px}.og button{width:100%;border:0;border-radius:16px;background:#F59E0B;color:#0F1B2D;font-family:inherit;font-size:17px;font-weight:800;padding:15px 0;cursor:pointer}.og button:active{opacity:.85}.og .sm{font-size:12.5px;color:#8a93a6;margin-top:16px}</style><div class=og><div class=bx><div class=ic><svg viewBox="0 0 24 24" fill="none" stroke="#F59E0B" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3l18 18"/><path d="M8.5 16.4a5 5 0 0 1 7 0"/><path d="M5 12.9a10 10 0 0 1 4.2-2.4"/><path d="M15.8 10.5A10 10 0 0 1 19 12.9"/><path d="M2 9.5a15 15 0 0 1 5.2-3.2"/><path d="M16.8 6.3A15 15 0 0 1 22 9.5"/><circle cx="12" cy="20" r="1" fill="#F59E0B" stroke="none"/></svg></div><h1>لا يوجد اتصال بالإنترنت</h1><p>التطبيق محتاج نت عشان يجيب بيانات المخزن. اتأكد من الواي فاي أو بيانات الموبايل، وبعدين دوس «حاول تاني».</p><button onclick="location.reload()">حاول تاني</button><div class=sm>لو النت شغال ولسه مش بيفتح، اقفل التطبيق وافتحه تاني.</div></div></div>';
-      app.innerHTML = OG;
-      window.addEventListener('online', () => location.reload());
-      try { window.__splashDone && window.__splashDone(); } catch (x) { }
-      return;
-    }
+    // v501: مفيش بوابة أوفلاين في الفتح: البرنامج بيفتح من النسخة المحفوظة على الموبايل دايمًا،
+    // والنت بقى للتحديث بعد الرسم — مش شرط للفتح.
     let snap = null;
     if (DB.mode === 'cloud' && !/login=1/.test(location.search) && !(localStorage.getItem('sg_out') && !DEVICE())) {
-      try { const raw = await Promise.race([DB.kvGet('sg_boot_cache'), new Promise(r => setTimeout(() => r(null), 800))]); snap = raw ? JSON.parse(raw) : null; } catch (x) { snap = null; }
+      // v501: النسخة المحفوظة بتتقرا من الجهاز الأول (IndexedDB محلي) — مفيش أي شبكة في المسار ده.
+      // المهلة ٢.٥ ثانية أمان للتخزين نفسه بس (لو اتعلّق)، مش انتظار للسيرفر.
+      let raw = null;
+      // v501: التخزين المحلي المتزامن الأول — أسرع مسار وأكيد أوفلاين (مفيش أي انتظار)
+      try { raw = localStorage.getItem('sg_boot_ls'); } catch (x) { }
+      if (!raw) { try { raw = await Promise.race([DB.kvGet('sg_boot_cache'), new Promise(r => setTimeout(() => r(null), 2500))]); } catch (x) { raw = null; } }
+      try { snap = raw ? JSON.parse(raw) : null; } catch (x) { snap = null; }
       if (!(snap && snap.v === 1 && snap.user && snap.ws && Array.isArray(snap.items))) snap = null;
     }
     if (!snap && DB.mode === 'cloud' && !/login=1/.test(location.search) && DEVICE()) snap = { v: 1, user: null, ws: null, isAdmin: false, items: [], ids: [], docs: [], lines: [], settings: {}, cold: true };
@@ -2719,12 +2786,27 @@ ${dev ? '' : '<div class=lgl><span onclick="A.forgot()">كلم مدير المخ
   async function fastBoot(snap, noAcc) {
     DB.user = snap.user; DB.ws = snap.ws; DB.isAdmin = !!snap.isAdmin;
     applyData([snap.items, snap.ids, snap.docs, snap.lines, snap.settings]);
-    let done; DB._gate = new Promise(r => { done = r; });
+    let done;
+    DB._gate = new Promise(r => { done = r; });
+    // v501: البوابة (اللي بتخلّي قراءات البيانات تستنى مزامنة الفتح) تتفتح بعد ٢.٥ ثانية بالكتير —
+    // قبل كده أول ضغطة بعد الفتح كانت بتستنى المزامنة كلها (لحد ٣٠ ثانية) والشاشة مش بتتغير.
+    let GATE_T = 0;
+    // v501: أوفلاين = علامة التطبيق أو الجهاز نفسه — قبل كده الدالة دي كانت مستخدمة ومالهاش تعريف
+    const offNow = () => { try { return !!(window.DB && DB.offline && DB.offline()) || navigator.onLine === false; } catch (x) { return false; } };
+    const gateMax = () => { clearTimeout(GATE_T); GATE_T = setTimeout(() => { try { done(); DB._gate = null; } catch (x) { } }, 2500); };
+    gateMax();
     document.body.classList.remove('lg');
     const ui = startUi();
     let SYNC_TRY = 0;
     const sync = async () => {
-      if (SYNC_TRY) DB._gate = new Promise(r => { done = r; });
+      // أوفلاين: مفيش أي محاولة اتصال؛ أول ما النت يرجع بنزامن لوحدنا
+      if (offNow()) {
+        try { netSet(false); } catch (x) { }
+        clearTimeout(GATE_T); done(); DB._gate = null;
+        window.addEventListener('online', () => { try { SYNC_TRY = 0; sync(); } catch (x) { } }, { once: true });
+        return;
+      }
+      if (SYNC_TRY) { DB._gate = new Promise(r => { done = r; }); gateMax(); }
       let bad = '';
       // لو السيرفر ما ردّش في ثانيتين: الشاشة تفضل على الكاش اللي متعرض بالفعل،
       // والمؤشر يبقى «مفيش نت» بدل ما يفضل معلق من غير ما نعرف.
@@ -2758,10 +2840,10 @@ ${dev ? '' : '<div class=lgl><span onclick="A.forgot()">كلم مدير المخ
         } else if (r && r.noAccess) { done(); return noAcc(); }
         else if (bad === 'pw') { done(); LG_FIELDS = true; return loginScreen('الدخول التلقائي مش شغال دلوقتي. اكتب الاسم وكلمة السر.'); }
         // مفيش رسائل: الحرف بيتحول أحمر لوحده، وبنحاول تاني في صمت
-        else if (!(r && r.ok)) { SYNC_TRY++; netSet(false); if (SYNC_TRY <= 12) setTimeout(sync, Math.min(60000, 5000 * Math.pow(2, Math.min(SYNC_TRY - 1, 4)))); }
+        else if (!(r && r.ok)) { SYNC_TRY++; netSet(false); if (!offNow() && SYNC_TRY <= 12) setTimeout(sync, Math.min(60000, 5000 * Math.pow(2, Math.min(SYNC_TRY - 1, 4)))); }
       } catch (x) { console.warn('background sync', x); }
       clearTimeout(wd);
-      done(); DB._gate = null;
+      clearTimeout(GATE_T); done(); DB._gate = null;
     };
     sync();
     return ui;
@@ -2787,12 +2869,35 @@ ${dev ? '' : '<div class=lgl><span onclick="A.forgot()">كلم مدير المخ
     }, 5000);
     setTimeout(() => { try { window.Equip && Equip.warm && Equip.warm(); } catch (x) { } }, 0);
     // v476: موديل التعرّف بيتحمّل في الخلفية بعد ما الشاشة تفتح — مش وقت التصوير
-    setTimeout(() => { try { window.Vision && Vision.warm && Vision.warm(); } catch (x) { } }, 15000);
+    // v501: تحميل موديل التعرّف مرة واحدة لكل إصدار، ومش على شبكة ميتة (كان بيحاول مع كل فتحة بعد ١٥ ثانية)
+    setTimeout(() => {
+      try {
+        if (!window.Vision || !Vision.warm) return;
+        if (netDown()) return;
+        if (localStorage.getItem('sg_vwarm') === window.APP_VER) return;
+        localStorage.setItem('sg_vwarm', window.APP_VER);
+        Vision.warm();
+      } catch (x) { }
+    }, 45000);
     try { window.__APP_UI = 1; } catch (x) { }
     // v480: لو محمد داس وهو لسه بيفتح، الضغطة اتنفذت هنا
     try { window.__replayTap && window.__replayTap(); } catch (x) { }
     try { window.__splashDone && window.__splashDone(); } catch (x) { }
-    setTimeout(() => { DB.lastBackupAt().then(lb => { if (!lb || Date.now() - new Date(lb) > 864e5) return DB.makeBackup('auto'); }).catch(x => console.warn('auto backup', x)); }, 2500);
+    // v501: نسخة احتياطية تلقائية مرة واحدة في اليوم على الجهاز، وأوفلاين ما بتحاولش خالص.
+    // قبل كده كانت بتحاول ترفع على السيرفر مع كل فتحة.
+    setTimeout(() => {
+      try {
+        if (netDown()) return;
+        const last = +(localStorage.getItem('sg_ab') || 0);
+        if (Date.now() - last < 864e5) return;
+        DB.lastBackupAt().then(lb => {
+          if (lb && Date.now() - new Date(lb) <= 864e5) { try { localStorage.setItem('sg_ab', String(Date.now())); } catch (x) { } return; }
+          if (netDown()) return;
+          try { localStorage.setItem('sg_ab', String(Date.now())); } catch (x) { }
+          return DB.makeBackup('auto');
+        }).catch(x => console.warn('auto backup', x));
+      } catch (x) { }
+    }, 20000);
     // v437: مفيش تحميل للمعدات في الخلفية مع كل فتحة — بتتحمّل أول ما تفتح شاشة محتاجاها (route تحت)
     if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
       // a new version takes over on the first open: when a new worker replaces the old one, reload once, only when nothing is in progress

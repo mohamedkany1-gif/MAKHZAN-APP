@@ -10,6 +10,22 @@
     form_title_en: 'Request A blance Statement'
   };
   const tpl = s => Object.assign({}, DEFAULT_TPL, s || {});
+  // ---------- v501: QR الإذن ----------
+  // الشكل المعتمد: جوّه خانة الترويسة على اليمين، على الحرف، في النص بالظبط، من غير إطار ولا كلام تحته.
+  const permitPayload = d => 'MAKHZAN:PERMIT:' + String((d && d.doc_no) || '') + ':TYPE:' + String((d && d.doc_type) || '');
+  function qrDataURL(text) {
+    try {
+      if (!text || !window.qrcode) return '';
+      const q = window.qrcode(6, 'M');
+      q.addData(String(text)); q.make();
+      return q.createDataURL(4, 0);
+    } catch (x) { return ''; }
+  }
+  function qrCell(doc) {
+    const src = (doc && doc.doc_no) ? qrDataURL(permitPayload(doc)) : '';
+    return '<td class=qr>' + (src ? '<img src="' + src + '" alt="">' : '') + '</td>';
+  }
+  try { window.SheetQR = { payload: permitPayload, url: qrDataURL, cell: qrCell }; } catch (x) { }
   // Header label of the maintenance signature box: per-document, default MAINTENANCE (OPERATION on the entry receipt).
   const mlabel = d => { d = d || {}; const v = d.maint_label; if (d.maint_custom) return v || ''; if (v === 'MAINTENANCE' || v === 'OPERATION') return v; return d.doc_type === 'return' ? 'OPERATION' : 'MAINTENANCE'; };
   function totals(lines) { return lines.filter(l => !l.struck).reduce((a, l) => a + (U.num(l.qty) || 0), 0); }
@@ -23,7 +39,7 @@
     const rows = lines.map((l, i) => `<tr${l.struck ? ' class=struck' : ''}><td>${i + 1}</td><td>${e(l.pr || '')}</td>${descCell(l)}<td>${l.qty != null && l.qty !== '' ? e(l.qty) : ''}</td><td>${l.meters ? e(l.meters) : ''}</td><td>${l.tons ? e(l.tons) : ''}</td></tr>`).join('');
     const MINROWS = 24, fillN = Math.max(0, MINROWS - lines.length), fillRows = Array(fillN).fill('<tr class=fillr><td></td><td></td><td></td><td></td><td></td><td></td></tr>').join('');
     return `<div class="sheet${many ? ' many' : ''}">
-<table class=t><tr class=hdr><td class=l><b class=serif>SIGMA</b> ${e(T.company_en.replace(/^SIGMA\s*/i, ''))}<br>${e(T.dept_en)}</td><td class=logo><img src="${e(logo)}"><br><b>${e(T.branch)}</b></td><td class="ar r">${e(T.company_ar)}<br>${e(T.dept_ar)}</td></tr></table>
+<table class=t><tr class=hdr><td class=l><b class=serif>SIGMA</b> ${e(T.company_en.replace(/^SIGMA\s*/i, ''))}<br>${e(T.dept_en)}</td><td class=logo><img src="${e(logo)}"><br><b>${e(T.branch)}</b></td><td class="ar r qrpad">${e(T.company_ar)}<br>${e(T.dept_ar)}</td>${qrCell(doc)}</tr></table>
 <table class="t up"><tr><td class="l bold" style="width:40%">${e(dt.en === 'Delivery Receipt' ? 'Delivery Receipt' : dt.en)}</td><td style="width:22%" class="sysno">${e(doc.sys_no || '')}</td><td class="ar r big">${e(dt.title)}</td></tr>
 <tr><td class="c bold">${e(T.form_title_en)} &nbsp;<span class=red>NO</span></td><td><span class=noy>${e(doc.doc_no || '')}</span> &nbsp;${e(doc.doc_year || '')}</td><td class="ar r">${e(dt.ar)}</td></tr></table>
 <table class="t up"><tr><td class=lab style="width:13%">Date</td><td class=bold>${e(U.fmtDate(doc.doc_date))}</td><td class="lab ar" style="width:13%">التاريخ</td></tr>
@@ -61,12 +77,20 @@
     ws.columns = PX.map(p => ({ width: (p - 5) / 7 }));
     const thin = { style: 'thin', color: { argb: 'FF000000' } }, B = { top: thin, left: thin, bottom: thin, right: thin };
     const GRAY = 'FFF0F0F0';
-    const put = (r, c1, c2, v, o) => { o = o || {}; if (c2 > c1) ws.mergeCells(r, c1, r, c2); const c = ws.getCell(r, c1); c.value = v; c.alignment = { horizontal: o.h || 'center', vertical: o.v || 'middle', wrapText: true, readingOrder: o.rtl ? 'rtl' : undefined, indent: o.h === 'left' || o.h === 'right' ? 1 : 0 }; c.font = { name: 'Arial', size: o.size || 10, bold: o.bold !== false && !o.plain, color: o.color ? { argb: o.color } : undefined }; if (o.fill) c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: o.fill } }; for (let k = c1; k <= c2; k++) for (let rr = r; rr <= (o.r2 || r); rr++) ws.getCell(rr, k).border = B; };
+    const put = (r, c1, c2, v, o) => { o = o || {}; if (c2 > c1) ws.mergeCells(r, c1, r, c2); const c = ws.getCell(r, c1); c.value = v; c.alignment = { horizontal: o.h || 'center', vertical: o.v || 'middle', wrapText: true, readingOrder: o.rtl ? 'rtl' : undefined, indent: o.ind != null ? o.ind : (o.h === 'left' || o.h === 'right' ? 1 : 0) }; c.font = { name: 'Arial', size: o.size || 10, bold: o.bold !== false && !o.plain, color: o.color ? { argb: o.color } : undefined }; if (o.fill) c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: o.fill } }; for (let k = c1; k <= c2; k++) for (let rr = r; rr <= (o.r2 || r); rr++) ws.getCell(rr, k).border = B; };
     const H = (r, px) => { ws.getRow(r).height = px * 0.75; };
     let r = 1; H(r, 71);
     put(r, 1, 4, T.company_en + '\n' + T.dept_en, { h: 'left', size: 10, rtl: 0 });
     put(r, 5, 7, T.branch, { size: 11, v: 'bottom' });
-    put(r, 8, 14, T.company_ar + '\n' + T.dept_ar, { h: 'right', size: 11, rtl: 1 });
+    put(r, 8, 14, T.company_ar + '\n' + T.dept_ar, { h: 'right', size: 11, rtl: 1, ind: 5 });
+    // v501: QR الإذن في نفس خانة الترويسة على اليمين (نفس الشكل المطبوع)
+    try {
+      const qd = doc.doc_no ? qrDataURL(permitPayload(doc)) : '';
+      if (qd) {
+        const png = await new Promise(res => { const im = new Image(); im.onload = () => { try { const cv = document.createElement('canvas'); cv.width = im.width; cv.height = im.height; cv.getContext('2d').drawImage(im, 0, 0); res(cv.toDataURL('image/png')); } catch (e) { res(''); } }; im.onerror = () => res(''); im.src = qd; });
+        if (png) { const iid = wb.addImage({ base64: png.split(',')[1], extension: 'png' }); ws.addImage(iid, { tl: { col: 13.15, row: 0.06 }, ext: { width: 48, height: 48 } }); }
+      }
+    } catch (x) { }
     try { if (!window.LOGO_B64 && window.APP && APP.needLogo) await APP.needLogo(); const src = (settings && settings.logo && /^data:image/.test(settings.logo)) ? settings.logo.split(',')[1] : window.LOGO_B64; const ext = (settings && settings.logo && /jpeg|jpg/.test(settings.logo.slice(0, 30))) ? 'jpeg' : 'png'; const id = wb.addImage({ base64: src, extension: ext }); ws.addImage(id, { tl: { nativeCol: 5, nativeColOff: 8742, nativeRow: 0, nativeRowOff: 37275 }, ext: { width: 36, height: 45 } }); } catch (x) { }
     r++; H(r, 31); put(r, 1, 4, dt.en, { h: 'left' }); put(r, 5, 7, doc.sys_no || '', { color: 'FF0A7BBF', size: 11 }); put(r, 8, 14, dt.title, { h: 'right', size: 16, rtl: 1 });
     r++; H(r, 26); put(r, 1, 4, T.form_title_en + '   NO', {}); put(r, 5, 6, doc.doc_no || '', { fill: 'FFFFF200', color: 'FFCC0000' }); put(r, 7, 7, doc.doc_year || '', { plain: true }); put(r, 8, 14, dt.ar, { h: 'right', rtl: 1, plain: true });

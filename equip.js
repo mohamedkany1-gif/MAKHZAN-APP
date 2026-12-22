@@ -449,55 +449,99 @@
   // رابط صورة الكتالوج لصف — الترحيل بيستخدمه عشان يربط كل معدة بمسار حقيقي في التخزين
   const withT = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms))]);
 
+  // v501: نسخة محلية خاصة بجدول المعدات — بتتحفظ بعد أي سحب ناجح، ومبتتمسحش لو السيرفر فشل أو رجع فاضي.
+  // بتتخزن في IndexedDB (مكان واسع) وفي localStorage كخط تاني، وبتتقرا الأول أوفلاين.
+  const EQLK = 'sg_eq_local', EQLV = 'eq_local';
+  const eqLocalRead = async () => {
+    let rows = [];
+    try { const v = JSON.parse(localStorage.getItem(EQLK) || 'null'); if (Array.isArray(v) && v.length) rows = v; } catch (x) { }
+    if (!rows.length) {
+      try { const v = await DB.kvGet(EQLV); const a = v ? JSON.parse(v) : null; if (Array.isArray(a) && a.length) rows = a; } catch (x) { }
+    }
+    return rows;
+  };
+  const eqLocalWrite = rows => {
+    if (!rows || !rows.length) return;
+    const clean = rows.map(r => { const o = Object.assign({}, r); delete o._ph; delete o._phv; delete o.img_inline; delete o.gallery; return o; });
+    try { localStorage.setItem(EQLK, JSON.stringify(clean)); } catch (x) { }
+    try { DB.kvPut(EQLV, JSON.stringify(clean)); } catch (x) { }
+  };
+  // بتملا S().equip من النسخة المحلية: كاش الجداول الأول (سريع)، وبعده النسخة الخاصة
+  const eqLocalFill = async () => {
+    let rows = [];
+    try { rows = (DB.cache ? DB.cache(TB) : []).filter(r => r && !r.deleted_at); } catch (x) { rows = []; }
+    if (!rows.length) rows = await eqLocalRead();
+    if (rows.length) { S().equip = normEq(rows); return true; }
+    return false;
+  };
+
+  // ===== v501: نسخة الأصناف المحلية =====
+  // الصفوف بتتكتب بعد أي سحب ناجح، وبتتقرا الأول قبل أي شبكة، ومبتتمسحش لو السيرفر فشل أو رجع فاضي.
+  const EQSNAP = 'eqsnap';
+  const eqSnapGet = async () => { try { const v = await DB.kvGet(EQSNAP); const a = v ? JSON.parse(v) : null; return Array.isArray(a) ? a : []; } catch (x) { return []; } };
+  const eqSnapPut = rows => { try { if (rows && rows.length) DB.kvPut(EQSNAP, JSON.stringify(rows)); } catch (x) { } };
+  Q.localRows = () => {
+    try { return (DB.cache ? DB.cache(TB) : []).filter(r => r && !r.deleted_at); } catch (x) { return []; }
+  };
+  const offNowQ = () => { try { return !!(window.DB && DB.offline && DB.offline()) || navigator.onLine === false; } catch (x) { return false; } };
+
   Q.load = () => {
     if (Q._loadPromise) return Q._loadPromise;
 
-    // الصفوف موجودة عندنا: نرسم فورًا من الكاش والتحديث يكمل في الخلفية
-    const _fast = !!(S().equip && S().equip.length);
+    // ١) المحلي الأول: اللي في الذاكرة، وإلا كاش الجداول — الرسم بيحصل بيه على طول
+    const have = !!(S().equip && S().equip.length);
+    if (!have) {
+      const local = Q.localRows();
+      if (local.length) S().equip = normEq(local.slice());
+    }
+    if (!S().equip) S().equip = [];
+    const fast = !!(S().equip && S().equip.length);
 
-    Q._loadPromise = (async () => {
-      Q.offline = false;
-
-      // v445: الجهاز بيقول مفيش نت خالص؟ نقرا من نسخة الموبايل فورًا بدل ما نستنى 7 ثواني ونطلع فاضيين
-      let noNet = false; try { noNet = (navigator.onLine === false); } catch (x) { }
-      let ok = !noNet;
-      if (noNet) { try { DB.setOffline && DB.setOffline(true); } catch (x) { } }
-      else {
-        try {
-          const rows0 = await withT(DB.list(TB), 7000);
-          S().equip = normEq(rows0 || []);
-          if (!S().equip.length && (DB.offline && DB.offline())) ok = false;
-        } catch (x) {
-          ok = false;
-          if (!(S().equip && S().equip.length)) S().equip = [];
-        }
-      }
-
-      // v442: الصفوف من جدول equipment بس — مفيش كتالوج في الكود
-      if (!ok) {
+    // ٢) التحديث من السيرفر في الخلفية
+    const net = (async () => {
+      if (offNowQ()) {
         Q.offline = true;
-        if (!(S().equip && S().equip.length)) {
-          let cached = [];
-          try { cached = (DB.cache ? DB.cache(TB) : []).filter(r => !r.deleted_at); } catch (x) { cached = []; }
-          if (cached.length) S().equip = normEq(cached);
+        if (!S().equip.length) {
+          const snap = await eqSnapGet();
+          if (snap.length) S().equip = normEq(snap.filter(r => r && !r.deleted_at));
         }
+        try { NOPH_SYNC(); } catch (x) { }
+        try { SEEDMAP_SAVE(); } catch (x) { }
+        if (!S().equip.length) Q._loadPromise = null;
+        return;
       }
-
+      try {
+        const rows0 = await withT(DB.list(TB), 8000);
+        const fresh = normEq(rows0 || []);
+        if (fresh.length) { S().equip = fresh; eqSnapPut(fresh); Q.offline = false; }
+        else if (!S().equip.length) { Q.offline = true; }
+        if (!fresh.length && (window.DB && DB.offline && DB.offline())) Q.offline = true;
+      } catch (x) {
+        Q.offline = true;
+      }
       try { NOPH_SYNC(); } catch (x) { }
       try { SEEDMAP_SAVE(); } catch (x) { }
       try { if (!Q.offline) localStorage.setItem('sg_eq_seeded', '1'); } catch (x) { }
-      // مفيش تنزيل تلقائي: الصور بتنزل بس لما محمد يدوس الزرار
+      if (!S().equip.length) Q._loadPromise = null;
     })().catch(x => {
       Q._loadPromise = null;
       throw x;
     });
 
-    if (_fast) {
-      Q._loadPromise.then(() => { try { Q._main && Q._main(); } catch (x) { } }).catch(() => { });
+    Q._loadPromise = net;
+
+    if (fast) {
+      net.then(() => { try { Q._main && Q._main(); } catch (x) { } }).catch(() => { });
       return Promise.resolve();
     }
-
-    return Q._loadPromise;
+    return (async () => {
+      const snap = await eqSnapGet();
+      if (snap.length && !S().equip.length) {
+        S().equip = normEq(snap.filter(r => r && !r.deleted_at));
+        try { Q._main && Q._main(); } catch (x) { }
+      }
+      return net;
+    })();
   };
 
   // الصور بتوصل بعد فتح التطبيق، فلما توصل نرسم تاني
