@@ -285,6 +285,8 @@
 
   // since = نقطة البداية (null = سحب كامل)
   async function cloudAll(t, withDeleted, since) {
+    // v535: نفس سبب خطأ الحفظ — القراءة كانت بتنادي sb.from والكلاينت لسه null
+    if (!(await sbReady())) { const e = new Error('offline: no client'); e.net = true; throw e; }
     let out = [], from = 0;
     for (;;) {
       let q = sb.from(t).select('*').eq('workspace_id', DB.ws);
@@ -721,6 +723,18 @@
     er.dup = { key: row.doc_key, found: found };
     return er;
   }
+  // v535: «مش قادر يحفظ: Cannot read properties of null (reading 'from')»
+  // السبب الجذري: التطبيق بيفتح وهو أوفلاين → مكتبة السيرفر ما بتتحمّلش → كلاينت sb بيفضل null.
+  // لما النت يرجع، علامة الأوفلاين بتتشال (أو ما كانتش اتشالت أصلًا) فالقراءة/الحفظ بيروحوا على
+  // sb.from على طول والكلاينت لسه null → TypeError. أي حفظ (استلام/صرف كمية، حذف صنف، تعديل بيانات)
+  // كان بيقع بنفس الرسالة. دلوقتي بنجهّز الكلاينت مرة واحدة، ولو لسه مش موجود بنمشي على مسار
+  // الأوفلاين بالظبط: حفظ على الموبايل + الطابور، والرفع لما الكلاينت يتجهز. مفيش رسالة خطأ للمستخدم.
+  async function sbReady() {
+    if (sb) return true;
+    try { await DB.init(); } catch (e) { }
+    return !!sb;
+  }
+
   DB.save = async function (t, row, opts) {
     syncOff();
     row = Object.assign({}, row);
@@ -737,7 +751,7 @@
       if (i >= 0) D.t[t][i] = Object.assign({}, D.t[t][i], row); else { row.created_at = now(); D.t[t].push(row); }
       persist(); return row;
     }
-    if (DB.offline()) { cRow(t, row); enq({ t, id: row.id, op: 'up', row }); DB.queuedCount++; offFire(); return row; }
+    if (DB.offline() || !(await sbReady())) { cRow(t, row); enq({ t, id: row.id, op: 'up', row }); DB.queuedCount++; offFire(); return row; }
     preStrip(t, row);
     try {
       for (let attempt = 0; attempt < 6; attempt++) {
@@ -766,7 +780,7 @@
     syncOff();
     // v501: أوفلاين = التعديل بيتطبق على نسخة الموبايل وبيترفع لوحده لما النت يرجع.
     // قبل كده كان بيرجع فشل، فعلامة «لا توجد صورة» وكل تعديل عمود واحد كان بيضيع أوفلاين.
-    if (DB.offline()) {
+    if (DB.offline() || !(await sbReady())) {
       try {
         const c = cGet(); const a = c[t] || []; const i = a.findIndex(r => r.id === id);
         if (i >= 0) a[i] = Object.assign({}, a[i], p); else { const n = Object.assign({ id: id }, p); a.push(n); }
@@ -793,7 +807,7 @@
     if (!rows.length) return [];
     rows = rows.map(r => { const o = Object.assign({}, r, { id: r.id || uid(), workspace_id: DB.ws, updated_at: now() }); if (o.deleted_at == null) delete o.deleted_at; return o; });
     if (!cloud) { rows.forEach(r => { const i = D.t[t].findIndex(x => x.id === r.id); if (i >= 0) D.t[t][i] = Object.assign({}, D.t[t][i], r); else { r.created_at = now(); D.t[t].push(r); } }); persist(); return rows; }
-    if (DB.offline()) { rows.forEach(r => cRow(t, r)); enq({ t, id: 'batch:' + uid(), op: 'up', rows }); DB.queuedCount++; offFire(); return rows; }
+    if (DB.offline() || !(await sbReady())) { rows.forEach(r => cRow(t, r)); enq({ t, id: 'batch:' + uid(), op: 'up', rows }); DB.queuedCount++; offFire(); return rows; }
     rows.forEach(r => preStrip(t, r));
     try {
       for (let i = 0; i < rows.length; i += 400) {
@@ -840,7 +854,7 @@
   DB.setDeleted = async function (t, id, on) {
     const val = on ? now() : null;
     if (!cloud) { const r = D.t[t].find(x => x.id === id); if (r) r.deleted_at = val; persist(); return; }
-    if (DB.offline()) { cRow(t, { id, deleted_at: val }); enq({ t, id, op: 'del', val }); DB.queuedCount++; offFire(); return; }
+    if (DB.offline() || !(await sbReady())) { cRow(t, { id, deleted_at: val }); enq({ t, id, op: 'del', val }); DB.queuedCount++; offFire(); return; }
     try {
       const r0 = await sb.from(t).update({ deleted_at: val, updated_at: now() }).eq('id', id);
       if (!r0.error) return;
@@ -860,18 +874,19 @@
   DB.hardDel = async function (t, id) {
     if (!id) return false;
     if (!cloud) { D.t[t] = (D.t[t] || []).filter(r => r.id !== id); persist(); return true; }
-    if (DB.offline()) { const c = cGet(); (c[t] || []).forEach(r => { if (r.id === id) r.deleted_at = now(); }); cSet(c); enq({ t, id: id, op: 'harddel' }); offFire(); return true; }
+    if (DB.offline() || !(await sbReady())) { const c = cGet(); (c[t] || []).forEach(r => { if (r.id === id) r.deleted_at = now(); }); cSet(c); enq({ t, id: id, op: 'harddel' }); offFire(); return true; }
     chk(await sb.from(t).delete().eq('id', id).eq('workspace_id', DB.ws));
     return true;
   };
   DB.restore = async function (t, id) { return DB.setDeleted(t, id, false); };
   DB.removeWhere = async function (t, col, val) {
     if (!cloud) { D.t[t].forEach(r => { if (r[col] === val && !r.deleted_at) r.deleted_at = now(); }); persist(); return; }
-    if (DB.offline()) { const c = cGet(); (c[t] || []).forEach(r => { if (r[col] === val && !r.deleted_at) r.deleted_at = val; }); cSet(c); enq({ t, id: 'where:' + col + ':' + val, op: 'delwhere', col, val }); offFire(); return; }
+    if (DB.offline() || !(await sbReady())) { const c = cGet(); (c[t] || []).forEach(r => { if (r[col] === val && !r.deleted_at) r.deleted_at = val; }); cSet(c); enq({ t, id: 'where:' + col + ':' + val, op: 'delwhere', col, val }); offFire(); return; }
     chk(await sb.from(t).update({ deleted_at: now() }).eq(col, val).eq('workspace_id', DB.ws).is('deleted_at', null));
   };
   DB.restoreWhere = async function (t, col, val) {
     if (!cloud) { D.t[t].forEach(r => { if (r[col] === val) r.deleted_at = null; }); persist(); return; }
+    if (!(await sbReady())) return;   // v535: مفيش كلاينت = مفيش نداء على sb.from
     chk(await sb.from(t).update({ deleted_at: null }).eq(col, val).eq('workspace_id', DB.ws));
   };
 
@@ -910,7 +925,7 @@
   DB.saveSettings = async function (obj) {
     if (!cloud) { D.settings = obj; persist(); return; }
     syncOff();
-    if (DB.offline()) { const c = cGet(); c._settings = obj; cSet(c); enq({ t: 'settings', id: 'settings', op: 'settings', data: obj }); offFire(); return; }
+    if (DB.offline() || !(await sbReady())) { const c = cGet(); c._settings = obj; cSet(c); enq({ t: 'settings', id: 'settings', op: 'settings', data: obj }); offFire(); return; }
     try {
       chk(await sb.from('settings').upsert({ workspace_id: DB.ws, data: obj, updated_at: now() }));
     } catch (e) {
@@ -949,7 +964,7 @@
   DB.setKV = async function (k, v) {
     if (!cloud) { D.settings[k] = v; persist(); return true; }
     kvLocalSet(k, v);
-    if (DB.offline()) { enq({ t: 'app_kv', id: k, op: 'kv', data: v }); offFire(); return true; }
+    if (DB.offline() || !(await sbReady())) { enq({ t: 'app_kv', id: k, op: 'kv', data: v }); offFire(); return true; }
     if (kvOff()) return false;
     try {
       const r = await sb.from('app_kv').upsert({ workspace_id: DB.ws, k: k, data: v, updated_at: now() });
@@ -1205,7 +1220,7 @@
     chkImg(blob);
     const name = name0 || 'ph/' + DB.ws + '/' + uid() + '.jpg';
     if (!cloud) { const url = await new Promise(r => { const f = new FileReader(); f.onload = () => r(f.result); f.readAsDataURL(blob); }); D.photos[name] = url; persist(); return name; }
-    if (DB.offline()) {
+    if (DB.offline() || !(await sbReady())) {
       const url = await new Promise(r => { const f = new FileReader(); f.onload = () => r(f.result); f.readAsDataURL(blob); });
       phPut(name, url);
       enq({ t: 'photos', id: name, op: 'photo', name, data: url }); offFire();

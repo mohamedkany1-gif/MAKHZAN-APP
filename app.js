@@ -1,5 +1,5 @@
 (function () {
-  window.APP_VER = 'v533';
+  window.APP_VER = 'v535';
   const e = U.e, app = document.getElementById('app');
   const S = { items: [], ids: [], docs: [], lines: [], settings: {}, F: null, filter: 'all', q: '', iq: '', itype: '', sq: '', tplOpen: false };
   const A = window.A = window.A || {};
@@ -1824,13 +1824,13 @@ ${qtyRow(l, i)}
       pn: l.pn || '',
       qty: Math.max(1, Math.min(999, parseInt(l.qty, 10) || 1))
     })).filter(l => String(l.description || '').trim());
-    if (!ls.length) { toast('مفيش بنود في الأمر'); return; }
     docForm(null, t, null).then(() => {
       if (!S.F || !S.F.doc) return;
       // الموقع بيروح خانة «الموقع» نفسها (زي ما بيعمل بإيده) — والعميل يفضل فاضي
       if (site) S.F.doc.site = String(site);
       // مسودة الشات بتحل محل أي مسودة قديمة لنفس النوع — البنود هي اللي في الأمر
-      S.F.lines = ls.concat([blankLine()]);
+      // مسودة بأمر من غير أصناف: الشاشة بتفتح ببند فاضي بدل ما نقول «مفيش بنود»
+      S.F.lines = ls.length ? ls.concat([blankLine()]) : [blankLine()];
       S.F.keep = true; renderForm(); Draft.touch();
       const hh = '#/doc/new/' + t;
       if (location.hash !== hh) { try { location.hash = hh; } catch (x) { } }

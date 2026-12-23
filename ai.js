@@ -477,8 +477,54 @@
     M.briefGen(true).then(() => { if (document.querySelector('.mzai')) M.chatPage(); }).catch(() => { });
   };
 
+  // آخر موضوع اتكلم فيه في الشات — عشان كلمة قصيرة زي «فين» تتفهم من سياقها مش بسؤال
+  function lastTopic() {
+    try {
+      for (let i = MSG.length - 1; i >= 0; i--) {
+        const m = MSG[i];
+        if (!m || m.r !== 'u' || !m.t) continue;
+        const mt = matchCatalog(m.t, 1);
+        if (mt.length && mt[0].sc >= 3) {
+          const c = mt[0].c, st = statsOf(c.row);
+          return { kind: 'item', name: c.name, id: c.id, ckind: c.kind, shelf: String(c.row.shelf || c.row._shelf || ''), net: st ? st.net : null, txt: String(m.t) };
+        }
+        const ms0 = matchSites(m.t);
+        if (ms0.length) return { kind: 'site', name: ms0[0].site, count: ms0[0].count, txt: String(m.t) };
+        const md0 = matchDocs(m.t);
+        if (md0.length) return { kind: 'doc', type: md0[0].doc_type, no: String(md0[0].doc_no || ''), txt: String(m.t) };
+      }
+    } catch (x) { }
+    return null;
+  }
+
   function snapshot(q) {
     const s = St(), L = [];
+    // سؤال مبهم أو كلمة واحدة («فين» · «طب» · «تمم و كتالوج»): مفيش داعي نبعت المخزن كله،
+    // عشان الرد ما يطلعش قايمة مواقع وأرقام ملهاش لازمة. بنطلب سؤال توضيح واحد قصير.
+    try {
+      const toks0 = U.norm(String(q || '')).trim().split(/\s+/).filter(Boolean);
+      const mt0 = matchCatalog(q, 1);
+      const sn0 = serialHits(q);
+      const vague = toks0.length <= 2 && !storeish(q) && !(mt0.length && mt0[0].sc >= 3)
+        && !sn0.lines.length && !sn0.ext.length && !matchDocs(q).length && !matchSites(q).length;
+      if (vague) {
+        const lt = lastTopic();
+        let out = '=== السؤال مش واضح ===\nكلام كني: «' + String(q || '') + '»\n';
+        if (lt && lt.kind === 'item') {
+          out += 'آخر موضوع في الشات: الصنف ' + lt.name + (lt.net !== null ? ' · رصيد ' + lt.net : '') + (lt.shelf ? ' · رف ' + lt.shelf : '') + ' · كارت الصنف: ' + (lt.ckind === 'eq' ? '#/equip/' : '#/item/') + lt.id + '   [شاشة المخزن]\n';
+          out += 'الكلمة القصيرة دي غالبًا سؤال عن مكان الصنف أو رصيده. جاوب من آخر موضوع في سطر واحد (المكان = الرف، والشاشة = كارت الصنف). متسألش إلا لو مش واضح خالص.   [قاعدة]';
+        } else if (lt && lt.kind === 'site') {
+          out += 'آخر موضوع في الشات: موقع ' + lt.name + ' · ' + lt.count + ' معدة   [شاشة المخازن الخارجية]\n';
+          out += 'جاوب من آخر موضوع في سطر واحد، ومتسألش إلا لو مش واضح خالص.   [قاعدة]';
+        } else if (lt && lt.kind === 'doc') {
+          out += 'آخر موضوع في الشات: ' + AR(lt.type) + ' رقم ' + lt.no + '   [شاشة العمليات]\n';
+          out += 'جاوب من آخر موضوع في سطر واحد، ومتسألش إلا لو مش واضح خالص.   [قاعدة]';
+        } else {
+          out += 'مفيش موضوع سابق في الشات. اسأل سؤال واحد قصير يوضح هو عايز إيه (مخزن؟ موقع؟ إذن؟ صنف؟) — من غير أي أرقام ولا قوايم ولا ذكر للمواقع.   [قاعدة]';
+        }
+        return out;
+      }
+    } catch (x) { }
     const d = new Date();
     const ds = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
     L.push('تاريخ البيانات: ' + fdate(ds) + ' · ' + nowTime() + '   [من التطبيق، لحظة السؤال]');
@@ -654,6 +700,35 @@
 
   /* ================= مراجعة أرقام الرد ================= */
   // أي رقم في رد الموديل لازم يكون موجود في الأرقام اللي اتبعتت له. اللي مش موجود بيتعرض تحته سطر صغير.
+  /* ================= تقصير الرد ================= */
+  // كني بيقرف من الردود الطويلة والتفكير المكشوف: الرد العادي ٣ جمل بالكتير، وسؤال واحد بس،
+  // وممنوع سرد خطوات أو أرقام مش متسأل عنها. القوايم بتاعة الناقص/التقرير/العهدة مستثناة.
+  function shapeAnswer(t, q) {
+    let x = String(t || '').trim();
+    if (!x) return x;
+    // مقدمات ممنوعة
+    x = x.replace(/^(بالتأكيد|طبعا|أكيد|تمام يا كني|حاضر يا كني)[،,\s!.]*/i, '');
+    // تفكير داخلي مكشوف: بنشيل المقدمة بس، مش الرد كله (كانت بتفضّي الرد لو بدأ بـ«خليني أفكر:»)
+    x = x.replace(/^\s*(خليني|دلوقتي|بص|أول حاجة|تمام)[^.؟\n:：]{0,90}[:：]\s*/i, '');
+    x = x.replace(/^\s*(خليني أفكر|خليني أشوف|عشان أعمل|عشان كده|أول حاجة)[^.؟\n]{0,140}[.؟]\s*/i, '');
+    x = x.split('\n').filter(ln => !(/^\s*(خليني|عشان أعمل|أول حاجة|دلوقتي هـ?)/.test(ln) && ln.length < 90)).join('\n');
+    const nq = U.norm(String(q || ''));
+    const wantsList = isLowQ(q) || isReportQ(q) || isCustodyQ(q) || /قايمة|قائمه|كل الأصناف|اذكر|سرد|تفاصيل/.test(nq);
+    if (!wantsList) {
+      const parts = x.split(/(?<=[.!؟\n])\s+/).filter(Boolean);
+      if (parts.length > 3) x = parts.slice(0, 3).join(' ');
+      if (x.length > 420) {
+        const cut = x.slice(0, 420);
+        const i = Math.max(cut.lastIndexOf('.'), cut.lastIndexOf('؟'), cut.lastIndexOf('\n'));
+        x = i > 140 ? cut.slice(0, i + 1) : cut.replace(/\s+\S*$/, '');
+      }
+      // سؤال واحد بس
+      const qs = x.match(/[^.!؟\n]*؟/g) || [];
+      if (qs.length > 1) x = x.slice(0, x.indexOf('؟') + 1);
+    }
+    return x.trim();
+  }
+
   function auditNumbers(ans, facts) {
     const toW = t => String(t || '').replace(/[٠-٩]/g, d => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).replace(/[٬,]/g, '');
     const known = new Set();
@@ -678,7 +753,8 @@
 
   // أي اسم إنجليزي في الرد مش موجود في البيانات = اسم مش من أصنافه
   function auditNames(ans, facts) {
-    const f = U.norm(String(facts || ''));
+    // المقارنة على الحروف والأرقام بس: أكواد زي S0-B0 أو SN-00B435-1 كانت بتطلع «اسم مش من أصنافك»
+    const f = U.norm(String(facts || '')).replace(/[^a-z0-9\u0600-\u06FF]/g, '');
     const out = [];
     const toks = String(ans || '').match(/[A-Za-z][A-Za-z0-9"'\/\-\.]{2,}/g) || [];
     for (const t of toks) {
@@ -858,15 +934,17 @@
       const raw = await askModel(DOC_SYS, 'كلام كني:\n' + q + '\n\n(أسماء الأصناف لازم تكون من كلامه هو، والمخزن عنده ' + eqCount() + ' صنف)');
       o = jsonOf(raw);
     } catch (x) { o = null; }
-    if (!o) return { ok: false, text: 'مش فاهم الأمر كويس — اكتبه كده: «طلع إذن صرف 2 فلوسويتش لموقع نسر 1».' };
-    const type = (o.type && U.DOC_TYPES[o.type] && o.type !== 'extwh') ? o.type : (docTypeFromQ(q) || (o.type === 'extwh' ? 'extwh' : ''));
+    // الموديل مساعد اختياري: النوع والموقع بيتحددوا من كلام كني بالكود، ولو الموديل وقع أو
+    // رجّع كلام ملخبط بنكمّل عادي ونفتح الشاشة — مش بنرد «مش فاهم» ونقف.
+    const typeFromQ = docTypeFromQ(q);
+    const type = (o && o.type && U.DOC_TYPES[o.type] && o.type !== 'extwh') ? o.type : (typeFromQ || (o && o.type === 'extwh' ? 'extwh' : ''));
     if (!type) return { ok: false, text: 'إذن إيه؟ صرف ولا دخول ولا مرتجع؟' };
-    const siteTxt = String(o.site || '').trim();
+    const siteTxt = String((o && o.site) || '').trim();
     const ms = matchSites(siteTxt || q);
     const siteName = ms.length ? ms[0].site : '';
     if ((type === 'extwh' || type === 'site') && !siteName) return { ok: false, text: 'أنهي موقع بالظبط؟ ' + extSites().list.map(x => x.site).join(' · ') };
     const lines = [], amb = [];
-    for (const ln of (Array.isArray(o.lines) ? o.lines : [])) {
+    for (const ln of (Array.isArray(o && o.lines) ? o.lines : [])) {
       const nm = String((ln && ln.name) || '').trim();
       if (!nm) continue;
       const r = resolveItem(nm);
@@ -875,19 +953,36 @@
       const qty = Math.max(1, Math.min(999, numInQ(q, rawQ) ? rawQ : 1));
       lines.push({ name: r.c.c.name, description: r.c.c.name, sn: String(ln.serial || '').trim(), pn: r.c.c.row.part_no || '', qty: qty });
     }
+    // الموديل ما رجّعش بنود؟ بنجيب الصنف من كلام كني بالمطابقة، والكمية من أول رقم في كلامه
+    if (!lines.length && !amb.length) {
+      const cand = matchCatalog(q, 3).filter(m => m.sc >= 3);
+      if (cand.length && !(cand[1] && cand[1].sc > cand[0].sc - 2)) {
+        lines.push({ name: cand[0].c.name, description: cand[0].c.name, sn: '', pn: cand[0].c.row.part_no || '', qty: qtyInQ(q, []) });
+      }
+    }
     if (amb.length) {
       const a0 = amb[0];
       const cands = a0.cands.length ? a0.cands.map(m => m.c.name + (statsOf(m.c.row) ? ' (رصيد ' + statsOf(m.c.row).net + ')' : '')).join(' · ') : '';
       return { ok: false, text: '«' + a0.name + '» مش واضح عندي' + (cands ? ' — تقصد: ' + cands + '؟' : ' — اكتب اسمه زي ما هو في الكارت؟') };
     }
-    if (!lines.length) return { ok: false, text: 'مفيش صنف في الأمر. اكتب اسم الصنف والكمية.' };
     const loc = siteName ? (((U.EXWH_LOCS || []).find(l => l.ar === siteName) || {}).code || '') : '';
+    const ar1 = (U.DOC_TYPES[type] || {}).ar || 'إذن';
+    // مفيش بنود؟ الشاشة بتفتح برضه ببند فاضي — هو اللي يكتب الأصناف، أحسن من سؤال مش مفهوم.
+    if (!lines.length) {
+      return {
+        ok: true,
+        doc: {
+          type: type, typeAr: ar1, site: siteName, loc: loc, customer: siteName, lines: [],
+          text: 'فتحتلك ' + ar1 + (siteName ? ' على ' + siteName : '') + ' — حط الأصناف والكميات من الشاشة واحفظ.'
+        }
+      };
+    }
     return {
       ok: true,
       doc: {
         type: type, typeAr: (U.DOC_TYPES[type] || {}).ar || type, site: siteName, loc: loc,
         customer: siteName || siteTxt, lines: lines,
-        text: String(o.text || '').trim() || ('جهزتلك مسودة ' + ((U.DOC_TYPES[type] || {}).ar || 'إذن') + ' — راجعها واحفظها بنفسك.')
+        text: 'فتحتلك مسودة ' + ar1 + (siteName ? ' على ' + siteName : '') + ' فيها ' + plural(lines.length, 'بند', 'بنود') + ' — راجعها واحفظها بنفسك.'
       }
     };
   }
@@ -927,7 +1022,15 @@
     '- الأرقام بالأرقام (12 مش اثنا عشر)، والأصناف بأسمائها الإنجليزية زي ما هي في البيانات، وكل رقم جنبه مصدره باختصار بين قوسين.',
     '- ممنوع تمامًا: «بالتأكيد»، «أهلاً»، «تفضل»، «إليك»، «بناءً على البيانات»، «أتمنى»، «لا تتردد»، «من الجدير بالذكر»، «بشكل عام»، «فيما يخص»، «يمكنك»، «يجب عليك»، «يسعدني».',
     '- ممنوع الفقرات الطويلة والنقاط المتعددة والتلخيص للي قلته.',
-    '- ممنوع تقول إنك عملت أو عدّلت إذن — انت بتقرا وتشرح بس.',
+    '- ممنوع تقول إنك عملت أو عدّلت إذن — انت بتقرا وتشرح بس. (أمر الإذن الكود بينفذه ويفتح الشاشة.)',
+    '',
+    'الطول والتركيز (كني بيقرف من الكلام الكتير):',
+    '- سطر أو اتنين. ٣ جمل بحد أقصى، إلا لو السؤال قايمة صريحة (الناقص/التقرير/العهدة).',
+    '- ممنوع تسرد خطوات تفكيرك («عشان أعمل كذا محتاجين نحدد...»). النتيجة بس.',
+    '- سؤال واحد بس في الرد، ولو محتاج توضيح. مش قايمة أسئلة.',
+    '- ممنوع تذكر أعداد المخزن أو المواقع أو أرقام أذون في رد السؤال مالوش علاقة بيها. لو السؤال مبهم اسأل «تقصد إيه بالظبط؟» بس.',
+    '- كلامه قصير ومقطوع («فين» · «كام» · «دخول» · «ده»): ارجع لآخر موضوع في الشات وكمّل عليه. ممنوع تسأل وهو بيقدر يستنتج. لو البيانات فيها «آخر موضوع»، ده هو المقصود.',
+    '- كلامه فيه غلطات إملائية كتير («مخن» · «تمم» · «صمام دخم»): خمّن الأقرب من الأصناف واسأل «تقصد ...؟» في سطر واحد، ومتعلقش على الإملاء.',
     '',
     'أمثلة على الشكل المطلوب (النبرة دي بالظبط):',
     'سؤال: كام معدة في نسر 1؟',
@@ -1451,6 +1554,7 @@
       let facts = '';
       try { facts = snapshot(q); }
       catch (e1) { throw new Error('مقدرتش أقرا بيانات المخزن من على الجهاز. افتح تبويب «المخزن» مرة، وبعدها جرّب تاني.'); }
+      const VAGUE = facts.indexOf('=== السؤال مش واضح') === 0;
       let note = '';
       if (isLowQ(q)) note = '\n\nملاحظة من التطبيق: الأصناف الناقصة التطبيق بيعرضها كروت تحت ردك، فمتكتبهاش كلها في النص — اتكلم عنها طبيعي (عددها وأكتر واحد محتاج طلب) وسيب التفاصيل للكروت.';
       const ctx = convCtx(), fx = fixCtx();
@@ -1458,6 +1562,7 @@
         + (fx ? 'تصحيحات كني السابقة (الأحدث أهم — اعتمد عليها على طول):\n' + fx + '\n\n' : '')
         + 'سؤال كني:\n' + q + note + '\n\nالبيانات (محسوبة من التطبيق — استخدم أرقامها بس، وكل رقم جنبه مصدره):\n' + facts;
       answer = await askModel(SYS, user);
+      if (VAGUE) src = 'بيانات التطبيق · قراءة بس';
       // الرد اتقطع بسبب حد التوكنز؟ بنكمّله مرة واحدة بدل ما يوقف في نص جملة
       try {
         const cut = TRUNC || !!(VIS() && VIS().lastTrunc);
@@ -1467,6 +1572,8 @@
           if (more && String(more).trim()) answer = String(answer).replace(/\s+$/, '') + ' ' + String(more).trim();
         }
       } catch (x) { }
+      // الرد بيتقصّر قبل أي حاجة: سطرين/٣ جمل، وسؤال واحد
+      answer = shapeAnswer(answer, q);
       // ٣) مراجعة سريعة: أي رقم في الرد لازم يكون موجود في الأرقام اللي اتبعتت
       try {
         const off = /مش من بيانات المخزن|مش من المخزن|مش من السجلات|خارج المخزن/.test(answer);
@@ -1509,6 +1616,8 @@
     }
     MSG.push({ r: 'a', t: answer, ts: nowTime(), src: src, rep: rep, list: list, err: err, warn: (err ? [] : AUDIT), warnN: (err ? [] : AUDITN), doc: DOCPLAN });
     saveMsgs();
+    // «اعمل إذن» = نفّذ: شاشة الإذن بتفتح على طول ومتعبّية باللي الكود عرفه. الحفظ لسه بضغطته.
+    if (DOCPLAN) { try { A.aiDraft(DOCPLAN.type, DOCPLAN.loc, DOCPLAN.lines, DOCPLAN.site); } catch (x) { } }
     if (document.querySelector('.mzai') || /^#\/ai/.test(location.hash || '')) M.chatPage();
   };
 
