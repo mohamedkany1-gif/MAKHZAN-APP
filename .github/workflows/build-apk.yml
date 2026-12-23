@@ -99,6 +99,11 @@ jobs:
                       }
                   } catch (Throwable t) { }
                   try {
+                      if (checkSelfPermission("android.permission.RECORD_AUDIO") != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                          requestPermissions(new String[]{"android.permission.RECORD_AUDIO"}, 72);
+                      }
+                  } catch (Throwable t) { }
+                  try {
             final android.webkit.WebView wv = getBridge() == null ? null : getBridge().getWebView();
             if (wv != null) {
                 wv.setOverScrollMode(View.OVER_SCROLL_NEVER);
@@ -190,6 +195,8 @@ jobs:
           grep -q 'android.permission.CAMERA' "$M" || { echo "::error::camera permission not added"; exit 1; }
           grep -q 'android.permission.FOREGROUND_SERVICE' "$M" || sed -i 's#<uses-permission android:name="android.permission.INTERNET" />#&\n    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />\n    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />\n    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />#' "$M"
           grep -q 'android.permission.WAKE_LOCK' "$M" || sed -i 's#<uses-permission android:name="android.permission.INTERNET" />#&\n    <uses-permission android:name="android.permission.WAKE_LOCK" />#' "$M"
+          grep -q 'android.permission.RECORD_AUDIO' "$M" || sed -i 's#<uses-permission android:name="android.permission.INTERNET" />#&\n    <uses-permission android:name="android.permission.RECORD_AUDIO" />#' "$M"
+          grep -q 'android.permission.RECORD_AUDIO' "$M" || { echo "::error::record audio permission not added"; exit 1; }
           grep -q 'BgUpload$Svc' "$M" || sed -i 's#</application>#    <service android:name=".BgUpload$Svc" android:exported="false" android:stopWithTask="false" android:foregroundServiceType="dataSync" />\n    </application>#' "$M"
           grep -q 'android.permission.FOREGROUND_SERVICE' "$M" || { echo "::error::foreground service permission not added"; exit 1; }
           grep -q 'BgUpload$Svc' "$M" || { echo "::error::upload service not added"; exit 1; }
