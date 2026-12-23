@@ -2603,7 +2603,10 @@ ${jardPaper(false)}
     const bl = await (await fetch(dataUrl)).blob();
     const nm = 'ph/' + ws + '/ext' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8) + '.jpg';
     if (!DB.upRaw) throw new Error('الرفع مش متاح دلوقتي');
-    await DB.upRaw(nm, bl);
+    // v535: أوفلاين أو كلاينت السيرفر لسه مش جاهز = الصورة تتحفظ على الموبايل وتدخل الطابور
+    // (قبل كده كانت بترمي NO_SESSION ورسالة «الصورة مش اترفعت» وهو على نت ضعيف)
+    if (DB.uploadPhoto) await DB.uploadPhoto(bl, nm);
+    else await DB.upRaw(nm, bl);
     const full = SB + '/storage/v1/object/public/equip-img/' + nm;
     try { if (DB.pbSave) DB.pbSave(full, bl); } catch (x) { }
     return full;

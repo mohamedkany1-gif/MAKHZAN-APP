@@ -199,14 +199,14 @@
     })();
     sb = window.supabase.createClient(C.SUPABASE_URL, C.SUPABASE_ANON_KEY, { auth: { lock, storage: SECST, persistSession: true, autoRefreshToken: true }, global: { fetch: tfetch } });
     st('قراءة الجلسة');
-    const s = (await sb.auth.getSession()).data.session;
+    const s = (await SBN().auth.getSession()).data.session;
     if (!s) return { ok: false, needLogin: true };
     DB.user = s.user;
     st('تجهيز مساحة العمل');
-    const b = await sb.rpc('bootstrap_workspace', { p_name: 'Sigma' });
+    const b = await SBN().rpc('bootstrap_workspace', { p_name: 'Sigma' });
     if (b.error && /no access/i.test(b.error.message || '')) return { ok: false, noAccess: true };
     DB.ws = chk(b);
-    try { const m = await sb.from('members').select('role').eq('user_id', s.user.id).limit(1); DB.isAdmin = !!(m.data && m.data[0] && m.data[0].role === 'admin'); } catch (x) { DB.isAdmin = false; }
+    try { const m = await SBN().from('members').select('role').eq('user_id', s.user.id).limit(1); DB.isAdmin = !!(m.data && m.data[0] && m.data[0].role === 'admin'); } catch (x) { DB.isAdmin = false; }
     return { ok: true };
   };
   // login by NAME: the name maps to an internal email behind the scenes (Arabic names are hex-encoded)
@@ -228,7 +228,7 @@
     try { const v = localStorage.getItem(key); if (v && v.indexOf('@') > 0) return v; } catch (e) { }
     try {
       const r = await Promise.race([
-        sb.rpc('login_email', { p_name: nm }),
+        SBN().rpc('login_email', { p_name: nm }),
         new Promise(res => setTimeout(() => res(null), 2500))
       ]);
       const em = r && !r.error && typeof r.data === 'string' ? String(r.data).trim() : '';
@@ -238,7 +238,7 @@
   };
   DB.login = async function (name, password) {
     if (!cloud) return;
-    const r = await sb.auth.signInWithPassword({ email: await DB.emailFor(name), password });
+    const r = await SBN().auth.signInWithPassword({ email: await DB.emailFor(name), password });
     if (r.error) {
       // only a real rejection of the name/password says "wrong"; a network error, timeout, rate limit or server error is not a wrong password
       const st = r.error.status, bad = (st === 400 || st === 401 || st === 403 || st === 422) && r.error.name !== 'AuthRetryableFetchError';
@@ -246,10 +246,10 @@
       throw new Error('الاسم أو كلمة السر غلط');
     }
   };
-  DB.changePassword = async function (pw) { if (!cloud) return; const r = await sb.auth.updateUser({ password: pw }); if (r.error) throw new Error('مقدرتش أغيّر كلمة السر. جرّب كلمة أقوى أو سجّل دخول تاني.'); };
+  DB.changePassword = async function (pw) { if (!cloud) return; const r = await SBN().auth.updateUser({ password: pw }); if (r.error) throw new Error('مقدرتش أغيّر كلمة السر. جرّب كلمة أقوى أو سجّل دخول تاني.'); };
   // admin only (the server checks the role again; these are not hidden-button security)
-  DB.adminAdd = async function (name) { return chk(await sb.rpc('admin_add_member', { p_email: DB.nameToEmail(name) })); };
-  DB.adminReset = async function (name, pw) { return chk(await sb.rpc('admin_reset_password', { p_email: DB.nameToEmail(name), p_new: pw })); };
+  DB.adminAdd = async function (name) { return chk(await SBN().rpc('admin_add_member', { p_email: DB.nameToEmail(name) })); };
+  DB.adminReset = async function (name, pw) { return chk(await SBN().rpc('admin_reset_password', { p_email: DB.nameToEmail(name), p_new: pw })); };
   // التحقق من كود المدير على السيرفر (مش على الجهاز).
   // بيرجع: true = السيرفر وافق، false = الكود غلط، null = مش قادر يتأكد
   // (مفيش نت أو الدالة مش موجودة). في حالة null الحذف ما بيتمش خالص.
@@ -261,7 +261,7 @@
     let r = null;
     try {
       r = await Promise.race([
-        sb.rpc('verify_manager_code', { p_code: c }),
+        SBN().rpc('verify_manager_code', { p_code: c }),
         new Promise(res => setTimeout(() => res({ error: { message: 'timeout' } }), 8000))
       ]);
     } catch (x) { return null; }
@@ -273,7 +273,7 @@
     }
     return r.data === true;
   };
-  DB.logout = async function () { if (cloud) await sb.auth.signOut(); };
+  DB.logout = async function () { if (cloud) await SBN().auth.signOut(); };
 
   // ---------- v437: سحب فرقي ----------
   // كل جدول بيتسجل آخر updated_at اتسحب منه، والمرة الجاية بنجيب اللي بعده بس بدل الجدول كله.
@@ -289,7 +289,7 @@
     if (!(await sbReady())) { const e = new Error('offline: no client'); e.net = true; throw e; }
     let out = [], from = 0;
     for (;;) {
-      let q = sb.from(t).select('*').eq('workspace_id', DB.ws);
+      let q = SBN().from(t).select('*').eq('workspace_id', DB.ws);
       if (!withDeleted) q = q.is('deleted_at', null);
       if (since) q = q.gte('updated_at', since);
       q = q.order(since ? 'updated_at' : 'created_at', { ascending: true }).range(from, from + 999);
@@ -437,7 +437,7 @@
   const upHeal = async (t, rows) => {
     let cur = rows, dropped = [];
     for (let k = 0; k < 8; k++) {
-      const r = await sb.from(t).upsert(cur);
+      const r = await SBN().from(t).upsert(cur);
       if (!r || !r.error) return { r: r, dropped: dropped };
       // v474: لو الرفض سببه نوع عمود (تاريخ/رقم) وفيه نص فاضي، نحوّله null ونعيد المحاولة
       // (شبكة أمان لأي عمود تاريخ/رقم مش موجود في القايمة اللي فوق)
@@ -487,12 +487,12 @@
       let r, err = '';
       try {
         if (op.op === 'up') { const h = await upHeal(op.t, op.rows ? op.rows.map(cleanRow) : cleanRow(op.row)); r = h.r; if (h.dropped.length && !(r && r.error)) { try { console.warn('اتشال عمود مش موجود: ' + h.dropped.join(',')); } catch (x) { } } }
-        else if (op.op === 'del') r = await sb.from(op.t).update({ deleted_at: op.val }).eq('id', op.id).eq('workspace_id', DB.ws);
-        else if (op.op === 'harddel') r = await sb.from(op.t).delete().eq('id', op.id).eq('workspace_id', DB.ws);
-        else if (op.op === 'delwhere') r = await sb.from(op.t).update({ deleted_at: now() }).eq(op.col, op.val).eq('workspace_id', DB.ws).is('deleted_at', null);
-        else if (op.op === 'patch') r = await sb.from(op.t).update(op.cols).eq('id', op.id).eq('workspace_id', DB.ws);
-        else if (op.op === 'settings') r = await sb.from('settings').upsert({ workspace_id: DB.ws, data: op.data, updated_at: now() });
-        else if (op.op === 'kv') r = await sb.from('app_kv').upsert({ workspace_id: DB.ws, k: op.id, data: op.data, updated_at: now() });
+        else if (op.op === 'del') r = await SBN().from(op.t).update({ deleted_at: op.val }).eq('id', op.id).eq('workspace_id', DB.ws);
+        else if (op.op === 'harddel') r = await SBN().from(op.t).delete().eq('id', op.id).eq('workspace_id', DB.ws);
+        else if (op.op === 'delwhere') r = await SBN().from(op.t).update({ deleted_at: now() }).eq(op.col, op.val).eq('workspace_id', DB.ws).is('deleted_at', null);
+        else if (op.op === 'patch') r = await SBN().from(op.t).update(op.cols).eq('id', op.id).eq('workspace_id', DB.ws);
+        else if (op.op === 'settings') r = await SBN().from('settings').upsert({ workspace_id: DB.ws, data: op.data, updated_at: now() });
+        else if (op.op === 'kv') r = await SBN().from('app_kv').upsert({ workspace_id: DB.ws, k: op.id, data: op.data, updated_at: now() });
         else if (op.op === 'photo') {
           const src = op.data || (await phGetOne(op.name)); const bl = await DB.urlBlob(src);
           // فشل الرفع لازم يتسجل كخطأ: قبل كده كان بيتبلع والعملية بتتشال من الطابور كأنها نجحت
@@ -531,7 +531,7 @@
     if (!cloud) return 0;
     let n = 0;
     for (const t of TABLES) { try { const rows = await cloudAll(t, false); cRows(t, rows); n += rows.length; } catch (e) { } }
-    try { const d = await sb.from('settings').select('data').eq('workspace_id', DB.ws).maybeSingle(); if (d && !d.error) { const c = cGet(); c._settings = (d.data && d.data.data) || {}; cSet(c); } } catch (e) { }
+    try { const d = await SBN().from('settings').select('data').eq('workspace_id', DB.ws).maybeSingle(); if (d && !d.error) { const c = cGet(); c._settings = (d.data && d.data.data) || {}; cSet(c); } } catch (e) { }
     return n;
   };
   // وضع اختاره محمد بنفسه: يفضل ثابت لحد ما هو يغيّره (الرجوع التلقائي ما يلغيهوش)
@@ -570,7 +570,7 @@
     if (!force && Date.now() - OFF_PROBE < 30000) return;
     OFF_PROBE = Date.now();
     try {
-      const r = await sb.from(t).select('id').limit(1);
+      const r = await SBN().from(t).select('id').limit(1);
       if (r && (r.data || r.error) && !DB.offManual()) DB.setOffline(false);
     } catch (e) { }
   }
@@ -643,7 +643,7 @@
     if (DB.offline()) return (cGet()[t] || []).filter(r => r.deleted_at);
     try {
       // الفلترة على السيرفر: بنجيب المحذوف بس (بدل ما نسحب الجدول كله بصفوفه الحية)
-      const all = await once('LD:' + t, async () => chk(await sb.from(t).select('*').eq('workspace_id', DB.ws)
+      const all = await once('LD:' + t, async () => chk(await SBN().from(t).select('*').eq('workspace_id', DB.ws)
         .not('deleted_at', 'is', null).order('deleted_at', { ascending: false }).limit(1000)));
       return all || [];
     } catch (e) {
@@ -715,7 +715,7 @@
   async function dupError(row) {
     let found = null;
     try {
-      const r = await sb.from('documents').select('id,doc_no,doc_year,doc_date,doc_type')
+      const r = await SBN().from('documents').select('id,doc_no,doc_year,doc_date,doc_type')
         .eq('workspace_id', DB.ws).eq('doc_key', row.doc_key).limit(1);
       found = (r && r.data && r.data[0]) || null;
     } catch (x) { }
@@ -729,6 +729,12 @@
   // sb.from على طول والكلاينت لسه null → TypeError. أي حفظ (استلام/صرف كمية، حذف صنف، تعديل بيانات)
   // كان بيقع بنفس الرسالة. دلوقتي بنجهّز الكلاينت مرة واحدة، ولو لسه مش موجود بنمشي على مسار
   // الأوفلاين بالظبط: حفظ على الموبايل + الطابور، والرفع لما الكلاينت يتجهز. مفيش رسالة خطأ للمستخدم.
+  // v535: أي نداء لسه على sb وهو null كان بيرمي TypeError («reading 'from'») ومحدش بيلقطه
+  // كخطأ شبكة. SBN بترمي خطأ شبكة مفهوم، فكل مسارات الـfallback (كاش/طابور/أوفلاين) تشتغل.
+  const SBN = () => {
+    if (!sb) { const e = new Error('offline: no client'); e.net = true; e.name = 'NetworkError'; throw e; }
+    return sb;
+  };
   async function sbReady() {
     if (sb) return true;
     try { await DB.init(); } catch (e) { }
@@ -755,13 +761,13 @@
     preStrip(t, row);
     try {
       for (let attempt = 0; attempt < 6; attempt++) {
-        const r = await sb.from(t).upsert(row).select().single();
+        const r = await SBN().from(t).upsert(row).select().single();
         if (!r.error) return r.data;
         if (isDupErr(r.error)) { cRow(t, row); throw await dupError(row); }
         if (stripCol(t, row, missCol(r.error))) continue;
         return chk(r);
       }
-      return chk(await sb.from(t).upsert(row).select().single());
+      return chk(await SBN().from(t).upsert(row).select().single());
     } catch (e) {
       // النت قطع في نص الحفظ: الصف يتحفظ على الموبايل ويتحط في الطابور — مش بيضيع
       if (!isNetErr(e)) throw e;
@@ -792,7 +798,7 @@
     try {
       for (let a = 0; a < 4; a++) {
         if (!Object.keys(p).length) return { ok: false, nocol: true };
-        const r = await sb.from(t).update(p).eq('id', id).select().single();
+        const r = await SBN().from(t).update(p).eq('id', id).select().single();
         if (!r.error) return { ok: true, row: r.data };
         // العمود لسه مش موجود في الداتابيز: نشيله ونكمّل زي دلوقتي من غير ما نقع
         if (stripCol(t, p, missCol(r.error))) continue;
@@ -813,7 +819,7 @@
       for (let i = 0; i < rows.length; i += 400) {
         let batch = rows.slice(i, i + 400);
         for (let attempt = 0; attempt < 6; attempt++) {
-          const r = await sb.from(t).upsert(batch);
+          const r = await SBN().from(t).upsert(batch);
           if (!r.error) break;
           const col = missCol(r.error);
           if (col && batch.some(x => col in x)) { batch.forEach(x => { try { delete x[col]; } catch (y) { } }); if ((DROPPED[t] || []).indexOf(col) < 0) (DROPPED[t] = DROPPED[t] || []).push(col); NCT[t] = Date.now(); droppedSave(); continue; }
@@ -856,7 +862,7 @@
     if (!cloud) { const r = D.t[t].find(x => x.id === id); if (r) r.deleted_at = val; persist(); return; }
     if (DB.offline() || !(await sbReady())) { cRow(t, { id, deleted_at: val }); enq({ t, id, op: 'del', val }); DB.queuedCount++; offFire(); return; }
     try {
-      const r0 = await sb.from(t).update({ deleted_at: val, updated_at: now() }).eq('id', id);
+      const r0 = await SBN().from(t).update({ deleted_at: val, updated_at: now() }).eq('id', id);
       if (!r0.error) return;
       if (!isNetErr(r0.error)) chk(r0);
       throw r0.error;
@@ -867,7 +873,7 @@
       try { DB.setOffline(true); } catch (x) { }
       offFire(); return;
     }
-    chk(await sb.from(t).update({ deleted_at: val }).eq('id', id).eq('workspace_id', DB.ws));
+    chk(await SBN().from(t).update({ deleted_at: val }).eq('id', id).eq('workspace_id', DB.ws));
   };
   DB.remove = async function (t, id) { return DB.setDeleted(t, id, true); };
   // مسح نهائي من قاعدة البيانات (مش علامة محذوف) — بيتنادى بعد تأكيد الكود
@@ -875,19 +881,19 @@
     if (!id) return false;
     if (!cloud) { D.t[t] = (D.t[t] || []).filter(r => r.id !== id); persist(); return true; }
     if (DB.offline() || !(await sbReady())) { const c = cGet(); (c[t] || []).forEach(r => { if (r.id === id) r.deleted_at = now(); }); cSet(c); enq({ t, id: id, op: 'harddel' }); offFire(); return true; }
-    chk(await sb.from(t).delete().eq('id', id).eq('workspace_id', DB.ws));
+    chk(await SBN().from(t).delete().eq('id', id).eq('workspace_id', DB.ws));
     return true;
   };
   DB.restore = async function (t, id) { return DB.setDeleted(t, id, false); };
   DB.removeWhere = async function (t, col, val) {
     if (!cloud) { D.t[t].forEach(r => { if (r[col] === val && !r.deleted_at) r.deleted_at = now(); }); persist(); return; }
     if (DB.offline() || !(await sbReady())) { const c = cGet(); (c[t] || []).forEach(r => { if (r[col] === val && !r.deleted_at) r.deleted_at = val; }); cSet(c); enq({ t, id: 'where:' + col + ':' + val, op: 'delwhere', col, val }); offFire(); return; }
-    chk(await sb.from(t).update({ deleted_at: now() }).eq(col, val).eq('workspace_id', DB.ws).is('deleted_at', null));
+    chk(await SBN().from(t).update({ deleted_at: now() }).eq(col, val).eq('workspace_id', DB.ws).is('deleted_at', null));
   };
   DB.restoreWhere = async function (t, col, val) {
     if (!cloud) { D.t[t].forEach(r => { if (r[col] === val) r.deleted_at = null; }); persist(); return; }
     if (!(await sbReady())) return;   // v535: مفيش كلاينت = مفيش نداء على sb.from
-    chk(await sb.from(t).update({ deleted_at: null }).eq(col, val).eq('workspace_id', DB.ws));
+    chk(await SBN().from(t).update({ deleted_at: null }).eq(col, val).eq('workspace_id', DB.ws));
   };
 
   // ---------- settings ----------
@@ -904,10 +910,10 @@
       let known = '';
       try { known = localStorage.getItem(SET_TS) || ''; } catch (x) { }
       try {
-        const u = chk(await sb.from('settings').select('updated_at').eq('workspace_id', DB.ws).maybeSingle());
+        const u = chk(await SBN().from('settings').select('updated_at').eq('workspace_id', DB.ws).maybeSingle());
         const ts = (u && u.updated_at) ? String(u.updated_at) : '';
         if (cached && ts && ts === known) return cached;
-        const d = chk(await sb.from('settings').select('data').eq('workspace_id', DB.ws).maybeSingle());
+        const d = chk(await SBN().from('settings').select('data').eq('workspace_id', DB.ws).maybeSingle());
         const v = (d && d.data) || {};
         const c = cGet(); c._settings = v; cSet(c);
         try { if (ts) localStorage.setItem(SET_TS, ts); } catch (x) { }
@@ -927,7 +933,7 @@
     syncOff();
     if (DB.offline() || !(await sbReady())) { const c = cGet(); c._settings = obj; cSet(c); enq({ t: 'settings', id: 'settings', op: 'settings', data: obj }); offFire(); return; }
     try {
-      chk(await sb.from('settings').upsert({ workspace_id: DB.ws, data: obj, updated_at: now() }));
+      chk(await SBN().from('settings').upsert({ workspace_id: DB.ws, data: obj, updated_at: now() }));
     } catch (e) {
       // v501: النت قطع في نص الحفظ — الإعدادات تتحفظ محليًا وتترفع لما يرجع بدل ما الحفظ يفشل
       if (!isNetErr(e)) throw e;
@@ -951,7 +957,7 @@
     const loc = kvLocal(k);
     if (DB.offline() || kvOff()) return loc || ((cGet()._settings || {})[k] || null);
     try {
-      const r = await sb.from('app_kv').select('data').eq('workspace_id', DB.ws).eq('k', k).maybeSingle();
+      const r = await SBN().from('app_kv').select('data').eq('workspace_id', DB.ws).eq('k', k).maybeSingle();
       if (r && r.error) throw r.error;
       const v = (r && r.data && r.data.data) || null;
       if (v) kvLocalSet(k, v);
@@ -967,7 +973,7 @@
     if (DB.offline() || !(await sbReady())) { enq({ t: 'app_kv', id: k, op: 'kv', data: v }); offFire(); return true; }
     if (kvOff()) return false;
     try {
-      const r = await sb.from('app_kv').upsert({ workspace_id: DB.ws, k: k, data: v, updated_at: now() });
+      const r = await SBN().from('app_kv').upsert({ workspace_id: DB.ws, k: k, data: v, updated_at: now() });
       if (r && r.error) throw r.error;
       return true;
     } catch (e) { kvOffSet(true); return false; }
@@ -1008,15 +1014,15 @@
       if (auto.length > 14) { const drop = new Set(auto.slice(0, auto.length - 14).map(b => b.id)); D.backups = D.backups.filter(b => !drop.has(b.id)); }
       persist(); return id;
     }
-    return chk(await sb.rpc('make_backup', { p_ws: DB.ws, p_kind: kind || 'manual' }));
+    return chk(await SBN().rpc('make_backup', { p_ws: DB.ws, p_kind: kind || 'manual' }));
   };
   DB.listBackups = async function () {
     if (!cloud) return D.backups.map(b => ({ id: b.id, created_at: b.created_at, kind: b.kind, row_counts: b.row_counts })).reverse();
-    return chk(await sb.from('backups').select('id,created_at,kind,row_counts').eq('workspace_id', DB.ws).order('created_at', { ascending: false }).limit(60));
+    return chk(await SBN().from('backups').select('id,created_at,kind,row_counts').eq('workspace_id', DB.ws).order('created_at', { ascending: false }).limit(60));
   };
   DB.getBackup = async function (id) {
     if (!cloud) return (D.backups.find(b => b.id === id) || {}).data;
-    return chk(await sb.from('backups').select('data').eq('id', id).single()).data;
+    return chk(await SBN().from('backups').select('data').eq('id', id).single()).data;
   };
   // Restore = put every row back as it was in the snapshot; rows created after it go to the trash (never hard-deleted).
   DB.applySnapshot = async function (snap) {
@@ -1047,7 +1053,7 @@
   DB.sessionToken = async function () {
     try {
       if (!sb || !sb.auth) return '';
-      const ss = (await sb.auth.getSession()).data.session;
+      const ss = (await SBN().auth.getSession()).data.session;
       return (ss && ss.access_token) ? String(ss.access_token) : '';
     } catch (e) { return ''; }
   };
@@ -1055,7 +1061,7 @@
   DB.refreshToken = async function () {
     try {
       if (!sb || !sb.auth) return '';
-      const ss = (await sb.auth.getSession()).data.session;
+      const ss = (await SBN().auth.getSession()).data.session;
       return (ss && ss.refresh_token) ? String(ss.refresh_token) : '';
     } catch (e) { return ''; }
   };
@@ -1179,7 +1185,7 @@
     let sent = 0;
     try {
       const rows = a.map(r => Object.assign({}, r, { workspace_id: DB.ws }));
-      const res = await sb.from(ERRT).insert(rows);
+      const res = await SBN().from(ERRT).insert(rows);
       if (!res || !res.error) {
         errBox.set([]); sent = rows.length;
       } else {
@@ -1328,7 +1334,7 @@
       urlCache[path] = { url: u, exp: Date.now() + 86400 * 1000 };
       return u;
     }
-    const r = await sb.storage.from('photos').createSignedUrl(path, 3600);
+    const r = await SBN().storage.from('photos').createSignedUrl(path, 3600);
     if (r.error) {
       // مفيش صلاحية للرابط الموقّع: نجرب المخزن العام قبل ما نسيب الصورة فاضية
       const pub = ((window.ERP_CONFIG || {}).SUPABASE_URL || '') + '/storage/v1/object/public/photos/' + String(path).replace(/^\/+/, '');
