@@ -1,5 +1,5 @@
 (function () {
-  window.APP_VER = 'v521';
+  window.APP_VER = 'v526';
   const e = U.e, app = document.getElementById('app');
   const S = { items: [], ids: [], docs: [], lines: [], settings: {}, F: null, filter: 'all', q: '', iq: '', itype: '', sq: '', tplOpen: false };
   const A = window.A = window.A || {};
@@ -1675,6 +1675,27 @@ ${qtyRow(l, i)}
     return out.slice(0, 20);
   }
   const snIn = c => snCart().some(x => snN(x.sn || '') === snN(c.sn || '') && x.id === c.id);
+  // v526: السريالات بتتسجل على البند للعرض بس — العداد حر ومش مربوط بعددها
+  const snSers = x => {
+    if (!x) return [];
+    if (Array.isArray(x.sns)) return x.sns.map(v => String(v || '').trim()).filter(Boolean);
+    const one = String(x.sn || '').trim();
+    return one ? [one] : [];
+  };
+  const snIsSer = x => snSers(x).length > 0;
+  // سريالات الصنف المتسجلة في النظام واللي لسه مش في السلة
+  function snAvail(x) {
+    if (!x) return [];
+    const used = new Set();
+    snCart().forEach(y => { if (y.id === x.id) snSers(y).forEach(v => used.add(snN(v))); });
+    let all = [];
+    try {
+      if (x.k === 'eq') { const r = (S.equip || []).find(z => z.id === x.id); if (r) all = PSN(r); }
+      else if (x.k === 'it') all = (S.ids || []).filter(z => z.item_id === x.id && z.kind === 'SN').map(z => z.value);
+      else if (x.k === 'ex') { const it = (window.Extras && Extras.extItems ? (Extras.extItems() || []) : []).find(z => z && z.id === x.id); if (it && it.serial) all = [it.serial]; }
+    } catch (e) { }
+    return (all || []).filter(v => v && !used.has(snN(v)));
+  }
   A.snLive = v => {
     const wasScan = !!SNS.scanOnce; SNS.scanOnce = false;
     SNS.q = v; SNS.none = false;
@@ -1702,12 +1723,11 @@ ${qtyRow(l, i)}
     snPage();
   };
   A.snDrop = i => { const a = snCart(); a.splice(i, 1); snCartSet(a); snPage(); };
-  // v517: الكمية بتتخزن في البند نفسه — ولو البند بسريال تفضل القطعة لوحدها (العداد مش بيزود)
+  // v526: العداد حر — + و− شغالين دايمًا من غير أي سقف، وعدد البند في الإذن = الرقم اللي في العداد.
+  // السريالات بتفضل زي ما هي (المتسجل بيظهر)، ولو العدد أكبر منها بيظهر سطر رمادي صغير تحت البند.
   A.snQty = (i, d) => {
     const a = snCart(); const x = a[i]; if (!x) return;
-    const ser = !!String(x.sn || '').trim();
     let q = Math.max(1, parseInt(x.qty, 10) || 1);
-    if (d > 0 && ser) { toast('الصنف ده بالسريال — كل قطعة بسريالها'); return; }
     q = Math.min(999, Math.max(1, q + d));
     if (q === (parseInt(x.qty, 10) || 1)) return;
     x.qty = q; snCartSet(a);
@@ -1716,6 +1736,8 @@ ${qtyRow(l, i)}
       const hd = document.getElementById('snch'); if (hd) { const p = snCart().reduce((n, y) => n + Math.max(1, parseInt(y.qty, 10) || 1), 0); hd.textContent = a.length + ' بند' + (p > a.length ? ' · ' + p + ' قطعة' : ''); }
       const mn = document.getElementById('snm' + i);
       if (mn) { mn.style.color = q <= 1 ? '#C3CAD6' : '#0F1B2D'; mn.style.cursor = q <= 1 ? 'default' : 'pointer'; }
+      const wn = document.getElementById('snw' + i);
+      if (wn) { const n = snSers(x).length; wn.style.display = (n && q > n) ? 'block' : 'none'; if (n) wn.textContent = 'سريال ناقص — العدد ' + q + ' · المسجل ' + n; }
     } catch (x2) { snPage(); }
   };
   A.snTypeSel = v => { SNS.type = v; try { localStorage.setItem(SNTK, v); } catch (x) { } snPage(); };
@@ -1725,7 +1747,15 @@ ${qtyRow(l, i)}
     let t = SNS.type || 'delivery';
     // المخازن الخارجية: لازم نعرف أي مخزن من الخمسة، وده بيتسجل في الإذن نفسه (wo_type)
     if (t === 'extwh') { const loc = SNS.loc || ((U.EXWH_LOCS || [])[0] || {}).code || ''; t = 'extwh.' + loc; }
-    const lines = a.map(c => Object.assign(blankLine(), { description: c.desc || c.name || '', sn: c.sn || '', pn: c.pn || '', qty: Math.max(1, Math.min(999, parseInt(c.qty, 10) || 1)) }));
+    const lines = a.map(c => {
+      const sers = snSers(c);
+      return Object.assign(blankLine(), {
+        description: c.desc || c.name || '',
+        sn: sers.length ? sers.join(' / ') : '',
+        pn: c.pn || '',
+        qty: Math.max(1, Math.min(999, parseInt(c.qty, 10) || 1))
+      });
+    });
     docForm(null, t, null).then(() => {
       if (!S.F || !S.F.doc) return;
       S.F.lines = lines.concat((S.F.lines || []).filter(l => (l.description || '').trim()));
@@ -1752,7 +1782,7 @@ ${qtyRow(l, i)}
     const pieces = a.reduce((n, x) => n + Math.max(1, parseInt(x.qty, 10) || 1), 0);
     const cart = `<div class=card style="padding:0;overflow:hidden">
       <div style="display:flex;align-items:center;padding:12px 14px;border-bottom:1px solid var(--line)"><b style="flex:1;font-size:14px">السلة</b><span class=sm id=snch style="margin:0">${a.length ? (a.length + ' بند' + (pieces > a.length ? ' · ' + pieces + ' قطعة' : '')) : 'فاضية'}</span></div>
-      ${a.length ? a.map((x, i) => { const q = Math.max(1, parseInt(x.qty, 10) || 1); const ser = !!String(x.sn || '').trim(); return `<div style="display:flex;align-items:center;gap:9px;padding:11px 14px;border-bottom:1px solid var(--line)"><div style="flex:1;min-width:0"><b style="font-size:13.5px">${e(x.name)}</b><div class=sm style="font-size:11px;direction:ltr;text-align:right;margin-top:2px">${e(x.sn || x.pn || '')}</div></div><div style="display:flex;align-items:center;border:1px solid var(--line);border-radius:12px;background:#fff;flex:none;overflow:hidden"><span id=snp${i} onclick="A.snQty(${i},1)" style="width:30px;height:34px;display:flex;align-items:center;justify-content:center;font-size:17px;font-weight:800;color:${ser ? '#C3CAD6' : '#0F1B2D'};cursor:pointer">+</span><span id=snq${i} style="min-width:28px;text-align:center;font-size:14px;font-weight:800;color:#0F1B2D">${q}</span><span id=snm${i} onclick="A.snQty(${i},-1)" style="width:30px;height:34px;display:flex;align-items:center;justify-content:center;font-size:17px;font-weight:800;color:${q <= 1 ? '#C3CAD6' : '#0F1B2D'};cursor:${q <= 1 ? 'default' : 'pointer'}">−</span></div><span onclick="A.snDrop(${i})" style="width:28px;height:28px;border-radius:9px;background:#F2F5FA;display:flex;align-items:center;justify-content:center;color:#C2410C;font-weight:800;cursor:pointer;flex:none">✕</span></div>`; }).join('')
+      ${a.length ? a.map((x, i) => { const q = Math.max(1, parseInt(x.qty, 10) || 1); const ser = snIsSer(x), sers = snSers(x); return `<div style="display:flex;align-items:center;gap:9px;padding:11px 14px;border-bottom:1px solid var(--line)"><div style="flex:1;min-width:0"><b style="font-size:13.5px">${e(x.name)}</b><div class=sm style="font-size:11px;direction:ltr;text-align:right;margin-top:2px">${e(sers.length > 1 ? (sers.length + ' سريال · ' + sers[0]) : (sers[0] || x.pn || ''))}</div>${(ser && q > sers.length) ? `<div id=snw${i} class=sm style="font-size:10.5px;color:#9AA6B2;margin-top:3px">سريال ناقص — العدد ${q} · المسجل ${sers.length}</div>` : `<div id=snw${i} class=sm style="font-size:10.5px;color:#9AA6B2;margin-top:3px;display:none"></div>`}</div><div style="display:flex;align-items:center;border:1px solid var(--line);border-radius:12px;background:#fff;flex:none;overflow:hidden"><span id=snp${i} onclick="A.snQty(${i},1)" style="width:30px;height:34px;display:flex;align-items:center;justify-content:center;font-size:17px;font-weight:800;color:#0F1B2D;cursor:pointer">+</span><span id=snq${i} style="min-width:28px;text-align:center;font-size:14px;font-weight:800;color:#0F1B2D">${q}</span><span id=snm${i} onclick="A.snQty(${i},-1)" style="width:30px;height:34px;display:flex;align-items:center;justify-content:center;font-size:17px;font-weight:800;color:${q <= 1 ? '#C3CAD6' : '#0F1B2D'};cursor:${q <= 1 ? 'default' : 'pointer'}">−</span></div><span onclick="A.snDrop(${i})" style="width:28px;height:28px;border-radius:9px;background:#F2F5FA;display:flex;align-items:center;justify-content:center;color:#C2410C;font-weight:800;cursor:pointer;flex:none">✕</span></div>`; }).join('')
         : '<div class=sm style="padding:18px 14px;text-align:center">اكتب السريال فوق أو امسحه بالكاميرا</div>'}
     </div>`;
     const opts = Object.entries(U.DOC_TYPES).map(([k, v]) => `<option value="${k}"${k === SNS.type ? ' selected' : ''}>${e(v.title || v.ar)}</option>`).join('');
@@ -1782,6 +1812,7 @@ ${qtyRow(l, i)}
     try { const i0 = document.getElementById('snsn'); if (i0 && SNS.q) { i0.focus(); } } catch (x) { }
   }
   A.snNo = () => { SNS.last = null; snPage(); };
+  A.snPage = snPage;   // عشان الاختبار يقدر يرسم الشاشة من غير ما يفتحها من الأول
   // تسجيل صنف جديد بالرقم اللي اتقرا (باركود الشركة أو رقم مكتوب)
   // v431: الملصق بيرجع الاسم ورقم البارت في سطر واحد. الدالة دي بتفصلهم:
   // الاسم لوحده والبارت لوحده، من غير ما تلمس أي حاجة تانية.
