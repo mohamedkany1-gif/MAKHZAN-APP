@@ -306,16 +306,30 @@
     try { const X = window.Extras; if (X && X.aiExt) return X.aiExt(); } catch (x) { }
     return { items: [], moves: [] };
   }
+  // قايمة المواقع بتيجي من المواقع المتسجلة في التطبيق (U.EXWH_LOCS = ٥)، مش من الأصناف.
+  // يعني «صقر» و«كينيا» بيظهروا بعددهم حتى لو صفر — محمد بيعدّ الخمسة.
   function extSites() {
     const E = extRaw(), m = new Map();
+    const reg = (U.EXWH_LOCS || []);
+    const byCode = new Map(reg.map(l => [String(l.code), l.ar]));
+    const nameOf = (x) => { const t = String(x || '').trim(); return byCode.get(t) || t; };
+    for (const l of reg) m.set(l.ar, { site: l.ar, code: l.code, count: 0, qty: 0 });
     for (const r of (E.items || [])) {
-      const site = String((r && r.site) || '').trim();
+      const site = nameOf(r && r.site);
       if (!site) continue;
-      const o = m.get(site) || { site: site, count: 0, qty: 0 };
+      const o = m.get(site) || { site: site, code: '', count: 0, qty: 0 };
       o.count++; o.qty += (U.num(r.qty) || 0);
       m.set(site, o);
     }
-    return { list: [...m.values()].sort((a, b) => b.count - a.count), items: E.items || [], moves: E.moves || [] };
+    const order = reg.map(l => l.ar);
+    const list = [...m.values()].sort((a, b) => {
+      const ia = order.indexOf(a.site), ib = order.indexOf(b.site);
+      if (ia >= 0 && ib >= 0) return ia - ib;
+      if (ia >= 0) return -1;
+      if (ib >= 0) return 1;
+      return b.count - a.count;
+    });
+    return { list: list, items: E.items || [], moves: E.moves || [] };
   }
   function matchSites(q) {
     const t = U.norm(String(q || ''));
@@ -357,6 +371,112 @@
   function isCustodyQ(q) { return /عهد|عهدة|واخد|مين معاه|مين عنده/i.test(String(q || '')); }
   function custodyAll() { try { const X = window.Extras; if (X && X.overdue) return X.overdue() || []; } catch (x) { } return []; }
 
+  /* ================= بريف النهاردة (قراءة بس — مفيش أي تنفيذ) ================= */
+  // الأرقام كلها بتتحسب هنا من نفس طبقة البيانات اللي الشاشات بتقرا منها.
+  // الموديل بيصيغ بس، ولو أي رقم في صياغته مش من الأرقام دي بنرمي الصياغة ونعرض الأرقام لوحدها.
+  const BK = 'mz_ai_brief';
+  const dayStr = (d) => { const x = d || new Date(); return x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0') + '-' + String(x.getDate()).padStart(2, '0'); };
+  const todayStr = () => dayStr();
+  const BRIEF = { busy: false, fresh: false };
+  function loadBrief() { try { const raw = localStorage.getItem(BK); return raw ? JSON.parse(raw) : null; } catch (x) { return null; } }
+  function saveBrief(o) { try { localStorage.setItem(BK, JSON.stringify(o)); } catch (x) { } try { if (window.DB && DB.kvPut) DB.kvPut(BK, JSON.stringify(o)); } catch (x) { } }
+  function briefDue() { const b = loadBrief(); return !b || b.d !== todayStr(); }
+
+  function briefFacts() {
+    const s = St(), all = allBalances();
+    const low = all.filter(x => x.st.net <= 0 && x.st.moved > 0).sort((a, b) => a.st.net - b.st.net);
+    const neg = all.filter(x => x.st.net < 0).sort((a, b) => a.st.net - b.st.net);
+    const ys = dayStr(new Date(Date.now() - 864e5));
+    const ydocs = (s.docs || []).filter(d => String(d.doc_date || '') === ys);
+    const ymap = new Map(ydocs.map(d => [d.id, d]));
+    let yin = 0, yout = 0, ylines = 0;
+    for (const l of (s.lines || [])) {
+      if (l.struck) continue;
+      const d0 = ymap.get(l.document_id); if (!d0) continue;
+      const k = dirOf(d0.doc_type); if (k === 'n') continue;
+      const q = U.num(l.qty) || 0;
+      ylines++; if (k === 'in') yin += q; else yout += q;
+    }
+    const od = custodyAll(), late = od.filter(x => x.late);
+    const sites = extSites().list, extN = (extRaw().items || []).length;
+    return { d: todayStr(), ys: ys, low: low, neg: neg, yin: nz(yin), yout: nz(yout), ydocs: ydocs.length, ylines: ylines, late: late, open: od.length, sites: sites, extN: extN };
+  }
+  // نص البريف بالأرقام بس (سطر لكل بند) — ده اللي بيتعرض لو مفيش نت أو مفتاح، وكمان هو مرجع الأرقام
+  function briefText(f) {
+    const L = [];
+    L.push('• الناقص: ' + (f.low.length ? plural(f.low.length, 'صنف', 'أصناف') + ' (' + f.low.slice(0, 3).map(x => x.c.name).join(' · ') + ')' : 'مفيش صنف خلص'));
+    L.push('• حركة امبارح: ' + (f.ydocs ? plural(f.ydocs, 'إذن', 'أذون') + ' · داخل ' + f.yin + ' · خارج ' + f.yout : 'مفيش أذون امبارح'));
+    L.push('• عهدة متأخرة: ' + (f.late.length ? plural(f.late.length, 'بند', 'بنود') + ' · أقدمها ' + f.late[0].days + ' يوم' : 'مفيش'));
+    L.push('• تحت الصفر: ' + (f.neg.length ? f.neg.slice(0, 3).map(x => x.c.name + ' = ' + x.st.net).join(' · ') : 'مفيش صنف تحت الصفر'));
+    if (f.sites && f.sites.length) {
+      const empty = f.sites.filter(x => !x.count).map(x => x.site);
+      L.push('• المواقع الخارجية: ' + plural(f.sites.length, 'موقع', 'مواقع') + ' · ' + f.extN + ' معدة' + (empty.length ? ' (' + empty.join(' و') + ' فاضيين)' : ''));
+    }
+    return L.join('\n');
+  }
+  function briefFactsText(f) {
+    return 'تاريخ البريف: ' + fdate(f.d) + ' (' + f.d + ')' +
+      '\nالناقص (رصيد صفر أو أقل وعليه حركة): ' + f.low.length + (f.low.length ? ' — ' + f.low.slice(0, 5).map(x => x.c.name + ' = ' + x.st.net).join(' · ') : '') +
+      '\nحركة امبارح (' + f.ys + '): أذون ' + f.ydocs + ' · بنود ' + f.ylines + ' · داخل ' + f.yin + ' · خارج ' + f.yout +
+      '\nعهدة متأخرة: ' + f.late.length + (f.late.length ? ' — أقدمها ' + f.late[0].days + ' يوم · ' + f.late.slice(0, 3).map(x => String((x.l && x.l.description) || '—')).join(' · ') : '') +
+      '\nعهدة مفتوحة: ' + f.open +
+      '\nأصناف تحت الصفر: ' + f.neg.length + (f.neg.length ? ' — ' + f.neg.slice(0, 5).map(x => x.c.name + ' = ' + x.st.net).join(' · ') : '') +
+      '\nالمواقع الخارجية المتسجلة (' + ((f.sites || []).length) + '): ' + (f.sites || []).map(x => x.site + ' = ' + x.count).join(' · ') + ' · الإجمالي ' + f.extN + ' معدة';
+  }
+  const BRIEF_SYS = [
+    'انت «MAKHZAN AI»، مساعد مخزن مصري بتكلم كني كل يوم الصبح زي زميل شغال معاه.',
+    'هتوصلك أرقام محسوبة من التطبيق. مهمتك تصيغها في ٣-٤ جمل مصرية قصيرة متصلة.',
+    'قواعد صارمة:',
+    '- ممنوع تغيّر أي رقم، وممنوع تحسب أي حاجة، وممنوع تخترع رقم أو اسم مش في الأرقام.',
+    '- ابدأ بأهم حاجة: لو في نواقص أو عهدة متأخرة ابدأ بيها، وبعدها حركة امبارح.',
+    '- لو كل حاجة تمام قول كده في جملة واحدة مطمنة.',
+    '- ممنوع أي تنفيذ أو اقتراح «أعمل لك إذن». انت بتقرأ وبتنبّه بس، والقرار لكني.',
+    '- ممنوع: بالتأكيد، إليك، بناءً على البيانات، أتمنى، لا أستطيع، معلش.',
+    '- اكتب الأرقام عربية عادية (21 مش ٢١)، والأسماء الإنجليزية زي ما هي.',
+  ].join('\n');
+
+  // بيتبني مرة واحدة في اليوم، وبيتخزن بتاريخه — فتح الشات ١٠ مرات مش بيعيد حسابه
+  M.briefGen = async function (force) {
+    const t0 = todayStr();
+    const had = loadBrief();
+    if (!force && had && had.d === t0) return had;
+    if (!dataReady()) return null;
+    let f; try { f = briefFacts(); } catch (x) { return null; }
+    const rec = { d: f.d, t: briefText(f), at: nowTime(), phrased: false };
+    saveBrief(rec);
+    const bm = { r: 'a', t: rec.t, ts: nowTime(), brief: true, bd: fdate(f.d), src: 'المصدر: بيانات التطبيق · المخزن ' + plural(eqCount(), 'معدة', 'معدة') + ' · ' + plural(f.ydocs, 'إذن', 'أذون') + ' امبارح · قراءة بس — مفيش أي إجراء' };
+    MSG.unshift(bm);
+    BRIEF.fresh = true;
+    saveMsgs();
+    if (document.querySelector('.mzai') || /^#\/ai/.test(location.hash || '')) M.chatPage();
+    // الصياغة (اختيارية): محتاجة نت + مفتاح، ولو أي رقم جاي مش من الأرقام بنرجع للأرقام لوحدها
+    try {
+      if (M.hasKey() && !M.offline()) {
+        const fx = briefFactsText(f);
+        const txt = await askModel(BRIEF_SYS, 'أرقام النهاردة (محسوبة من التطبيق — استخدمها بس):\n' + fx + '\n\nاكتب البريف في ٣-٤ جمل مصرية.');
+        const s0 = String(txt || '').trim();
+        if (s0 && !auditNumbers(s0, fx).length && !auditNames(s0, fx).length && !/مش قادر|مش عارف|لا أستطيع|بالتأكيد/.test(s0)) {
+          rec.t = s0; rec.phrased = true; saveBrief(rec);
+          bm.t = s0; bm.phrased = true;
+          BRIEF.fresh = true;
+          saveMsgs();
+          if (document.querySelector('.mzai') || /^#\/ai/.test(location.hash || '')) M.chatPage();
+        }
+      }
+    } catch (x) { }
+    BRIEF.fresh = false;
+    return rec;
+  };
+  // زرار «بريف النهاردة»: بيعرض المحفوظ بتاع النهاردة زي ما هو، من غير إعادة حساب
+  M.briefAgain = function () {
+    const B = loadBrief();
+    if (B && B.d === todayStr() && B.t) {
+      MSG.push({ r: 'a', t: B.t, ts: nowTime(), brief: true, bd: fdate(B.d), src: 'بريف محفوظ · ' + String(B.at || '') + ' · قراءة بس — مفيش أي إجراء' });
+      saveMsgs(); M.chatPage(); return;
+    }
+    M.briefGen(true).then(() => { if (document.querySelector('.mzai')) M.chatPage(); }).catch(() => { });
+  };
+
   function snapshot(q) {
     const s = St(), L = [];
     const d = new Date();
@@ -393,10 +513,25 @@
     const ES = extSites(), MS = matchSites(q);
     L.push('');
     L.push('=== المخازن الخارجية (' + plural(ES.list.length, 'موقع', 'مواقع') + ' · ' + plural((ES.items || []).length, 'معدة', 'معدة') + ' · ' + plural((ES.moves || []).length, 'حركة', 'حركات') + ') — منفصلة تمامًا عن المخزن الرئيسي ===');
+    L.push('المواقع المتسجلة كلها: ' + ES.list.map(x => x.site + ' = ' + x.count).join(' · ') + '   [شاشة المخازن الخارجية — كل موقع بخانته حتى لو صفر]');
     if (ES.list.length) L.push(ES.list.map(x => x.site + ': ' + x.count + ' معدة (عدد القطع ' + nz(x.qty) + ')').join(' · ') + '   [شاشة المخازن الخارجية]');
     else L.push('مفيش مواقع خارجية متسجلة على الجهاز   [شاشة المخازن الخارجية]');
-    if (!MS.length && ES.list.length && /موقع|مخازن خارجيه|خارجي/.test(U.norm(String(q || '')))) {
-      L.push('(السؤال فيه موقع مش من المتسجلين — قول إنه مش متسجل واذكر المواقع اللي عندك: ' + ES.list.map(x => x.site + ' = ' + x.count).join(' · ') + ')');
+    const nq = U.norm(String(q || ''));
+    const genExt = !MS.length && /خارجي|خارجيه|الخارجية|المخازن الخارجيه|المواقع/.test(nq);
+    if (genExt && ES.list.length) {
+      // «في الخارجي» / «المخزن الخارجي» لوحدها = المخزن الخارجي كله مش اسم موقع
+      L.push('');
+      L.push('=== المخزن الخارجي كله (السؤال عن الخارجي عمومًا) ===');
+      L.push(plural(ES.list.length, 'موقع', 'مواقع') + ' · ' + plural((ES.items || []).length, 'معدة', 'معدة') + ': ' + ES.list.map(x => x.site + ' = ' + x.count).join(' · ') + '   [شاشة المخازن الخارجية]');
+      L.push('منفصل تمامًا عن المخزن الرئيسي (اللي فيه ' + plural(eqCount(), 'معدة', 'معدة') + ').');
+    } else if (!MS.length && ES.list.length) {
+      // كلمة موقع مش مطابقة لأي موقع متسجل — لازم يرد بالمواقع الموجودة، مش يقول مش متسجل ويقف
+      const words = nq.split(/\s+/);
+      const i = words.indexOf('موقع');
+      const guess = i >= 0 ? (words[i + 1] || '') : '';
+      if (guess && !/مش|موجود|تاني|ده|دي|ال|فيه|في/.test(guess) && !ES.list.some(x => U.norm(x.site).indexOf(guess) >= 0)) {
+        L.push('(الاسم «' + guess + '» مش من المواقع المتسجلة — اذكر المواقع اللي عنده وأعدادها: ' + ES.list.map(x => x.site + ' = ' + x.count).join(' · ') + ')');
+      }
     }
     for (const st of MS) {
       const its = siteItems(st.site, 40), mvs = siteMoves(st.site, 10);
@@ -541,6 +676,222 @@
     return [...new Set(out)].slice(0, 6);
   }
 
+  // أي اسم إنجليزي في الرد مش موجود في البيانات = اسم مش من أصنافه
+  function auditNames(ans, facts) {
+    const f = U.norm(String(facts || ''));
+    const out = [];
+    const toks = String(ans || '').match(/[A-Za-z][A-Za-z0-9"'\/\-\.]{2,}/g) || [];
+    for (const t of toks) {
+      const w = U.norm(t).replace(/[^a-z0-9]/g, '');
+      if (w.length < 3) continue;
+      if (f.indexOf(w) >= 0) continue;
+      if (/^(the|and|for|with|from|this|that|you|can|not|site|ok|pdf)$/.test(w)) continue;
+      out.push(t);
+    }
+    return [...new Set(out)].slice(0, 5);
+  }
+
+  /* ================= مسودة إذن من الكلام ================= */
+  // الكود بيكشف نية إنشاء الإذن ويحدد النوع من الكلمات، والموديل بيرجّع JSON منظم،
+  // والأصناف والأرقام بتتحل هنا من المطابقة — مش من الموديل. ومفيش أي حفظ تلقائي.
+  const DOC_VERB = /(طلع|اطلع|اعمل|اعملي|سجل|سجللي|جهز|جهزلي|حضر|اضف|ضيف|انشي|انشئ|ابدأ)/;
+  const DOC_NOUN = /(اذن|إذن|ورقه|ورقة)/;
+  function docIntent(q) {
+    const t = U.norm(String(q || ''));
+    if (!DOC_NOUN.test(t)) return false;
+    if (!DOC_VERB.test(t) && !/^(اذن|إذن)/.test(t.trim())) return false;
+    return true;
+  }
+  const DOC_KW = [
+    ['extwh', /مخزن خارجي|خارجي/],
+    ['delivery', /صرف/],
+    ['entry', /دخول|استلام|ادخال/],
+    ['return', /مرتجع|ارجاع/],
+    ['custody', /عهد/],
+    ['site', /تسليم موقع|تسليم/],
+    ['disassembly', /فك/]
+  ];
+  function docTypeFromQ(q) {
+    const t = U.norm(String(q || ''));
+    for (const k of DOC_KW) if (k[1].test(t)) return k[0];
+    return '';
+  }
+  const DOC_SYS = [
+    'مهمتك تحوّل كلام كني لأمر إنشاء إذن. رجّع JSON بس من غير أي كلام حواليه:',
+    '{"text":"سطر أو اتنين بالعامية يطمنه على اللي فهمته","type":"delivery|entry|return|custody|site|disassembly|extwh|","site":"اسم الموقع لو اتذكر","lines":[{"name":"اسم الصنف زي ما كني كتبه بالظبط","qty":2,"serial":""}]}',
+    'قواعد:',
+    '- انسخ اسم الصنف من كلام كني حرفيًا. ممنوع تألّف اسم أو تكتب اسم مش في كلامه.',
+    '- qty رقم صحيح موجود في كلامه. ممنوع تحسب أو تخترع رقم.',
+    '- لو كني قال سريال (زي SN-00B435-1): انسخه حرفيًا في serial، وسيب name فيه اسم الصنف اللي هو قاله. الكود هو اللي بيتأكد من السريال ويجيب الاسم من الصنف المرتبط — مش انت.',
+    '- لو النوع مش واضح سيب type فاضي. لو مفيش موقع سيب site فاضي.',
+    '- لو الكلام مش أمر إنشاء إذن: {"text":"","type":"","site":"","lines":[]}.',
+    '- متقولش إنك عملت الإذن أو حفظته — انت بتجهز مسودة للمراجعة بس.'
+  ].join('\n');
+
+  function jsonOf(txt) {
+    const t = String(txt || '').replace(/```json|```/g, '');
+    const i = t.indexOf('{'), j = t.lastIndexOf('}');
+    if (i < 0 || j <= i) return null;
+    try { return JSON.parse(t.slice(i, j + 1)); } catch (x) { return null; }
+  }
+  // مطابقة صنف بثقة: واحد واضح أو مرشحين
+  function resolveItem(name) {
+    const mt = matchCatalog(name, 3);
+    if (!mt.length) return { amb: [] };
+    const a = mt[0], b = mt[1];
+    if (b && b.sc > a.sc - 2) return { amb: mt };
+    if (a.sc >= 4) return { c: a };
+    if (a.sc >= 2 && tokensOf(name).length <= 3) return { c: a };
+    return { amb: mt };
+  }
+  /* ---------- السريال: الكود بيحله من جدول السريالات، والاسم من الصنف المرتبط ---------- */
+  // كل السريالات المسجلة في التطبيق: جدول سريالات الأصناف + سريالات بنود الأذون + سريالات المخازن الخارجية
+  function snKnown() {
+    const s = St(), out = [];
+    for (const x of (s.ids || [])) {
+      if (!x || x.kind === 'SECTION' || x.kind === 'SHELF') continue;
+      const v = String(x.value || '').trim();
+      if (v) out.push({ sn: v, item_id: x.item_id, src: 'ids' });
+    }
+    for (const l of (s.lines || [])) {
+      const v = String((l && l.sn) || '').trim();
+      if (v) out.push({ sn: v, item_id: l.item_id, desc: String(l.description || ''), src: 'lines' });
+    }
+    for (const r of (extRaw().items || [])) {
+      const v = String((r && r.serial) || '').trim();
+      if (v) out.push({ sn: v, ext: r, src: 'ext' });
+    }
+    return out;
+  }
+  // السريالات اللي في كلام كني (SN-00B435-1 أو 00B435) — مش أي رقم، ومش أي كلمة إنجليزي
+  function serialsInQ(q) {
+    const toks = String(q || '').match(/[A-Za-z0-9][A-Za-z0-9\-\/\._]{3,}/g) || [];
+    const out = [];
+    for (const t of toks) {
+      if (!/\d/.test(t)) continue;                    // السريال لازم فيه رقم
+      if (/^\d+$/.test(t)) continue;                  // رقم لوحده (كمية أو إذن) مش سريال
+      if (!/-/.test(t) && t.length < 7) continue;     // لازم داش أو طول معقول
+      if (/^\d{4}-\d{2}-\d{2}$/.test(t)) continue;    // تاريخ
+      out.push(t);
+    }
+    return [...new Set(out)];
+  }
+  function snNameOf(h) {
+    const s = St();
+    if (h.ext) return String(h.ext.name_ar || h.ext.name_en || '');
+    // الصنف المرتبط بالسريال من كتالوج المخزن نفسه (معدة أو صنف) — مش من كلام كني
+    const c = catalog().find(x => x && x.id === h.item_id);
+    if (c) return c.name;
+    const row = (s.items || []).find(i => i && i.id === h.item_id);
+    if (row) return eqName(row);
+    return String(h.desc || '');
+  }
+  function snLookup(serial) {
+    const t = squash(serial);
+    if (!t) return null;
+    const all = snKnown().filter(x => squash(x.sn) === t);
+    if (!all.length) return null;
+    // الأفضل: سريال مربوط بصنف، وبعده سريال بند إذن، وبعده سريال في مخزن خارجي
+    const pick = all.find(x => x.src === 'ids') || all.find(x => x.src === 'lines') || all[0];
+    return { sn: String(pick.sn), name: snNameOf(pick), item_id: pick.item_id || '', ext: pick.ext || null, src: pick.src };
+  }
+  // أقرب سريالات: لو الصنف معروف نجيب سريالاته، وإلا الأقرب بالحروف
+  function snNear(q, serial) {
+    const t = squash(serial), all = snKnown();
+    let pool = all;
+    const mt = matchCatalog(q, 1);
+    if (mt.length && mt[0].sc >= 3) {
+      const ids = new Set(relItems(mt[0].c.row).map(i => i.id));
+      if (mt[0].c.kind === 'it') ids.add(mt[0].c.id);
+      const own = all.filter(x => x.item_id && ids.has(x.item_id));
+      if (own.length) pool = own;
+    }
+    const near = pool
+      .map(x => ({ sn: x.sn, sc: triSim(squash(x.sn).slice(0, 6), t.slice(0, 6)) }))
+      .filter(x => x.sc > 0.2)
+      .sort((a, b) => b.sc - a.sc)
+      .slice(0, 3).map(x => x.sn);
+    const anySn = pool.slice(0, 3).map(x => x.sn);
+    const list = (near.length ? near : anySn).filter(Boolean);
+    return list.length ? ' السريالات اللي عندي قريبة منه: ' + list.join(' · ') + '. قول السريال الصح وأنا أجهز المسودة.' : ' ودي مش سريالات مسجلة عندي، فمش هفتح إذن بالسريال ده.';
+  }
+  // الكمية: لو قال رقم في كلامه ناخده، ولو سريال واحد من غير رقم تبقى ١
+  function qtyInQ(q, sns) {
+    let t = String(q || '');
+    for (const sn of (sns || [])) { t = t.split(sn).join(' '); }
+    const m = t.match(/(?:^|\s)(\d{1,3})(?=\s|$)/g) || [];
+    for (const x of m) { const v = parseInt(String(x).trim(), 10); if (v >= 1 && v <= 999) return v; }
+    return 1;
+  }
+
+  const numInQ = (q, n) => {
+    const t = U.norm(String(q || ''));
+    return new RegExp('(^|[^0-9])' + n + '([^0-9]|$)').test(t);
+  };
+  // بيرجع {ok:true, doc:{...}} أو {ok:false, text:'سؤال توضيح'}
+  async function planDoc(q, facts) {
+    // ٠) السريال: بيتحل هنا من جدول السريالات — والاسم من الصنف المرتبط بيه، مش من كلامه.
+    //    لو السريال مش مسجل: مفيش مسودة خالص، وبقول أقرب سريالات.
+    const sns = serialsInQ(q);
+    if (sns.length) {
+      const hits = [], miss = [];
+      for (const raw of sns) { const h = snLookup(raw); if (h) hits.push(h); else miss.push(raw); }
+      if (miss.length) return { ok: false, text: 'السريال «' + miss[0] + '» مش مسجل عندي.' + snNear(q, miss[0]) };
+      const type0 = docTypeFromQ(q);
+      if (!type0) return { ok: false, text: 'إذن إيه؟ صرف ولا دخول ولا مرتجع؟' };
+      const ms0 = matchSites(q), site0 = ms0.length ? ms0[0].site : '';
+      if ((type0 === 'extwh' || type0 === 'site') && !site0) return { ok: false, text: 'أنهي موقع بالظبط؟ ' + extSites().list.map(x => x.site).join(' · ') };
+      const q0 = qtyInQ(q, sns);
+      const lines0 = hits.map(h => ({ name: h.name || h.sn, description: h.name || h.sn, sn: h.sn, pn: '', qty: q0 }));
+      const loc0 = site0 ? (((U.EXWH_LOCS || []).find(l => l.ar === site0) || {}).code || '') : '';
+      const ar0 = (U.DOC_TYPES[type0] || {}).ar || 'إذن';
+      return {
+        ok: true,
+        doc: {
+          type: type0, typeAr: ar0, site: site0, loc: loc0, customer: site0, lines: lines0,
+          text: 'جهزتلك مسودة ' + ar0 + ' — ' + (lines0[0].name || '') + ' بالسريال ' + lines0[0].sn + ' في خانة السريال' + (site0 ? '، والموقع ' + site0 : '') + '. راجعها واحفظها بنفسك.'
+        }
+      };
+    }
+    let o = null;
+    try {
+      const raw = await askModel(DOC_SYS, 'كلام كني:\n' + q + '\n\n(أسماء الأصناف لازم تكون من كلامه هو، والمخزن عنده ' + eqCount() + ' صنف)');
+      o = jsonOf(raw);
+    } catch (x) { o = null; }
+    if (!o) return { ok: false, text: 'مش فاهم الأمر كويس — اكتبه كده: «طلع إذن صرف 2 فلوسويتش لموقع نسر 1».' };
+    const type = (o.type && U.DOC_TYPES[o.type] && o.type !== 'extwh') ? o.type : (docTypeFromQ(q) || (o.type === 'extwh' ? 'extwh' : ''));
+    if (!type) return { ok: false, text: 'إذن إيه؟ صرف ولا دخول ولا مرتجع؟' };
+    const siteTxt = String(o.site || '').trim();
+    const ms = matchSites(siteTxt || q);
+    const siteName = ms.length ? ms[0].site : '';
+    if ((type === 'extwh' || type === 'site') && !siteName) return { ok: false, text: 'أنهي موقع بالظبط؟ ' + extSites().list.map(x => x.site).join(' · ') };
+    const lines = [], amb = [];
+    for (const ln of (Array.isArray(o.lines) ? o.lines : [])) {
+      const nm = String((ln && ln.name) || '').trim();
+      if (!nm) continue;
+      const r = resolveItem(nm);
+      if (!r.c) { amb.push({ name: nm, cands: (r.amb || []).slice(0, 3) }); continue; }
+      const rawQ = parseInt(ln.qty, 10) || 1;
+      const qty = Math.max(1, Math.min(999, numInQ(q, rawQ) ? rawQ : 1));
+      lines.push({ name: r.c.c.name, description: r.c.c.name, sn: String(ln.serial || '').trim(), pn: r.c.c.row.part_no || '', qty: qty });
+    }
+    if (amb.length) {
+      const a0 = amb[0];
+      const cands = a0.cands.length ? a0.cands.map(m => m.c.name + (statsOf(m.c.row) ? ' (رصيد ' + statsOf(m.c.row).net + ')' : '')).join(' · ') : '';
+      return { ok: false, text: '«' + a0.name + '» مش واضح عندي' + (cands ? ' — تقصد: ' + cands + '؟' : ' — اكتب اسمه زي ما هو في الكارت؟') };
+    }
+    if (!lines.length) return { ok: false, text: 'مفيش صنف في الأمر. اكتب اسم الصنف والكمية.' };
+    const loc = siteName ? (((U.EXWH_LOCS || []).find(l => l.ar === siteName) || {}).code || '') : '';
+    return {
+      ok: true,
+      doc: {
+        type: type, typeAr: (U.DOC_TYPES[type] || {}).ar || type, site: siteName, loc: loc,
+        customer: siteName || siteTxt, lines: lines,
+        text: String(o.text || '').trim() || ('جهزتلك مسودة ' + ((U.DOC_TYPES[type] || {}).ar || 'إذن') + ' — راجعها واحفظها بنفسك.')
+      }
+    };
+  }
+
   /* ================= تعليمات الموديل ================= */
   const SYS = [
     'انت «مساعد المخزن» جوه تطبيق مخزني. بتكلم كني — مدير المخزن اللي انت شغال معاه في نفس المخزن. لو خاطبته، نادِه «كني» (مش «محمد» ولا «يا فندم»).',
@@ -555,6 +906,8 @@
     '4ج) صنف مش لاقيه: أقرب ٣ مرشحين + «تقصد ده؟». رقم إذن أو سريال مش في السجلات: «الرقم ده مش في السجلات» + أقرب أرقام موجودة + الخطوة. موقع مش متسجل: قول إنه مش متسجل واذكر المواقع اللي عنده وأعدادها.',
     '4د) سؤال خارج المخزن (زي سعر الدولار أو حاجة عامة): رد قصير مفيد من معرفتك العامة، وقول في الآخر «ده مش من بيانات المخزن».',
     '4هـ) لو البيانات لسه بتوصل: «استنى ثانية» — مش اعتذار.',
+    '4و) لو السؤال تكملة للي قبله («في الخارجي» · «وكمان ده» · «طب التاني» · «وعندي كام»): افهم المقصود من آخر الرسائل اللي فوق وكمّل على نفس الموضوع، ومتسألش «تقصد إيه».',
+    '4ز) «الخارجي» أو «المخزن الخارجي» لوحدها = المخزن الخارجي كله (المواقع وأعدادها والإجمالي)، مش اسم موقع.',
     '5) محمد بيكتب غلط أحيانًا (vavle بدل valve، جاسكت بدل جاسكيت). اعتمد على المرشحين اللي في البيانات مش على الإملاء.',
     '6) «عدد المعدات في المخزن الرئيسي» هو السطر المكتوب في البيانات بالاسم ده. ممنوع تقول 0 أو «مفيش بيانات» لو السطر فيه رقم أكبر من صفر، ومتخلطوش بعدد سجل الأصناف (items) ولا بعدد الصور.',
     '',
@@ -566,27 +919,26 @@
     '- «الناقص» = صنف عليه حركة ورصيده صفر أو أقل. الصنف اللي مفيش عليه أي حركة رصيده مش مسجل، ومش ناقص.',
     '- «الأصناف» في تبويب المخزن هي سجل المخزن اللي الحركات بتتربط بيه. كارت المعدة وكارت الصنف نفس الرصيد.',
     '',
-    'أسلوب الرد — ده اللي يخليك شبهه:',
-    '- ابدأ بالخلاصة أو الرقم في أول سطر، من غير أي مقدمة.',
+    'أسلوب الرد — كلام إنسان، مش تقرير:',
+    '- اتكلم زي زميل واقف جنبه بيشرحله: ٢–٤ جمل طبيعية متصلة، فيها روح. مش سطور مقطوعة ومش نقاط، إلا لو السؤال محتاج تفصيل فعلًا (ساعتها ٥ سطور بحد أقصى).',
+    '- ابدأ بالرقم أو الخلاصة على طول، وبعدين ضيف حاجة مفيدة هو ما سألش عنها من نفس البيانات: مقارنة بموقع تاني، أعلى/أقل واحد، آخر حركة، أقرب صرف. ده اللي بيخلي الرد مفيد مش مجرد رقم.',
+    '- لو السؤال ناقص، اسأل سؤال واحد قصير بدل ما تفترض.',
+    '- «الخطوة:» تبقى في آخر الرد بس لو فيه خطوة فعلية يعملها. مش في كل رد.',
+    '- الأرقام بالأرقام (12 مش اثنا عشر)، والأصناف بأسمائها الإنجليزية زي ما هي في البيانات، وكل رقم جنبه مصدره باختصار بين قوسين.',
     '- ممنوع تمامًا: «بالتأكيد»، «أهلاً»، «تفضل»، «إليك»، «بناءً على البيانات»، «أتمنى»، «لا تتردد»، «من الجدير بالذكر»، «بشكل عام»، «فيما يخص»، «يمكنك»، «يجب عليك»، «يسعدني».',
-    '- الرد ٢–٣ سطور كحد أقصى (غير سطر «الخطوة»). لو السؤال محتاج تفصيل، ٥ سطور بحد أقصى.',
-    '- الرقم في أول كلامك، من غير أي مقدمة ولا تمهيد.',
-    '- كل سطر فكرة واحدة. مفيش فقرات ولا كلام منمق ولا تلخيص للي قلته.',
-    '- الأرقام بالأرقام (12 مش اثنا عشر). الأصناف بأسمائها الإنجليزية زي ما هي في البيانات.',
-    '- آخر الرد سطر واحد يبدأ بـ «الخطوة:» فيه إجراء واحد عملي بصيغة أمر (مثال: «الخطوة: اعمل إذن دخول للصنف قبل أي صرف»).',
-    '- لو السؤال غامض (مش عارف الصنف أو الفترة)، اسأل سؤال توضيح واحد قصير، ومتكتبش «الخطوة:» وقتها.',
-    '- ممنوع تقول إنك عملت أو عدّلت إذن — انت بتقرا وتقرير بس.',
+    '- ممنوع الفقرات الطويلة والنقاط المتعددة والتلخيص للي قلته.',
+    '- ممنوع تقول إنك عملت أو عدّلت إذن — انت بتقرا وتشرح بس.',
     '',
-    'أمثلة على الشكل المطلوب:',
-    'سؤال: كام واحد عندي من الصمام؟',
-    'رد: عندك 12 قطعة (كارت الصنف).',
-    '- داخل 15 وخارج 3، كلهم من أذون الشهر (سجل الحركات).',
-    '- آخر حركة: صرف 3 على إذن 8560 · 20/12 (سجل الحركات).',
-    'الخطوة: الرصيد كافي — لو هتصرف منهم اعمل الإذن عادي.',
+    'أمثلة على الشكل المطلوب (النبرة دي بالظبط):',
+    'سؤال: كام معدة في نسر 1؟',
+    'رد: نسر 1 فيه 21 معدة (شاشة المخازن الخارجية). وده أصغر موقع عندك — نسر 2 فيه 210 ونسر 3 فيه 69، فلو الشغل كله على نسر 1 خد بالك إنه أقلهم بكتير.',
     '',
     'سؤال: إيه اللي ناقص؟',
-    'رد: عندك صنفين رصيدهم صفر أو أقل (شاشة المخزن).',
-    'الخطوة: اعمل طلب شراء للفلانشة والجاسكيت.'
+    'رد: عندك 78 صنف رصيدهم صفر أو أقل (شاشة المخزن)، وأكترهم اللي تحت الصفر زي ELBOW 7" بـ -7. لو تحب أطلعلك اللي بيتحرك منهم أكتر عشان تبدأ بيه في الطلب.',
+    'الخطوة: اعمل طلب شراء للأصناف اللي تحت الصفر.',
+    '',
+    'سؤال: مين واخد عهدة؟',
+    'رد: في 27 عهدة مفتوحة لسه مرجعتش (شاشة العهدة المتأخرة)، وأقدمها عند Site 2 من 20 يوم. تحب أطلعلك اللي عدّى الحد بس؟',
   ].join('\n');
 
   /* ================= النداء ================= */
@@ -638,10 +990,62 @@
     try { body = await r.text(); } catch (x) { }
     if (!r.ok) { const x = new Error(oErr(null, r.status, body)); x.status = r.status; x.msg = body; throw x; }
     let j = null; try { j = JSON.parse(body); } catch (x) { }
+    TRUNC = !!(j && j.choices && j.choices[0] && j.choices[0].finish_reason === 'length');
     const txt = j && j.choices && j.choices[0] && j.choices[0].message ? String(j.choices[0].message.content || '').trim() : '';
     if (!txt) throw new Error('OpenAI رجع رد فاضي. جرّب تاني.');
     return txt;
   }
+  /* ================= تصحيحات كني ================= */
+  // تحت كل رد زرار «صحّح»: كني بيكتب الصح، وبنحفظه على التليفون (آخر ٢٠)، وبيروح مع كل سؤال بعده.
+  const LFIX = 'mz_ai_fix';
+  M.fixes = () => { try { const a = JSON.parse(localStorage.getItem(LFIX) || '[]'); return Array.isArray(a) ? a : []; } catch (x) { return []; } };
+  M.fixAdd = (i, txt) => {
+    const t = String(txt || '').trim(); if (!t) return false;
+    const q = (MSG[i] && MSG.filter(x => x.r === 'u').slice(0, MSG.slice(0, i + 1).filter(x => x.r === 'u').length).slice(-1)[0] || {}).t || '';
+    const a = M.fixes(); a.push({ q: String(q).slice(0, 200), t: t.slice(0, 400), at: new Date().toISOString() });
+    while (a.length > 20) a.shift();
+    try { localStorage.setItem(LFIX, JSON.stringify(a)); } catch (x) { }
+    return true;
+  };
+  M.fixClear = () => { try { localStorage.removeItem(LFIX); } catch (x) { } };
+  // القسم اللي بيروح للموديل — الأحدث الأول
+  function fixCtx() {
+    const a = M.fixes(); if (!a.length) return '';
+    return a.slice(-10).reverse().map(f => '- سؤال: ' + String(f.q || '').replace(/\s+/g, ' ').slice(0, 160) + '\n  الصح: ' + String(f.t || '').replace(/\s+/g, ' ').slice(0, 300)).join('\n');
+  }
+  M.fixOpen = i => {
+    const old = document.getElementById('mzfix'); if (old) old.remove();
+    const wrap = document.createElement('div');
+    wrap.id = 'mzfix';
+    wrap.style.cssText = 'position:fixed;inset:0;z-index:2147483600;background:rgba(15,27,45,.55);display:flex;align-items:flex-end;justify-content:center';
+    wrap.innerHTML = '<div style="background:#fff;border-radius:18px 18px 0 0;width:100%;max-width:520px;padding:16px 16px calc(16px + var(--nbh,0px));direction:rtl">'
+      + '<div style="display:flex;align-items:flex-start;gap:10px"><div style="flex:1"><b style="font-size:15.5px;color:#0F1B2D">صحّح الرد</b><div class="mzai-k" style="margin:4px 0 0;border:0;padding:0"><div class="st" style="font-size:12px;color:#556070;margin:0">اكتب الصح بالظبط زي ما هو في المخزن، وأنا هستخدمه في كل سؤال بعده.</div></div></div><span data-x="1" style="width:30px;height:30px;border-radius:9px;background:#F2F5FA;display:flex;align-items:center;justify-content:center;color:#556070;font-weight:800;cursor:pointer;flex:none">✕</span></div>'
+      + '<textarea id="mzfixt" rows="3" placeholder="مثال: فلوسويتش 2 اسمه Flow Switch 2" style="width:100%;margin-top:12px;padding:12px;border:1px solid #CBD3DF;border-radius:12px;font-family:inherit;font-size:14px;color:#0F1B2D;resize:none"></textarea>'
+      + '<button class="mzai-btn" style="width:100%;margin-top:10px" data-save="1">احفظ التصحيح</button>'
+      + '<button class="mzai-btn sec" style="width:100%;margin-top:8px" data-x="1">إلغاء</button>'
+      + '</div>';
+    document.body.appendChild(wrap);
+    const close = () => { if (wrap.parentNode) wrap.parentNode.removeChild(wrap); };
+    wrap.addEventListener('click', ev => {
+      if (ev.target.closest('[data-x]')) return close();
+      if (ev.target.closest('[data-save]')) {
+        const ta = document.getElementById('mzfixt');
+        if (M.fixAdd(i, ta ? ta.value : '')) { close(); try { window.APP.toast('اتحفظ ✓ هستخدمه في الردود الجاية'); } catch (x) { } M.chatPage(); }
+        else { try { window.APP.toast('اكتب التصحيح الأول'); } catch (x) { } }
+      }
+    });
+    setTimeout(() => { try { const t = document.getElementById('mzfixt'); if (t) t.focus(); } catch (x) { } }, 150);
+  };
+
+  // آخر ٣–٤ رسائل (النص بس) عشان الموديل يفهم التكملة والضمائر: «في الخارجي» · «وكمان ده» · «طب التاني»
+  function convCtx() {
+    try {
+      const a = MSG.filter(m => m && m.t && !m.err && !m.brief && !m.wait);
+      const tail = a.slice(-5, -1).slice(-4);      // آخر ٤ قبل السؤال الحالي
+      return tail.map(m => (m.r === 'u' ? 'كني: ' : 'انت: ') + String(m.t).replace(/\s+/g, ' ').slice(0, 260)).join('\n');
+    } catch (x) { return ''; }
+  }
+  let TRUNC = false;
   async function askModel(sys, user) { return M.prov() === 'openai' ? askOpenAI(sys, user) : askGemini(sys, user); }
 
   /* ================= الحالة والمحادثة ================= */
@@ -686,10 +1090,19 @@
 .mzai-chips{flex:none;display:flex;gap:8px;overflow-x:auto;padding:6px 15px 8px;scrollbar-width:none;direction:ltr}
 .mzai-chips::-webkit-scrollbar{display:none}
 .mzai-chip{flex:none;background:#fff;border:1px solid #E1E6EE;border-radius:999px;padding:9px 14px;font-size:12.5px;font-weight:600;color:#0F1B2D;font-family:inherit}
+.mzai-chip.mzai-bchip{background:#0F1B2D;color:#fff;border-color:#0F1B2D}
+.mzai-a .mzai-bt{display:inline-block;font-size:11px;font-weight:800;color:#0F1B2D;background:#EAF1FF;border:1px solid #D6E2F8;border-radius:999px;padding:4px 9px;margin-bottom:8px}
 .mzai-inp{flex:none;display:flex;align-items:center;gap:8px;margin:0 15px 12px;background:#fff;border:1px solid #E1E6EE;border-radius:18px;padding:0 14px 0 12px;height:68px;box-shadow:0 2px 8px rgba(15,27,45,.06)}
 .mzai-inp input{flex:1;border:0;background:none;font-size:14.5px;color:#0F1B2D;padding:8px 0;min-width:0}
 .mzai-inp input:focus{outline:none}
 .mzai-send{flex:none;width:36px;height:36px;border:0;border-radius:12px;background:#F59E0B;color:#0F1B2D;display:flex;align-items:center;justify-content:center}
+.mzai-mic{flex:none;width:36px;height:36px;border:1px solid #E1E6EE;border-radius:12px;background:#fff;color:#0F1B2D;display:flex;align-items:center;justify-content:center}
+.mzai-mic svg{width:18px;height:18px}
+.mzai-mic.rec{background:#FEE2E2;border-color:#F5B5B5;color:#B42318;animation:mzaiPulse 1.1s infinite}
+@keyframes mzaiPulse{0%,100%{box-shadow:0 0 0 0 rgba(180,35,24,.28)}50%{box-shadow:0 0 0 6px rgba(180,35,24,0)}}
+.mzai-rec{display:flex;align-items:center;gap:6px;font-size:11.5px;font-weight:700;color:#B42318;flex:none}
+.mzai-rec i{width:8px;height:8px;border-radius:50%;background:#DC2626;display:inline-block;animation:mzaiPulse 1.1s infinite}
+.mzai-u .mzai-vc{font-size:11px;color:#AEB9CC;margin-inline-end:5px}
 .mzai-send svg{width:18px;height:18px}
 .mzai-send[disabled]{opacity:.5}
 .mzai-setup{background:#fff;border:1px solid #E1E6EE;border-radius:18px;padding:14px;margin:2px 0 6px}
@@ -728,6 +1141,11 @@
 .mzai-seg{display:flex;gap:8px;margin:0 16px 12px}
 .mzai-seg button{flex:1;border:1px solid #CBD3DF;background:#fff;border-radius:14px;padding:13px 8px;font-size:13.5px;font-weight:700;color:#0F1B2D;font-family:inherit}
 .mzai-seg button.on{background:#0F1B2D;color:#fff;border-color:#0F1B2D}
+.mzai-doc{margin-top:10px;border:1px solid #E1E6EE;border-radius:14px;background:#FFFCF3;padding:12px}
+.mzai-doc .h{font-size:13.5px;font-weight:800;color:#0F1B2D}
+.mzai-doc .l{font-size:12px;color:#556070;margin-top:5px;line-height:1.6}
+.mzai-doc button{width:100%;margin-top:10px}
+.mzai-doc .n{font-size:10.5px;color:#8A94A6;margin-top:7px;text-align:center}
 .mzai-warn{margin-top:8px;font-size:11px;color:#B45309;background:#FFF6E8;border:1px solid #F7E2B8;border-radius:10px;padding:6px 9px;line-height:1.6}
 .mzai-st{display:flex;gap:8px;align-items:flex-start;font-size:12.5px;color:#0F1B2D;padding:7px 0;border-top:1px solid #EEF1F6;line-height:1.55}
 .mzai-st i{font-style:normal;font-weight:800;flex:none;width:12px;text-align:center}
@@ -745,7 +1163,8 @@
     spark: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2.6l1.9 5.1 5.1 1.9-5.1 1.9L12 16.6l-1.9-5.1L5 9.6l5.1-1.9z"/><path d="M18.6 14.2l.9 2.4 2.4.9-2.4.9-.9 2.4-.9-2.4-2.4-.9 2.4-.9z"/></svg>',
     chev: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg>',
     gear: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.2 5.2l2.1 2.1M16.7 16.7l2.1 2.1M18.8 5.2l-2.1 2.1M7.3 16.7l-2.1 2.1"/></svg>',
-    send: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h13"/><path d="M12 5l7 7-7 7"/></svg>'
+    send: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h13"/><path d="M12 5l7 7-7 7"/></svg>',
+    mic: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/></svg>'
   };
 
   /* ================= صف «حسابي» ================= */
@@ -768,20 +1187,23 @@
     }
   };
 
-  function msgHtml(m) {
-    if (m.r === 'u') return `<div class="mzai-u">${e(m.t)}<span class="mzai-time">${e(m.ts || '')}</span></div>`;
+  function msgHtml(m, idx) {
+    if (m.r === 'u') return `<div class="mzai-u">${m.voice ? '<span class="mzai-vc">🎤</span>' : ''}${e(m.t)}<span class="mzai-time">${e(m.ts || '')}</span></div>`;
+    if (m.wait) return `<div class="mzai-a"><div class="mzai-wait"><span class="mzai-dot"></span><span class="mzai-dot"></span><span class="mzai-dot"></span><span>${e(m.t)}</span></div></div>`;
     const lines = String(m.t || '').split(/\n/).filter(x => x.trim() !== '');
-    let body = '';
+    let body = m.brief ? `<div class="mzai-bt">بريف النهاردة${m.bd ? ' · ' + e(m.bd) : ''}</div>` : '';
     for (const ln of lines) {
       const s = ln.trim();
       if (/^[-•*]\s+/.test(s)) body += `<div class="mzai-li"><i>•</i><span>${fmtInline(s.replace(/^[-•*]\s+/, ''))}</span></div>`;
       else body += `<p>${fmtInline(s)}</p>`;
     }
     const src = m.src ? `<div class="mzai-src">${e(m.src)}</div>` : '';
-    const wrn = (m.warn && m.warn.length) ? `<div class="mzai-warn">الرقم ده مش من بيانات المخزن: ${e(m.warn.join(' · '))}</div>` : '';
+    let wrn = (m.warn && m.warn.length) ? `<div class="mzai-warn">الرقم ده مش من بيانات المخزن: ${e(m.warn.join(' · '))}</div>` : '';
+    if (m.warnN && m.warnN.length) wrn += `<div class="mzai-warn">الاسم ده مش من أصنافك: ${e(m.warnN.join(' · '))}</div>`;
     const lst = (m.list && m.list.length) ? `<div class="mzai-list">${m.list.map(x => `<div class="mzai-item" onclick="A.go('${x.kind === 'eq' ? '#/equip/' : '#/item/'}${e(x.id)}')"><span class="mzai-th">${thumb(x)}</span><span class="mzai-it"><b>${e(x.name)}</b><span>الرصيد <bdi dir="ltr">${e(String(x.net))}</bdi>${x.moved ? '' : ' · مفيش حركة داخلة'}</span></span><span class="mzai-bdg${x.net < 0 ? ' am' : ''}">${x.net < 0 ? 'تحت الصفر' : 'صفر'}</span></div>`).join('')}</div>` : '';
     const rep = m.rep ? reportCard(m.rep) : '';
-    return `<div class="mzai-a${m.err ? ' mzai-err' : ''}">${body}${lst}${rep}${wrn}${src}<span class="mzai-time">${e(m.ts || '')}</span>${m.err ? `<div class="row" style="margin-top:8px"><button class="mzai-btn sec sm" onclick="MZAI.retry()">جرّب تاني</button><button class="mzai-btn sec sm" onclick="A.go('#/ai/settings')">الإعدادات</button></div>` : ''}</div>`;
+    const dc = m.doc ? docCard(m.doc, idx) : '';
+    return `<div class="mzai-a${m.err ? ' mzai-err' : ''}">${body}${lst}${rep}${dc}${wrn}${src}<span class="mzai-time">${e(m.ts || '')}</span>${m.err ? `<div class="row" style="margin-top:8px"><button class="mzai-btn sec sm" onclick="MZAI.retry()">جرّب تاني</button><button class="mzai-btn sec sm" onclick="A.go('#/ai/settings')">الإعدادات</button></div>` : (m.brief ? '' : `<div style="margin-top:8px"><span onclick="MZAI.fixOpen(${idx})" style="font-size:11px;color:#8A94A6;text-decoration:underline;cursor:pointer">صحّح</span></div>`) }</div>`;
   }
   function fmtInline(s) {
     let h = e(s).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
@@ -803,6 +1225,23 @@
     if (x.ph) return `<img class="ph" data-p="${e(x.ph)}">`;
     return '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M4 9h16M9 4v16"/></svg>';
   }
+  // كارت مسودة الإذن — الزرار بيفتح شاشة الإذن مليانة، ومفيش أي حفظ
+  function docCard(d, idx) {
+    if (!d) return '';
+    // السريال بيظهر في الكارت كمان، عشان كني يشوف إنه دخل خانته قبل ما يفتح الإذن
+    const names = (d.lines || []).slice(0, 3).map(l => e(l.name) + ' ×' + e(String(l.qty)) + (l.sn ? ' · SN ' + e(l.sn) : '')).join(' · ') + ((d.lines || []).length > 3 ? ' …' : '');
+    return `<div class="mzai-doc"><div class="h">${e(d.typeAr)}${d.site ? ' · ' + e(d.site) : ''} · ${e(String((d.lines || []).length))} بند</div>
+<div class="l">${names}</div>
+<button class="mzai-btn" onclick="MZAI.openDraft(${idx})">افتح الإذن للمراجعة</button>
+<div class="n">مسودة مش محفوظة — الحفظ من شاشة الإذن بس</div></div>`;
+  }
+  M.openDraft = i => {
+    const m = MSG[i]; if (!m || !m.doc) return;
+    const d = m.doc;
+    try { A.aiDraft(d.type, d.loc, d.lines, d.site); }
+    catch (x) { try { window.APP.toast('مش قادر أفتح الإذن'); } catch (y) { } }
+  };
+
   function reportCard(r) {
     if (!r) return '';
     const g = (v, l, c) => `<div class="${c || ''}"><b>${e(String(v))}</b><span>${e(l)}</span></div>`;
@@ -827,17 +1266,18 @@
     if (!keyOk) body += `<div class="mzai-setup"><b>محتاج مفتاح ${prov} الأول</b><p>${M.prov() === 'openai' ? 'مفتاح OpenAI بيتحفظ على تليفونك لوحده، ومش بيدخل الكود ولا الريبو.' : 'Gemini مجاني وبيشتغل بنفس مفتاح «التعرف على الصور». حطه مرة واحدة على تليفونك.'}</p><button class="mzai-btn" onclick="A.go('#/ai/settings')">افتح الإعدادات وحط المفتاح</button></div>`;
     if (keyOk && !ready) body += `<div class="mzai-setup"><b>${LOADING ? 'بيحمّل بيانات المخزن…' : 'بيانات المخزن لسه ما وصلتش'}</b><p>${LOADING ? 'بقرا المخزن والمخازن الخارجية من التطبيق. استنى لحظة.' : 'مقدرتش أقرا بيانات المخزن. هحاول تاني لوحدي — أو اكتب سؤالك وأنا أستنى البيانات الأول.'}</p></div>`;
     body += '<div class="mzai-sp"></div>';
-    for (const m of MSG) body += msgHtml(m);
+    MSG.forEach((m, i) => { body += msgHtml(m, i); });
     if (BUSY) body += `<div class="mzai-a"><div class="mzai-wait"><span class="mzai-dot"></span><span class="mzai-dot"></span><span class="mzai-dot"></span><span>بيدور في بيانات المخزن…</span></div></div>`;
 
-    const chips = ['إيه اللي ناقص ومحتاج طلب؟', 'كام واحد عندي من الصمام الفلاني؟', 'إيه حركة المخزن الشهر ده؟', 'مين واخد عهدة؟']
+    const chips = '<button class="mzai-chip mzai-bchip" onclick="MZAI.briefAgain()">بريف النهاردة</button>' +
+      ['إيه اللي ناقص ومحتاج طلب؟', 'كام واحد عندي من الصمام الفلاني؟', 'إيه حركة المخزن الشهر ده؟', 'مين واخد عهدة؟']
       .map(c => `<button class="mzai-chip" onclick="MZAI.askQuick(this.textContent)">${e(c)}</button>`).join('');
 
     const html = `<div class="mzai">
 <div class="mzai-hd"><div><h1>MAKHZAN AI</h1><p>مساعد المخزن · ${e(prov)} · بيانات مخزنك</p></div><button class="mzai-gear" onclick="A.go('#/ai/settings')" aria-label="إعدادات">${IC.gear}</button></div>
 <div class="mzai-msgs" id="mzai-msgs">${body}</div>
 <div class="mzai-chips">${chips}</div>
-<div class="mzai-inp"><input id="mzq" placeholder="اسأل MAKHZAN AI..." autocomplete="off" enterkeyhint="send" oninput="MZAI._draft=this.value" onkeydown="if(event.key==='Enter'){event.preventDefault();MZAI.send()}"><button class="mzai-send" onclick="MZAI.send()" aria-label="ابعت">${IC.send}</button></div>
+<div class="mzai-inp"><input id="mzq" placeholder="${REC.rec ? 'بسجل… اضغط المايك تاني عشان يبعت' : 'اسأل MAKHZAN AI...'}" autocomplete="off" enterkeyhint="send" oninput="MZAI._draft=this.value" onkeydown="if(event.key==='Enter'){event.preventDefault();MZAI.send()}">${REC.rec ? '<span class="mzai-rec"><i></i><span id="mzrect">' + recTime() + '</span></span>' : ''}<button class="mzai-mic${REC.rec ? ' rec' : ''}" onclick="MZAI.mic()" aria-label="مايك">${IC.mic}</button><button class="mzai-send" onclick="MZAI.send()" aria-label="ابعت">${IC.send}</button></div>
 </div>`;
     // الكتابة مش بتضيع مع أي إعادة رسم: بناخد النص والتركيز قبل الرسم ونرجّعهم بعده
     const oldInp = document.getElementById('mzq');
@@ -851,7 +1291,12 @@
       if (hadFocus) { try { ni.focus({ preventScroll: true }); ni.setSelectionRange(ni.value.length, ni.value.length); } catch (x) { } }
     }
     const box = document.getElementById('mzai-msgs');
-    if (box) box.scrollTop = box.scrollHeight;
+    if (box) box.scrollTop = BRIEF.fresh ? 0 : box.scrollHeight;
+    // بريف النهاردة: أول فتح في يوم جديد — مرة واحدة بس، والأرقام من التطبيق
+    if (ready && !BRIEF.busy && briefDue()) {
+      BRIEF.busy = true;
+      M.briefGen().then(() => { BRIEF.busy = false; }).catch(() => { BRIEF.busy = false; });
+    }
     // الشاشة بتحمّل بياناتها بنفسها أول ما تتفتح (equipment + items + أذون + بنود + المخازن الخارجية)
     if (!ready && !M._ensuring && Date.now() - LOADED_AT > 8000) {
       M._ensuring = true;
@@ -860,6 +1305,102 @@
         if (document.querySelector('.mzai')) M.chatPage();
       }).catch(() => { M._ensuring = false; });
     }
+  };
+
+  /* ================= إدخال صوتي ================= */
+  // المايك بيسجل على التليفون، والصوت بيتحول WAV (عشان جوجل تقبله في كل الأجهزة)
+  // وبعدها بيتحول نص عند جوجل، والنص بيدخل نفس مسار السؤال العادي بكل قواعده.
+  const REC = { rec: null, chunks: [], t0: 0, timer: null, stream: null, busy: false };
+  const MAXSEC = 60;
+  const recTime = () => { const s0 = Math.floor((Date.now() - REC.t0) / 1000); return Math.floor(s0 / 60) + ':' + String(s0 % 60).padStart(2, '0'); };
+  function recStopTracks() { try { (REC.stream || []).getTracks().forEach(t => t.stop()); } catch (x) { } REC.stream = null; }
+  async function wavB64(blob) {
+    const ab = await blob.arrayBuffer();
+    const AC = window.AudioContext || window.webkitAudioContext;
+    const ctx = new AC();
+    let buf;
+    try { buf = await ctx.decodeAudioData(ab); } catch (x) { try { ctx.close(); } catch (y) { } throw new Error('التسجيل مش مفهوم — جرّب تاني'); }
+    try { ctx.close(); } catch (x) { }
+    const sr = 16000, ch = buf.numberOfChannels;
+    const len = Math.max(1, Math.floor(buf.length * sr / buf.sampleRate));
+    const chans = []; for (let c = 0; c < ch; c++) chans.push(buf.getChannelData(c));
+    const pcm = new Int16Array(len);
+    for (let i = 0; i < len; i++) {
+      const t = i * buf.sampleRate / sr, i0 = Math.floor(t), i1 = Math.min(i0 + 1, buf.length - 1), f = t - i0;
+      let v = 0; for (let c = 0; c < ch; c++) v += chans[c][i0] * (1 - f) + chans[c][i1] * f;
+      v = v / ch;
+      pcm[i] = Math.max(-32768, Math.min(32767, Math.round(v * 32767)));
+    }
+    const out = new Uint8Array(44 + pcm.length * 2), v2 = new DataView(out.buffer);
+    const w = (o, str) => { for (let i = 0; i < str.length; i++) v2.setUint8(o + i, str.charCodeAt(i)); };
+    w(0, 'RIFF'); v2.setUint32(4, 36 + pcm.length * 2, true); w(8, 'WAVE'); w(12, 'fmt ');
+    v2.setUint32(16, 16, true); v2.setUint16(20, 1, true); v2.setUint16(22, 1, true); v2.setUint32(24, sr, true);
+    v2.setUint32(28, sr * 2, true); v2.setUint16(32, 2, true); v2.setUint16(34, 16, true); w(36, 'data'); v2.setUint32(40, pcm.length * 2, true);
+    out.set(new Uint8Array(pcm.buffer), 44);
+    let str = ''; const CH = 0x8000;
+    for (let i = 0; i < out.length; i += CH) str += String.fromCharCode.apply(null, out.subarray(i, i + CH));
+    return btoa(str);
+  }
+  M.mic = async function () {
+    if (REC.busy) return;
+    if (REC.rec) { try { REC.rec.stop(); } catch (x) { } return; }
+    if (!M.hasKey()) { MSG.push({ r: 'a', t: 'مفيش مفتاح ' + M.provName() + ' على الجهاز. حطه من الإعدادات الأول.', ts: nowTime(), err: true }); saveMsgs(); M.chatPage(); return; }
+    if (M.offline()) { MSG.push({ r: 'a', t: 'المايك بيسجل عادي، بس النداء محتاج نت. رجّع النت وجرّب تاني.', ts: nowTime(), err: true }); saveMsgs(); M.chatPage(); return; }
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      MSG.push({ r: 'a', t: 'المتصفح ده مش بيدعم التسجيل. افتح التطبيق من كروم أو سفاري.', ts: nowTime(), err: true }); saveMsgs(); M.chatPage(); return;
+    }
+    let stream;
+    try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
+    catch (x) {
+      const denied = /NotAllowed|Permission|Security/i.test(String((x && (x.name || x.message)) || ''));
+      MSG.push({ r: 'a', t: denied ? 'المايك مرفوض من المتصفح. افتح إعدادات المتصفح (أو إعدادات التليفون) واسمح للموقع بالمايك، وبعدها جرّب تاني.' : 'مش قادر أفتح المايك. اتأكد إن مفيش تطبيق تاني بيستخدمه وجرّب تاني.', ts: nowTime(), err: true });
+      saveMsgs(); M.chatPage(); return;
+    }
+    REC.stream = stream; REC.chunks = []; REC.t0 = Date.now();
+    let mime = '';
+    ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg'].some(m => { if (window.MediaRecorder && MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(m)) { mime = m; return true; } return false; });
+    let mr;
+    try { mr = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream); }
+    catch (x) { recStopTracks(); MSG.push({ r: 'a', t: 'التسجيل مش شغال على المتصفح ده. جرّب من كروم.', ts: nowTime(), err: true }); saveMsgs(); M.chatPage(); return; }
+    mr.ondataavailable = e => { if (e.data && e.data.size) REC.chunks.push(e.data); };
+    mr.onstop = async () => {
+      clearInterval(REC.timer); REC.timer = null;
+      const secs = Math.round((Date.now() - REC.t0) / 1000);
+      recStopTracks(); REC.rec = null;
+      const blob = new Blob(REC.chunks, { type: mime || 'audio/webm' });
+      REC.chunks = [];
+      M.chatPage();
+      if (secs < 1 || !blob.size) { MSG.push({ r: 'a', t: 'التسجيل قصير أوي — دوس المايك واتكلم، وبعدين دوس تاني.', ts: nowTime(), err: true }); saveMsgs(); M.chatPage(); return; }
+      if (blob.size > 8 * 1024 * 1024) { MSG.push({ r: 'a', t: 'التسجيل كبير أوي — خليه أقل من دقيقة وجرّب تاني.', ts: nowTime(), err: true }); saveMsgs(); M.chatPage(); return; }
+      REC.busy = true;
+      MSG.push({ r: 'a', t: 'بسمع التسجيل…', ts: nowTime(), wait: true }); saveMsgs(); M.chatPage();
+      try {
+        const b64 = await wavB64(blob);
+        const v = VIS();
+        if (!v || !v.chatAudio) throw new Error('محرك الصوت لسه بيحمّل. جرّب تاني.');
+        const txt = await v.chatAudio('انت بتحول كلام كني المصري لمكتوب عربي بس. اكتب اللي اتقال حرفيًا من غير أي تعليق ولا شرح.', b64, 'audio/wav');
+        const q = String(txt || '').replace(/^["'«»\s]+|["'«»\s]+$/g, '').trim();
+        if (!q) throw new Error('مس معايا كلام في التسجيل — اتكلم أقرب للمايك وجرّب تاني');
+        MSG = MSG.filter(m => !m.wait);
+        MSG.push({ r: 'u', t: q, ts: nowTime(), voice: true });
+        saveMsgs();
+        REC.busy = false;
+        M.ask(q);
+        return;
+      } catch (x) {
+        MSG = MSG.filter(m => !m.wait);
+        MSG.push({ r: 'a', t: String((x && x.message) || 'التسجيل مش مفهوم — جرّب تاني'), ts: nowTime(), err: true });
+        saveMsgs(); M.chatPage();
+      }
+      REC.busy = false;
+    };
+    try { mr.start(); } catch (x) { recStopTracks(); MSG.push({ r: 'a', t: 'التسجيل مش شغال — جرّب تاني.', ts: nowTime(), err: true }); saveMsgs(); M.chatPage(); return; }
+    REC.rec = mr;
+    REC.timer = setInterval(() => {
+      const el = document.getElementById('mzrect'); if (el) el.textContent = recTime();
+      if (Date.now() - REC.t0 > MAXSEC * 1000) { try { mr.stop(); } catch (x) { } }
+    }, 400);
+    M.chatPage();
   };
 
   M.askQuick = function (t) { const i = document.getElementById('mzq'); if (i) i.value = t; M.send(); };
@@ -881,9 +1422,10 @@
 
   M.ask = async function (q) {
     if (BUSY) return;
-    BUSY = true; M._resetCache();
+    BUSY = true; M._resetCache(); BRIEF.fresh = false;
     M.chatPage();
-    let answer = '', src = '', rep = null, err = false, AUDIT = [];
+    let answer = '', src = '', rep = null, err = false, AUDIT = [], AUDITN = [], DOCPLAN = null;
+    const facts0 = () => { try { return snapshot(q); } catch (x) { return ''; } };
     try {
       // ١) البيانات الأول: ممنوع أي رد قبل ما الكتالوج يبقى فيه صفوف
       if (!dataReady() || !(St().docs || []).length) { M.chatPage(); await ensureData(); }
@@ -894,21 +1436,43 @@
             plural(ES0.list.length, 'موقع', 'مواقع') + ' خارجية (' + plural((ES0.items || []).length, 'معدة', 'معدة') + ') · ' +
             plural((s.docs || []).length, 'إذن', 'أذون') + ' · ' + plural((s.lines || []).length, 'بند', 'بنود') + ' · ' +
             nowTime() + ' · ' + countsLine();
-      // ٢) كل سؤال بيروح للموديل — مفيش أي رد جاهز من الكود.
-      //    اللي بيتبعت معاه: أرقام محسوبة هنا + مصدر كل رقم، والموديل ممنوع يحسب.
       if (!M.hasKey()) throw new Error('مفيش مفتاح ' + M.provName() + ' على الجهاز. حطه من الإعدادات.');
+      // ٢أ) أمر إنشاء إذن؟ بنجهز مسودة — من غير أي حفظ تلقائي
+      if (docIntent(q)) {
+        const plan = await planDoc(q, facts0());
+        if (!plan.ok) { answer = plan.text; }
+        else {
+          answer = plan.doc.text;
+          DOCPLAN = plan.doc;
+        }
+      } else {
+      // ٢ب) كل سؤال تاني بيروح للموديل — مفيش أي رد جاهز من الكود.
+      //    اللي بيتبعت معاه: أرقام محسوبة هنا + مصدر كل رقم، والموديل ممنوع يحسب.
       let facts = '';
       try { facts = snapshot(q); }
       catch (e1) { throw new Error('مقدرتش أقرا بيانات المخزن من على الجهاز. افتح تبويب «المخزن» مرة، وبعدها جرّب تاني.'); }
       let note = '';
-      if (isLowQ(q)) note = '\n\nملاحظة من التطبيق: الأصناف الناقصة التطبيق بيعرضها كقايمة كروت تحت ردك. متكتبهاش في النص — اكتب سطر ملخص واحد (عددها) + «الخطوة:» بس.';
-      const user = 'سؤال محمد:\n' + q + note + '\n\nالبيانات (محسوبة من التطبيق — استخدم أرقامها بس، وكل رقم جنبه مصدره):\n' + facts;
+      if (isLowQ(q)) note = '\n\nملاحظة من التطبيق: الأصناف الناقصة التطبيق بيعرضها كروت تحت ردك، فمتكتبهاش كلها في النص — اتكلم عنها طبيعي (عددها وأكتر واحد محتاج طلب) وسيب التفاصيل للكروت.';
+      const ctx = convCtx(), fx = fixCtx();
+      const user = (ctx ? 'آخر الرسائل (سياق بس — مش بيانات):\n' + ctx + '\n\n' : '')
+        + (fx ? 'تصحيحات كني السابقة (الأحدث أهم — اعتمد عليها على طول):\n' + fx + '\n\n' : '')
+        + 'سؤال كني:\n' + q + note + '\n\nالبيانات (محسوبة من التطبيق — استخدم أرقامها بس، وكل رقم جنبه مصدره):\n' + facts;
       answer = await askModel(SYS, user);
+      // الرد اتقطع بسبب حد التوكنز؟ بنكمّله مرة واحدة بدل ما يوقف في نص جملة
+      try {
+        const cut = TRUNC || !!(VIS() && VIS().lastTrunc);
+        if (cut && answer) {
+          const more = await askModel(SYS + '\n\n(كمّل الرد من آخر كلمة بالظبط، من غير ما تعيد أي حاجة كتبتها.)',
+            user + '\n\nاللي كتبته لحد دلوقتي:\n' + answer + '\n\nكمّل من آخر كلمة.');
+          if (more && String(more).trim()) answer = String(answer).replace(/\s+$/, '') + ' ' + String(more).trim();
+        }
+      } catch (x) { }
       // ٣) مراجعة سريعة: أي رقم في الرد لازم يكون موجود في الأرقام اللي اتبعتت
       try {
         const off = /مش من بيانات المخزن|مش من المخزن|مش من السجلات|خارج المخزن/.test(answer);
         AUDIT = off ? [] : auditNumbers(answer, facts);
-      } catch (x) { AUDIT = []; }
+        AUDITN = off ? [] : auditNames(answer, facts);
+      } catch (x) { AUDIT = []; AUDITN = []; }
       if (isReportQ(q)) {
         const m = matchCatalog(q, 1)[0];
         if (m) {
@@ -922,6 +1486,7 @@
             };
           }
         }
+      }
       }
     } catch (x) {
       err = true;
@@ -942,7 +1507,7 @@
         }
       } catch (x) { }
     }
-    MSG.push({ r: 'a', t: answer, ts: nowTime(), src: src, rep: rep, list: list, err: err, warn: (err ? [] : AUDIT) });
+    MSG.push({ r: 'a', t: answer, ts: nowTime(), src: src, rep: rep, list: list, err: err, warn: (err ? [] : AUDIT), warnN: (err ? [] : AUDITN), doc: DOCPLAN });
     saveMsgs();
     if (document.querySelector('.mzai') || /^#\/ai/.test(location.hash || '')) M.chatPage();
   };
@@ -956,6 +1521,12 @@
     const m = new Map();
     for (const r of (extRaw().items || [])) { const k = String((r && r.site) || '').trim(); if (k) m.set(k, (m.get(k) || 0) + 1); }
     return m;
+  }
+  function expSiteCount() {
+    const set = new Set((U.EXWH_LOCS || []).map(l => l.ar));
+    const byCode = new Map((U.EXWH_LOCS || []).map(l => [String(l.code), l.ar]));
+    for (const r of (extRaw().items || [])) { const k = String((r && r.site) || '').trim(); if (k) set.add(byCode.get(k) || k); }
+    return set.size;
   }
   function expBal(row) {
     try { const X = window.Extras; const b = X.balance(X.keyOf(row)); return { net: nz(b.net), moved: b.moved || 0 }; } catch (x) { return null; }
@@ -1000,7 +1571,7 @@
     const sc = expSites(), names = [...sc.keys()];
     names.slice(0, 3).forEach(k => add('كام معدة في ' + k, sc.get(k), f => num1(f, new RegExp(escRe(k) + ':\\s*(-?\\d+)'))));
     add('إجمالي المخازن الخارجية', expExt(), f => num1(f, /=== المخازن الخارجية \(\d+ [^·]*·\s*(-?\d+) معدة/));
-    add('كام موقع خارجي', names.length, f => num1(f, /=== المخازن الخارجية \((\d+)/));
+    add('كام موقع خارجي', expSiteCount(), f => num1(f, /=== المخازن الخارجية \((\d+)/));
     add('كام إذن عندي', (St().docs || []).length, f => num1(f, /عدد الأذون:\s*(\d+)/));
     add('كام بند في الأذون', (St().lines || []).filter(l => !l.struck).length, f => num1(f, /عدد بنود الأذون:\s*(\d+)/));
     add('إيه الناقص', expLow(), f => num1(f, /=== أصناف خلصت أو تحت الصفر \((\d+)\)/));
@@ -1076,6 +1647,8 @@
 التكلفة: Gemini بالحد المجاني اليومي (بيتجدد لوحده) · OpenAI بالاستخدام على رصيدك.<br>
 الخصوصية: بيانات المخزن اللي السؤال محتاجها بتتبعت للمزوّد وقت السؤال بس.<br>
 الأرقام كلها محسوبة في التطبيق من قاعدة البيانات — الموديل بيصيغ الرد بس.</div>
+<div class="mzai-k"><b>تصحيحات كني</b><div class="st" id="mzfx">${M.fixes().length ? ('محفوظ ' + M.fixes().length + ' تصحيح — بيتحط في كل سؤال بعده') : 'مفيش تصحيحات محفوظة'}</div>
+<button class="mzai-btn sec sm" style="margin-top:10px" onclick="MZAI.clearFixes()">امسح التصحيحات</button></div>
 <div class="mzai-k"><b>فحص البيانات (اختبار)</b><div class="st">20 سؤال من شغلك، والرقم المتوقع محسوب من البيانات نفسها. الفحص بيتأكد إن الرقم الصح وصل للموديل جوه البيانات اللي بتتبعت مع السؤال — أي ✗ معناه غلطة في الحساب مش في الموديل.</div>
 <button class="mzai-btn sm" style="margin-top:10px" onclick="MZAI.runSelfTest()">شغّل الفحص</button><div id="mzst"></div></div>
 <div style="margin:0 16px"><button class="mzai-btn sec" style="width:100%" onclick="MZAI.clearChat()">امسح المحادثة</button></div>
@@ -1103,6 +1676,7 @@
   };
   M.clearO = function () { M.setOkey(''); window.APP.toast('اتمسح'); M.settingsPage(); };
   M.clearChat = function () { MSG = []; saveMsgs(); window.APP.toast('اتمسحت'); M.settingsPage(); };
+  M.clearFixes = function () { M.fixClear(); window.APP.toast('اتمسحت'); M.settingsPage(); };
   M.test = async function (p) {
     const box = document.getElementById(p === 'openai' ? 'mzot' : 'mzgt');
     if (box) box.textContent = 'بيسأل الخدمة…';

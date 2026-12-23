@@ -125,10 +125,11 @@
   // يستخدم نفس مفتاح Gemini اللي على التليفون بدل ما نكتب عميل تاني.
   V.chat = async function (sys, user) {
     if (!V.keyOk()) throw new Error(V.keyErr());
-    const r = await gpost(() => ({
+    V.lastTrunc = false;
+    const r = await gpost(extra => ({
       systemInstruction: { parts: [{ text: String(sys || '') }] },
       contents: [{ role: 'user', parts: [{ text: String(user || '') }] }],
-      generationConfig: { temperature: 0.2, maxOutputTokens: 1200 }
+      generationConfig: Object.assign({ temperature: 0.2, maxOutputTokens: 1600 }, extra || {})
     }), 45000);
     if (!r.ok) {
       // بنمسك نص الرد كله: رسالة جوجل لوحدها مش بتقول لو الحد اليومي خلص (الحقيقة في details/quotaId)
@@ -139,12 +140,34 @@
     const j = await r.json();
     const c = (j.candidates || [])[0] || {};
     const t = (c.content || {}).parts;
-    const txt = t && t[0] ? String(t[0].text || '').trim() : '';
+    // كل الأجزاء (مش الأول بس) — عشان الرد ما يتقطعش لو جوجل قسمه
+    const txt = t ? t.map(x => String((x && x.text) || '')).join('').trim() : '';
+    V.lastTrunc = (c.finishReason === 'MAX_TOKENS');
     if (!txt) {
       const why = (c.finishReason === 'SAFETY' || (j.promptFeedback || {}).blockReason) ? 'الخدمة رفضت الرد على السؤال ده' : 'الرد فاضي';
       const er = new Error(why + ' — جرّب تاني'); er.status = 200; er.msg = ''; throw er;
     }
     return txt;
+  };
+  // v531: صوت — بنبعت الصوت لجوجل inline مع طلب تحويله لنص عربي
+  V.chatAudio = async function (sys, b64, mime) {
+    if (!V.keyOk()) throw new Error(V.keyErr());
+    const r = await gpost(extra => ({
+      systemInstruction: { parts: [{ text: String(sys || '') }] },
+      contents: [{ role: 'user', parts: [{ text: 'اكتب اللي بيتقال في التسجيل ده بالعربي، نص بس من غير أي تعليق.' }, { inline_data: { mime_type: mime || 'audio/wav', data: String(b64 || '') } }] }],
+      generationConfig: Object.assign({ temperature: 0, maxOutputTokens: 400 }, extra || {})
+    }), 60000);
+    if (!r.ok) {
+      let raw = ''; try { raw = await r.text(); } catch (x) { }
+      let m = raw; try { const o = JSON.parse(raw); m = String(((o.error || {}).message || '')) + ' ' + JSON.stringify((o.error || {}).details || ''); } catch (x) { }
+      const er = new Error(V.errAr(r.status, m)); er.status = r.status; er.msg = m; throw er;
+    }
+    const j = await r.json();
+    const c = (j.candidates || [])[0] || {};
+    const t = (c.content || {}).parts;
+    const txt = t ? t.map(x => String((x && x.text) || '')).join('').trim() : '';
+    if (!txt) throw new Error('مس معايا كلام في التسجيل — جرّب تاني');
+    return txt.replace(/^["'«»\s]+|["'«»\s]+$/g, '');
   };
   V.askGemini = async function (dataUrl) {
     const b64 = dataUrl.split(',')[1];

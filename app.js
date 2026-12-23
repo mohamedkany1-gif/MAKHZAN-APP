@@ -1,5 +1,5 @@
 (function () {
-  window.APP_VER = 'v526';
+  window.APP_VER = 'v533';
   const e = U.e, app = document.getElementById('app');
   const S = { items: [], ids: [], docs: [], lines: [], settings: {}, F: null, filter: 'all', q: '', iq: '', itype: '', sq: '', tplOpen: false };
   const A = window.A = window.A || {};
@@ -1812,6 +1812,31 @@ ${qtyRow(l, i)}
     try { const i0 = document.getElementById('snsn'); if (i0 && SNS.q) { i0.focus(); } } catch (x) { }
   }
   A.snNo = () => { SNS.last = null; snPage(); };
+  // v529: MAKHZAN AI بيفتح مسودة إذن من الكلام — نفس مسار «إذن بالسريال» بالظبط، ومسودة مش محفوظة.
+  // ممنوع أي حفظ هنا: الحفظ زراره في شاشة الإذن بس.
+  A.aiDraft = function (type, loc, lines, site) {
+    const tp = String(type || 'delivery').split('.');
+    let t = tp[0];
+    if (t === 'extwh') t = 'extwh.' + (tp[1] || loc || ((U.EXWH_LOCS || [])[0] || {}).code || '');
+    const ls = (lines || []).map(l => Object.assign(blankLine(), {
+      description: l.description || l.name || '',
+      sn: l.sn || '',
+      pn: l.pn || '',
+      qty: Math.max(1, Math.min(999, parseInt(l.qty, 10) || 1))
+    })).filter(l => String(l.description || '').trim());
+    if (!ls.length) { toast('مفيش بنود في الأمر'); return; }
+    docForm(null, t, null).then(() => {
+      if (!S.F || !S.F.doc) return;
+      // الموقع بيروح خانة «الموقع» نفسها (زي ما بيعمل بإيده) — والعميل يفضل فاضي
+      if (site) S.F.doc.site = String(site);
+      // مسودة الشات بتحل محل أي مسودة قديمة لنفس النوع — البنود هي اللي في الأمر
+      S.F.lines = ls.concat([blankLine()]);
+      S.F.keep = true; renderForm(); Draft.touch();
+      const hh = '#/doc/new/' + t;
+      if (location.hash !== hh) { try { location.hash = hh; } catch (x) { } }
+      toast('مسودة إذن — راجعها واحفظها بنفسك');
+    }).catch(() => { });
+  };
   A.snPage = snPage;   // عشان الاختبار يقدر يرسم الشاشة من غير ما يفتحها من الأول
   // تسجيل صنف جديد بالرقم اللي اتقرا (باركود الشركة أو رقم مكتوب)
   // v431: الملصق بيرجع الاسم ورقم البارت في سطر واحد. الدالة دي بتفصلهم:
