@@ -407,7 +407,13 @@
   const phPut = (name, data) => { try { KV.put('ph:' + name, data); } catch (e) { } };
   const phGetOne = async name => { try { return await KV.get('ph:' + name); } catch (e) { return null; } };
   const enq = op => { const a = qGet().filter(x => !(x.t === op.t && x.id === op.id && x.op === op.op)); a.push(op); qSet(a); };
-  const offFire = () => { try { window.dispatchEvent(new CustomEvent('offsave')); } catch (e) { } };
+  // v539: الرسالة لازم تعرف إيه اللي دخل الطابور — عشان الشاشة تفرّق بين شغل المستخدم وإعدادات داخلية
+  const offFire = (t, id) => {
+    let tt = t || '';
+    if (!tt) { try { const q = qGet() || []; if (q.length) tt = q[q.length - 1].t || ''; } catch (e) { } }
+    try { window.dispatchEvent(new CustomEvent('offsave', { detail: { t: tt, id: id || '' } })); } catch (e) { }
+  };
+  DB.qLen = () => { try { return (qGet() || []).length; } catch (x) { return 0; } };
   const cleanRow = r => {
     const o = Object.assign({}, r);
     delete o.img_inline; delete o.gallery; delete o.pend;
@@ -541,7 +547,6 @@
     lsW(OFFK, !!on);
     try { if (manual) { if (on) localStorage.setItem(OFMK, '1'); else localStorage.removeItem(OFMK); } } catch (x) { }
     if (!on) setTimeout(() => { DB.flush().catch(() => { }); }, 60);
-    offFire();
   };
   try { setInterval(() => { if (cloud && !DB.offline() && DB.pending()) DB.flush().catch(() => { }); }, 25000); } catch (e) { }
   // من غير أي زرار: الجهاز مش متصل → أوفلاين على طول؛ النت رجع → رفع الطابور

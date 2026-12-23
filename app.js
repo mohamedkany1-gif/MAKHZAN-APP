@@ -1,5 +1,5 @@
 (function () {
-  window.APP_VER = 'v538';
+  window.APP_VER = 'v539';
   const e = U.e, app = document.getElementById('app');
   const S = { items: [], ids: [], docs: [], lines: [], settings: {}, F: null, filter: 'all', q: '', iq: '', itype: '', sq: '', tplOpen: false };
   const A = window.A = window.A || {};
@@ -658,7 +658,7 @@
     }
   } catch (x) { }
   // الضغط على حرف الـ ك في الرئيسية: يقلب بين أونلاين وأوفلاين
-  let OFF_T = 0;
+  let OFF_T = 0, OFF_TOLD = false, PEND_TOLD = false;
   let NETT_LAST = 0;
   // تفويض الضغط: لو الأيقونة اتعاد رسمها، الضغطة توصل برضه
   try {
@@ -711,14 +711,20 @@
   };
   // النت رجع والسيرفر رد: نطفي الأوفلاين ونرفع الطابور — من غير أي رسالة على الشاشة
   window.addEventListener('offrecover', () => {
+    OFF_TOLD = false; PEND_TOLD = false;
     setTimeout(() => { try { DB.flush(true).catch(() => { }); } catch (x) { } }, 600);
     try { if (typeof route === 'function' && /^#\/(home|items)/.test(location.hash || '#/home')) route(); } catch (x) { }
   });
-  window.addEventListener('offsave', () => {
-    // v501: الرسالة بتظهر كل مرة الحفظ يروح للطابور — مش بس لما الجهاز يقول مفيش نت.
-    // (الشبكة الميتة والجهاز بيقول متصل كانت بتحفظ في صمت ومحمد مش عارف)
-    const n = Date.now(); if (n - OFF_T < 30000) return; OFF_T = n;
-    try { toast('اتحفظ على الموبايل · هيتسجل لما النت يرجع', 5000); } catch (x) { }
+  // v539: مفيش رسالة «اتحفظ» من غير حفظ حقيقي. إعدادات/كاش داخلي مش بيعدّوا.
+  // ولو في عناصر مستنية من قبل، بنقول الرقم مش إنها اتحفظت دلوقتي. ومرة واحدة في كل مرة يقطع النت.
+  window.addEventListener('offsave', e => {
+    const d = (e && e.detail) || {};
+    const t = String(d.t || '');
+    if (!t || t === 'settings' || t === 'app_kv') return;
+    if (OFF_TOLD) return;
+    OFF_TOLD = true;
+    const n = (typeof DB.qLen === 'function' ? DB.qLen() : 0) || 0;
+    try { toast(n > 1 ? ('محفوظ على الموبايل · ' + n + ' عنصر مستني الرفع') : 'محفوظ على الموبايل · هيترفع لما النت يرجع', 5000); } catch (x) { }
   });
   // أول ما البرنامج يفتح وهو مسجّل: بنرفع أي حاجة قديمة معلّقة لوحدنا من غير ما يدوس حاجة
   setTimeout(() => { try { if (window.DB && DB.flush && DB.user && !DB.offline()) DB.flush(true).catch(() => { }); } catch (x) { } }, 5000);
@@ -1850,7 +1856,7 @@ ${qtyRow(l, i)}
     } catch (x) { return { ok: false, why: String((x && x.message) || x) }; }
   };
 
-  A.aiDraft = function (type, loc, lines, site) {
+  A.aiDraft = function (type, loc, lines, site, no) {
     const tp = String(type || 'delivery').split('.');
     let t = tp[0];
     if (t === 'extwh') t = 'extwh.' + (tp[1] || loc || ((U.EXWH_LOCS || [])[0] || {}).code || '');
@@ -1864,6 +1870,17 @@ ${qtyRow(l, i)}
       if (!S.F || !S.F.doc) return;
       // الموقع بيروح خانة «الموقع» نفسها (زي ما بيعمل بإيده) — والعميل يفضل فاضي
       if (site) S.F.doc.site = String(site);
+      // v539: لو النوع المطلوب غير المسودة المفتوحة، بنحوّل المسودة للنوع الصح وبنحسب رقمه من جديد
+      // (كانت المسودة القديمة بتفضل بنوعها ورقمها — فكان ممكن رقم قديم يتسرّب لإذن تاني)
+      const wt = String(t).split('.'), wt0 = wt[0];
+      if (String(S.F.doc.doc_type || '') !== wt0 || String(S.F.doc.wo_type || '') !== String(wt[1] || '')) {
+        S.F.doc.doc_type = wt0;
+        S.F.doc.wo_type = (wt0 === 'wo' || wt0 === 'extwh') ? wt[1] : undefined;
+        S.F.doc.doc_no = suggestNo(wt0, S.F.doc.doc_year, wt[1]);
+        S.F.orig = [];
+      }
+      // v539: رقم الإذن اللي كني قاله بالكلام — يتكتب زي ما هو، مش الرقم المقترح
+      if (no) S.F.doc.doc_no = String(no);
       // مسودة الشات بتحل محل أي مسودة قديمة لنفس النوع — البنود هي اللي في الأمر
       // مسودة بأمر من غير أصناف: الشاشة بتفتح ببند فاضي بدل ما نقول «مفيش بنود»
       S.F.lines = ls.length ? ls.concat([blankLine()]) : [blankLine()];

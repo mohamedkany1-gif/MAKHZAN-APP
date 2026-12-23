@@ -815,6 +815,29 @@
     for (const k of DOC_KW) if (k[1].test(t)) return k[0];
     return '';
   }
+  // v539: رقم الإذن لو كني قاله بنفسه — بناخده زي ما هو، وممنوع نستبدله بالرقم المقترح
+  function docNoInQ(q) {
+    const t = U.norm(String(q || ''));
+    // «رقم الإذن 500» / «إذن رقم 500» / «إذن دخول رقم 500»
+    let m = t.match(/رقم\s*(?:ال)?(?:اذن|طلب|امر)?\s*[:#]?\s*(\d{1,6})/);
+    if (m && /رقم/.test(t)) {
+      // «رقم» لازم تكون قبل الرقم على طول — مش «رقم 2 بند»
+      const before = t.slice(Math.max(0, m.index - 12), m.index + m[0].length);
+      if (/رقم\s*[:#]?\s*\d{1,6}\s*$/.test(before)) return m[1];
+    }
+    // «اعمل إذن دخول 500» — الرقم في آخر الكلام (لو بعده صنف يبقى كمية، مش رقم)
+    m = t.match(/^(?:اعمل|اعملي|افتح|جهز|اعمله|اعملها)\s*(?:لي\s*)?(?:اذن|طلب|امر)\s+(?:دخول|صرف|مرتجع|تحويل|فك|عهد[ةه])?\s*(\d{1,6})\s*$/);
+    return m ? m[1] : '';
+  }
+  // الرقم مستخدم قبل كده لنفس النوع؟
+  function docNoUsed(type, no) {
+    try {
+      const base = String(type || '').split('.')[0];
+      const d = (St().docs || []).find(x => !x.deleted && String(x.doc_no) === String(no) && String(x.doc_type || '').split('.')[0] === base);
+      return d || null;
+    } catch (x) { return null; }
+  }
+  const docNoLine = (d) => d ? (' (موجود عندك: ' + ((U.DOC_TYPES[d.doc_type] || {}).ar || d.doc_type) + ' رقم ' + d.doc_no + (d.doc_date ? ' بتاريخ ' + String(d.doc_date).slice(0, 10) : '') + ')') : '';
   const DOC_SYS = [
     'مهمتك تحوّل كلام كني لأمر إنشاء إذن. رجّع JSON بس من غير أي كلام حواليه:',
     '{"text":"سطر أو اتنين بالعامية يطمنه على اللي فهمته","type":"delivery|entry|return|custody|site|disassembly|extwh|","site":"اسم الموقع لو اتذكر","lines":[{"name":"اسم الصنف زي ما كني كتبه بالظبط","qty":2,"serial":""}]}',
@@ -931,6 +954,7 @@
   async function planDoc(q, facts) {
     // ٠) السريال: بيتحل هنا من جدول السريالات — والاسم من الصنف المرتبط بيه، مش من كلامه.
     //    لو السريال مش مسجل: مفيش مسودة خالص، وبقول أقرب سريالات.
+    const dno = docNoInQ(q);
     const sns = serialsInQ(q);
     if (sns.length) {
       const hits = [], miss = [];
@@ -947,7 +971,7 @@
       return {
         ok: true,
         doc: {
-          type: type0, typeAr: ar0, site: site0, loc: loc0, customer: site0, lines: lines0,
+          type: type0, typeAr: ar0, site: site0, loc: loc0, customer: site0, lines: lines0, no: dno,
           text: 'جهزتلك مسودة ' + ar0 + ' — ' + (lines0[0].name || '') + ' بالسريال ' + lines0[0].sn + ' في خانة السريال' + (site0 ? '، والموقع ' + site0 : '') + '. راجعها واحفظها بنفسك.'
         }
       };
@@ -962,6 +986,10 @@
     const typeFromQ = docTypeFromQ(q);
     const type = (o && o.type && U.DOC_TYPES[o.type] && o.type !== 'extwh') ? o.type : (typeFromQ || (o && o.type === 'extwh' ? 'extwh' : ''));
     if (!type) return { ok: false, text: 'إذن إيه؟ صرف ولا دخول ولا مرتجع؟' };
+    if (dno) {
+      const used = docNoUsed(type, dno);
+      if (used) return { ok: false, text: 'رقم ' + dno + ' مستخدم قبل كده' + docNoLine(used) + '. أحطه برقم تاني ولا أسيبه زي ما هو؟' };
+    }
     const siteTxt = String((o && o.site) || '').trim();
     const ms = matchSites(siteTxt || q);
     const siteName = ms.length ? ms[0].site : '';
@@ -995,8 +1023,8 @@
       return {
         ok: true,
         doc: {
-          type: type, typeAr: ar1, site: siteName, loc: loc, customer: siteName, lines: [],
-          text: 'فتحتلك ' + ar1 + (siteName ? ' على ' + siteName : '') + ' — قولي الأصناف والكميات وأنا أحطهم، والحفظ بضغطة منك.'
+          type: type, typeAr: ar1, site: siteName, loc: loc, customer: siteName, lines: [], no: dno,
+          text: 'فتحتلك ' + ar1 + (dno ? ' رقم ' + dno : '') + (siteName ? ' على ' + siteName : '') + ' — قولي الأصناف والكميات وأنا أحطهم، والحفظ بضغطة منك.'
         }
       };
     }
@@ -1230,6 +1258,13 @@
 @keyframes mzaiPulse{0%,100%{box-shadow:0 0 0 0 rgba(180,35,24,.28)}50%{box-shadow:0 0 0 6px rgba(180,35,24,0)}}
 .mzai-rec{display:flex;align-items:center;gap:6px;font-size:11.5px;font-weight:700;color:#B42318;flex:none}
 .mzai-rec i{width:8px;height:8px;border-radius:50%;background:#DC2626;display:inline-block;animation:mzaiPulse 1.1s infinite}
+.mzai-recbar{gap:10px}
+.mzai-x{flex:none;width:34px;height:34px;border:1px solid #E1E6EE;border-radius:12px;background:#fff;color:#556070;font-size:15px;font-weight:700;line-height:1;display:flex;align-items:center;justify-content:center;font-family:inherit}
+.mzai-stop{flex:none;width:36px;height:36px;border:0;border-radius:12px;background:#FEE2E2;display:flex;align-items:center;justify-content:center;animation:mzaiPulse 1.1s infinite}
+.mzai-stop i{width:13px;height:13px;border-radius:3px;background:#DC2626;display:block}
+.mzai-wave{flex:1;display:flex;align-items:center;gap:2px;height:30px;direction:ltr;min-width:0;overflow:hidden}
+.mzai-wave i{flex:1;min-width:2px;background:#F59E0B;border-radius:2px;transition:height .09s linear}
+.mzai-t{flex:none;font-size:12.5px;font-weight:800;color:#0F1B2D;font-variant-numeric:tabular-nums}
 .mzai-u .mzai-vc{font-size:11px;color:#AEB9CC;margin-inline-end:5px}
 .mzai-send svg{width:18px;height:18px}
 .mzai-send[disabled]{opacity:.5}
@@ -1358,7 +1393,7 @@
     if (!d) return '';
     // السريال بيظهر في الكارت كمان، عشان كني يشوف إنه دخل خانته قبل ما يفتح الإذن
     const names = (d.lines || []).slice(0, 3).map(l => e(l.name) + ' ×' + e(String(l.qty)) + (l.sn ? ' · SN ' + e(l.sn) : '')).join(' · ') + ((d.lines || []).length > 3 ? ' …' : '');
-    return `<div class="mzai-doc"><div class="h">${e(d.typeAr)}${d.site ? ' · ' + e(d.site) : ''} · ${e(String((d.lines || []).length))} بند</div>
+    return `<div class="mzai-doc"><div class="h">${e(d.typeAr)}${d.no ? ' رقم ' + e(String(d.no)) : ''}${d.site ? ' · ' + e(d.site) : ''} · ${e(String((d.lines || []).length))} بند</div>
 <div class="l">${names}</div>
 <button class="mzai-btn" onclick="MZAI.openDraft(${idx})">افتح الإذن للمراجعة</button>
 <div class="n">مسودة مش محفوظة — الحفظ من شاشة الإذن بس</div></div>`;
@@ -1366,7 +1401,7 @@
   M.openDraft = i => {
     const m = MSG[i]; if (!m || !m.doc) return;
     const d = m.doc;
-    try { A.aiDraft(d.type, d.loc, d.lines, d.site); }
+    try { A.aiDraft(d.type, d.loc, d.lines, d.site, d.no); }
     catch (x) { try { window.APP.toast('مش قادر أفتح الإذن'); } catch (y) { } }
   };
 
@@ -1405,7 +1440,7 @@
 <div class="mzai-hd"><div><h1>MAKHZAN AI</h1><p>مساعد المخزن · ${e(prov)} · بيانات مخزنك</p></div><button class="mzai-gear" onclick="A.go('#/ai/settings')" aria-label="إعدادات">${IC.gear}</button></div>
 <div class="mzai-msgs" id="mzai-msgs">${body}</div>
 <div class="mzai-chips">${chips}</div>
-<div class="mzai-inp"><input id="mzq" placeholder="${REC.rec ? 'بسجل… اضغط المايك تاني عشان يبعت' : 'اسأل MAKHZAN AI...'}" autocomplete="off" enterkeyhint="send" oninput="MZAI._draft=this.value" onkeydown="if(event.key==='Enter'){event.preventDefault();MZAI.send()}">${REC.rec ? '<span class="mzai-rec"><i></i><span id="mzrect">' + recTime() + '</span></span>' : ''}<button class="mzai-mic${REC.rec ? ' rec' : ''}" onclick="MZAI.mic()" aria-label="مايك">${IC.mic}</button><button class="mzai-send" onclick="MZAI.send()" aria-label="ابعت">${IC.send}</button></div>
+${REC.mode ? recBar() : inpBar()}
 </div>`;
     // الكتابة مش بتضيع مع أي إعادة رسم: بناخد النص والتركيز قبل الرسم ونرجّعهم بعده
     const oldInp = document.getElementById('mzq');
@@ -1438,10 +1473,69 @@
   /* ================= إدخال صوتي ================= */
   // المايك بيسجل على التليفون، والصوت بيتحول WAV (عشان جوجل تقبله في كل الأجهزة)
   // وبعدها بيتحول نص عند جوجل، والنص بيدخل نفس مسار السؤال العادي بكل قواعده.
-  const REC = { rec: null, chunks: [], t0: 0, timer: null, stream: null, busy: false };
+  // v539: شريط تسجيل زي واتساب — مفيش إرسال تلقائي، الإرسال بس بضغطة السهم
+  const MIC = { MIN_MS: 800, WAVE: 22 };
+  const REC = { rec: null, chunks: [], t0: 0, timer: null, stream: null, busy: false, mode: '', blob: null, mime: '', dur: 0, discard: false, sendAfter: false, prep: null, txt: '' };
+  const WAVE = { ac: null, src: null, an: null, buf: null, tick: null };
   const MAXSEC = 60;
   const recTime = () => { const s0 = Math.floor((Date.now() - REC.t0) / 1000); return Math.floor(s0 / 60) + ':' + String(s0 % 60).padStart(2, '0'); };
   function recStopTracks() { try { (REC.stream || []).getTracks().forEach(t => t.stop()); } catch (x) { } REC.stream = null; }
+  // v539: الموجة بتتحرك من صوت المايك الحقيقي (تحليل RMS) — للعرض بس، مش بتوقف التسجيل
+  function waveStop() {
+    try { if (WAVE.tick) clearInterval(WAVE.tick); } catch (x) { }
+    WAVE.tick = null;
+    try { if (WAVE.ac && WAVE.ac.close) WAVE.ac.close(); } catch (x) { }
+    WAVE.ac = null; WAVE.src = null; WAVE.an = null; WAVE.buf = null;
+  }
+  function waveStart(stream) {
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      WAVE.ac = new AC();
+      WAVE.src = WAVE.ac.createMediaStreamSource(stream);
+      WAVE.an = WAVE.ac.createAnalyser();
+      WAVE.an.fftSize = 512; WAVE.an.smoothingTimeConstant = 0.6;
+      WAVE.src.connect(WAVE.an);
+      WAVE.buf = new Float32Array(WAVE.an.fftSize);
+      try { if (WAVE.ac.state === 'suspended') WAVE.ac.resume(); } catch (x) { }
+      WAVE.tick = setInterval(() => {
+        if (REC.mode !== 'rec') { waveStop(); return; }
+        let rms = 0;
+        try {
+          WAVE.an.getFloatTimeDomainData(WAVE.buf);
+          let sum = 0;
+          for (let i = 0; i < WAVE.buf.length; i++) sum += WAVE.buf[i] * WAVE.buf[i];
+          rms = Math.sqrt(sum / WAVE.buf.length);
+        } catch (x) { return; }
+        const el = document.getElementById('mzwave'); if (!el) return;
+        const bars = el.children;
+        const lvl = Math.min(1, rms * 9);
+        const ph = Date.now() / 170;
+        for (let i = 0; i < bars.length; i++) {
+          const base = 0.2 + Math.abs(Math.sin(ph + i * 0.7)) * 0.4;
+          const h = Math.max(0.12, Math.min(1, base * (0.4 + lvl)));
+          bars[i].style.height = Math.round(h * 100) + '%';
+        }
+      }, 100);
+    } catch (x) { }
+  }
+  const fmtDur = ms => { const t = Math.max(0, Math.round(ms / 1000)); return Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'); };
+  // شريط الكتابة العادي (نفس الشكل القديم بالحرف)
+  function inpBar() {
+    return `<div class="mzai-inp"><input id="mzq" placeholder="اسأل MAKHZAN AI..." autocomplete="off" enterkeyhint="send" oninput="MZAI._draft=this.value" onkeydown="if(event.key==='Enter'){event.preventDefault();MZAI.send()}"><button class="mzai-mic" onclick="MZAI.mic()" aria-label="مايك">` + IC.mic + `</button><button class="mzai-send" onclick="MZAI.send()" aria-label="ابعت">` + IC.send + `</button></div>`;
+  }
+  // الشريط اللي بيظهر مكان الكتابة وقت التسجيل / بعد الوقف
+  function recBar() {
+    const on = REC.mode === 'rec';
+    let bars = '';
+    for (let i = 0; i < MIC.WAVE; i++) bars += '<i style="height:' + (18 + ((i * 37) % 55)) + '%"></i>';
+    return '<div class="mzai-inp mzai-recbar">' +
+      '<button class="mzai-x" onclick="MZAI.micCancel()" aria-label="إلغاء التسجيل">✕</button>' +
+      (on ? '<button class="mzai-stop" onclick="MZAI.micStop()" aria-label="وقف التسجيل"><i></i></button>' : '') +
+      '<div class="mzai-wave" id="mzwave">' + bars + '</div>' +
+      '<span class="mzai-t" id="mzrect">' + (on ? recTime() : fmtDur(REC.dur)) + '</span>' +
+      '<button class="mzai-send" onclick="MZAI.micSend()" aria-label="ابعت التسجيل">' + IC.send + '</button></div>';
+  }
   async function wavB64(blob) {
     const ab = await blob.arrayBuffer();
     const AC = window.AudioContext || window.webkitAudioContext;
@@ -1469,9 +1563,41 @@
     for (let i = 0; i < out.length; i += CH) str += String.fromCharCode.apply(null, out.subarray(i, i + CH));
     return btoa(str);
   }
+  // v539: تحويل الصوت لنص — بيتشغل في الخلفية أول ما يوقف التسجيل عشان الإرسال يبقى سريع
+  async function transcribe(blob) {
+    const b64 = await wavB64(blob);
+    const v = VIS();
+    if (!v || !v.chatAudio) throw new Error('محرك الصوت لسه بيحمّل. جرّب تاني.');
+    const txt = await v.chatAudio('انت بتحول كلام كني المصري لمكتوب عربي بس. اكتب اللي اتقال حرفيًا من غير أي تعليق ولا شرح.', b64, 'audio/wav');
+    const q = String(txt || '').replace(/^["'«»\s]+|["'«»\s]+$/g, '').trim();
+    if (!q) throw new Error('مس معايا كلام في التسجيل — اتكلم أقرب للمايك وجرّب تاني');
+    return q;
+  }
+  // الإرسال — بيتنادى بس لما يدوس السهم
+  async function recSend() {
+    if (REC.busy || !REC.blob) return;
+    const blob = REC.blob, prep = REC.prep, ready = REC.txt;
+    REC.blob = null; REC.mode = ''; REC.dur = 0; REC.prep = null; REC.txt = '';
+    REC.busy = true;
+    if (!ready) { MSG.push({ r: 'a', t: 'بسمع التسجيل…', ts: nowTime(), wait: true }); saveMsgs(); M.chatPage(); }
+    try {
+      const q = ready || (prep ? await prep : await transcribe(blob));
+      MSG = MSG.filter(m => !m.wait);
+      MSG.push({ r: 'u', t: q, ts: nowTime(), voice: true });
+      saveMsgs();
+      REC.busy = false;
+      M.ask(q);
+      return;
+    } catch (x) {
+      MSG = MSG.filter(m => !m.wait);
+      MSG.push({ r: 'a', t: String((x && x.message) || 'التسجيل مش مفهوم — جرّب تاني'), ts: nowTime(), err: true });
+      saveMsgs(); M.chatPage();
+    }
+    REC.busy = false;
+  }
   M.mic = async function () {
     if (REC.busy) return;
-    if (REC.rec) { try { REC.rec.stop(); } catch (x) { } return; }
+    if (REC.mode) return;                 // v539: أثناء التسجيل أو بعده المايك مالوش لازمة
     if (!M.hasKey()) { MSG.push({ r: 'a', t: 'مفيش مفتاح ' + M.provName() + ' على الجهاز. حطه من الإعدادات الأول.', ts: nowTime(), err: true }); saveMsgs(); M.chatPage(); return; }
     if (M.offline()) { MSG.push({ r: 'a', t: 'المايك بيسجل عادي، بس النداء محتاج نت. رجّع النت وجرّب تاني.', ts: nowTime(), err: true }); saveMsgs(); M.chatPage(); return; }
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
@@ -1492,50 +1618,69 @@
       saveMsgs(); M.chatPage(); return;
     }
     REC.stream = stream; REC.chunks = []; REC.t0 = Date.now();
+    REC.discard = false; REC.sendAfter = false; REC.blob = null; REC.dur = 0;
     let mime = '';
     ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg'].some(m => { if (window.MediaRecorder && MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(m)) { mime = m; return true; } return false; });
     let mr;
     try { mr = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream); }
     catch (x) { recStopTracks(); MSG.push({ r: 'a', t: 'التسجيل مش شغال على المتصفح ده. جرّب من كروم.', ts: nowTime(), err: true }); saveMsgs(); M.chatPage(); return; }
     mr.ondataavailable = e => { if (e.data && e.data.size) REC.chunks.push(e.data); };
-    mr.onstop = async () => {
+    mr.onstop = () => {
       clearInterval(REC.timer); REC.timer = null;
-      const secs = Math.round((Date.now() - REC.t0) / 1000);
+      waveStop();
+      const dur = Date.now() - REC.t0;
       recStopTracks(); REC.rec = null;
       const blob = new Blob(REC.chunks, { type: mime || 'audio/webm' });
       REC.chunks = [];
-      M.chatPage();
-      if (secs < 1 || !blob.size) { MSG.push({ r: 'a', t: 'التسجيل قصير أوي — دوس المايك واتكلم، وبعدين دوس تاني.', ts: nowTime(), err: true }); saveMsgs(); M.chatPage(); return; }
-      if (blob.size > 8 * 1024 * 1024) { MSG.push({ r: 'a', t: 'التسجيل كبير أوي — خليه أقل من دقيقة وجرّب تاني.', ts: nowTime(), err: true }); saveMsgs(); M.chatPage(); return; }
-      REC.busy = true;
-      MSG.push({ r: 'a', t: 'بسمع التسجيل…', ts: nowTime(), wait: true }); saveMsgs(); M.chatPage();
-      try {
-        const b64 = await wavB64(blob);
-        const v = VIS();
-        if (!v || !v.chatAudio) throw new Error('محرك الصوت لسه بيحمّل. جرّب تاني.');
-        const txt = await v.chatAudio('انت بتحول كلام كني المصري لمكتوب عربي بس. اكتب اللي اتقال حرفيًا من غير أي تعليق ولا شرح.', b64, 'audio/wav');
-        const q = String(txt || '').replace(/^["'«»\s]+|["'«»\s]+$/g, '').trim();
-        if (!q) throw new Error('مس معايا كلام في التسجيل — اتكلم أقرب للمايك وجرّب تاني');
-        MSG = MSG.filter(m => !m.wait);
-        MSG.push({ r: 'u', t: q, ts: nowTime(), voice: true });
-        saveMsgs();
-        REC.busy = false;
-        M.ask(q);
-        return;
-      } catch (x) {
-        MSG = MSG.filter(m => !m.wait);
-        MSG.push({ r: 'a', t: String((x && x.message) || 'التسجيل مش مفهوم — جرّب تاني'), ts: nowTime(), err: true });
-        saveMsgs(); M.chatPage();
+      const discard = REC.discard, sendAfter = REC.sendAfter;
+      REC.discard = false; REC.sendAfter = false;
+      // X: مسح التسجيل خلاص
+      if (discard) { REC.mode = ''; REC.blob = null; REC.dur = 0; M.chatPage(); return; }
+      // قصير أوي أو فاضي: مفيش حاجة تتبعت
+      if (!blob.size || dur < MIC.MIN_MS) {
+        REC.mode = ''; REC.blob = null; REC.dur = 0;
+        MSG.push({ r: 'a', t: 'التسجيل قصير أوي — دوس المايك واتكلم شوية.', ts: nowTime(), err: true });
+        saveMsgs(); M.chatPage(); return;
       }
-      REC.busy = false;
+      if (blob.size > 8 * 1024 * 1024) {
+        REC.mode = ''; REC.blob = null; REC.dur = 0;
+        MSG.push({ r: 'a', t: 'التسجيل كبير أوي — خليه أقل من دقيقة وجرّب تاني.', ts: nowTime(), err: true });
+        saveMsgs(); M.chatPage(); return;
+      }
+      REC.blob = blob; REC.mime = mime || 'audio/webm'; REC.dur = dur;
+      if (sendAfter) { recSend(); return; }   // السهم اتضغط وهو بيسجل
+      REC.mode = 'ready';                     // وقف من غير إرسال: التسجيل مستني في الشريط
+      REC.txt = ''; REC.prep = null;
+      M.chatPage();
+      // نبدأ التحويل بدل ما نستنى: أول ما يدوس السهم النص يبقى جاهز
+      REC.prep = transcribe(blob).then(t => { REC.txt = t; return t; });
+      try { REC.prep.catch(() => { }); } catch (x) { }
     };
     try { mr.start(); } catch (x) { recStopTracks(); MSG.push({ r: 'a', t: 'التسجيل مش شغال — جرّب تاني.', ts: nowTime(), err: true }); saveMsgs(); M.chatPage(); return; }
-    REC.rec = mr;
+    REC.rec = mr; REC.mode = 'rec';
+    waveStart(stream);
     REC.timer = setInterval(() => {
-      const el = document.getElementById('mzrect'); if (el) el.textContent = recTime();
-      if (Date.now() - REC.t0 > MAXSEC * 1000) { try { mr.stop(); } catch (x) { } }
+      const el = document.getElementById('mzrect'); if (el && REC.mode === 'rec') el.textContent = recTime();
+      if (Date.now() - REC.t0 > MAXSEC * 1000) M.micStop();
     }, 400);
     M.chatPage();
+  };
+  // المربع الأحمر: يوقف التسجيل ويسيبه في الشريط، مش بيبعت
+  M.micStop = function () {
+    if (REC.mode !== 'rec' || !REC.rec) return;
+    REC.discard = false; REC.sendAfter = false;
+    try { REC.rec.stop(); } catch (x) { }
+  };
+  // X: يلغي ويمسح التسجيل
+  M.micCancel = function () {
+    if (REC.mode === 'rec' && REC.rec) { REC.discard = true; try { REC.rec.stop(); } catch (x) { } return; }
+    REC.mode = ''; REC.blob = null; REC.dur = 0;
+    M.chatPage();
+  };
+  // السهم: يبعت (لو لسه بيسجل بيوقف ويبعت، لو واقف بيبعت اللي متسجل)
+  M.micSend = function () {
+    if (REC.mode === 'rec' && REC.rec) { REC.sendAfter = true; try { REC.rec.stop(); } catch (x) { } return; }
+    if (REC.mode === 'ready') recSend();
   };
 
   M.askQuick = function (t) { const i = document.getElementById('mzq'); if (i) i.value = t; M.send(); };
@@ -1680,7 +1825,7 @@
           d = {
             type: t0, typeAr: (U.DOC_TYPES[t0] || {}).ar || t0, site: site0,
             loc: site0 ? (((U.EXWH_LOCS || []).find(l => l.ar === site0) || {}).code || '') : '',
-            customer: site0, lines: []
+            customer: site0, lines: [], no: docNoInQ(q)
           };
         }
         DOCPLAN = d;
@@ -1781,7 +1926,7 @@
     // «اعمل إذن» = نفّذ: شاشة الإذن بتفتح على طول ومتعبّية باللي الكود عرفه. الحفظ لسه بضغطته.
     if (DOCPLAN) {
       LASTDOC = DOCPLAN;
-      try { A.aiDraft(DOCPLAN.type, DOCPLAN.loc, DOCPLAN.lines, DOCPLAN.site); } catch (x) { }
+      try { A.aiDraft(DOCPLAN.type, DOCPLAN.loc, DOCPLAN.lines, DOCPLAN.site, DOCPLAN.no); } catch (x) { }
     }
     if (document.querySelector('.mzai') || /^#\/ai/.test(location.hash || '')) M.chatPage();
   };
