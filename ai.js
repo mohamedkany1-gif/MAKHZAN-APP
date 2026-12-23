@@ -771,6 +771,29 @@
   // الكود بيكشف نية إنشاء الإذن ويحدد النوع من الكلمات، والموديل بيرجّع JSON منظم،
   // والأصناف والأرقام بتتحل هنا من المطابقة — مش من الموديل. ومفيش أي حفظ تلقائي.
   const DOC_VERB = /(طلع|اطلع|اعمل|اعملي|سجل|سجللي|جهز|جهزلي|حضر|اضف|ضيف|انشي|انشئ|ابدأ)/;
+  // «انت اللي تعمل» · «انت اعملها» · «لا عايز تعمل بنفسك» · «ساعدني هنا» = أمر تنفيذ للمساعد نفسه
+  const DOIT = /(انت|انتي|انتو)\s*(اللي\s*)?(اللي\s*)?(تعملها|تعمله|تعمل|تنفذها|تنفذ|تكتبها|تجيبها|تظبطها)|اعملها\s*انت|انت\s*(اعمل|اعملها|نفذ)|عايزك\s*تعمل|مش\s*عايز\s*(اعمل|أعمل|اعملها)|لا\s*عايز\s*تعمل\s*بنفسك|مش\s*هعملها|مش\s*هعمله|ساعدني\s*هنا|انت\s*اللي\s*تعمل/;
+  const doItIntent = q => DOIT.test(U.norm(String(q || '')));
+  // لو فيه إذن مفتوح فاضي وكني كتب صنف وكمية بس («2 فلوسويتش» · «ضيف فلوسويتش»)
+  // بنحطهم في نفس الإذن بدل ما نبعت السؤال للموديل ونرد كلام
+  let FILLRES = null;
+  function fillDraft(q) {
+    try {
+      if (!LASTDOC || (LASTDOC.lines || []).length) return false;
+      const t = U.norm(String(q || ''));
+      const toks = t.trim().split(/\s+/).filter(Boolean);
+      const fillish = /(ضيف|اضف|حط|زود|عايز|هات)/.test(t) || /\d/.test(String(q || ''));
+      if (toks.length > 5 || !fillish) return false;
+      const mt = matchCatalog(q, 1);
+      if (!mt.length || mt[0].sc < 3) return false;
+      const c = mt[0].c, qn = qtyInQ(q, []);
+      LASTDOC.lines = [{ name: c.name, description: c.name, sn: '', pn: c.row.part_no || '', qty: qn }];
+      FILLRES = { doc: LASTDOC, text: 'حطيت ' + c.name + ' ×' + qn + ' في ' + LASTDOC.typeAr + '. راجعه واحفظ.' };
+      return true;
+    } catch (x) { return false; }
+  }
+  // ممنوعات الرفض: لو الموديل كتبها بنستبدل الرد بتنفيذ حقيقي
+  const REFUSE = /(صلاحياتي|مش\s*من\s*صلاحيت|النظام\s*(هنا\s*)?مانع|مانعي|انت\s*(اللي\s*)?تنفذ|افتح\s*انت|انت\s*اللي\s*تعمل|أطلعك\s*البيانات|ادخل\s*البنود\s*بنفسك)/;
   const DOC_NOUN = /(اذن|إذن|ورقه|ورقة)/;
   function docIntent(q) {
     const t = U.norm(String(q || ''));
@@ -973,7 +996,7 @@
         ok: true,
         doc: {
           type: type, typeAr: ar1, site: siteName, loc: loc, customer: siteName, lines: [],
-          text: 'فتحتلك ' + ar1 + (siteName ? ' على ' + siteName : '') + ' — حط الأصناف والكميات من الشاشة واحفظ.'
+          text: 'فتحتلك ' + ar1 + (siteName ? ' على ' + siteName : '') + ' — قولي الأصناف والكميات وأنا أحطهم، والحفظ بضغطة منك.'
         }
       };
     }
@@ -1022,7 +1045,8 @@
     '- الأرقام بالأرقام (12 مش اثنا عشر)، والأصناف بأسمائها الإنجليزية زي ما هي في البيانات، وكل رقم جنبه مصدره باختصار بين قوسين.',
     '- ممنوع تمامًا: «بالتأكيد»، «أهلاً»، «تفضل»، «إليك»، «بناءً على البيانات»، «أتمنى»، «لا تتردد»، «من الجدير بالذكر»، «بشكل عام»، «فيما يخص»، «يمكنك»، «يجب عليك»، «يسعدني».',
     '- ممنوع الفقرات الطويلة والنقاط المتعددة والتلخيص للي قلته.',
-    '- ممنوع تقول إنك عملت أو عدّلت إذن — انت بتقرا وتشرح بس. (أمر الإذن الكود بينفذه ويفتح الشاشة.)',
+    '- أمر الإذن («اعمل إذن» · «انت اعملها» · «لا عايز تعمل بنفسك») = الكود بيفتح الشاشة ويعبيها. متقولش إنك مش قادر ولا إن ده مش من صلاحياتك.',
+    '- ممنوع تمامًا: «صلاحياتي» · «مش من صلاحياتي» · «النظام مانع» · «افتح أنت الشاشة» · «ادخل البنود بنفسك» · «أنا أطلعك البيانات وأنت تنفذ». كني هو المدير، والتنفيذ شغلنا.',
     '',
     'الطول والتركيز (كني بيقرف من الكلام الكتير):',
     '- سطر أو اتنين. ٣ جمل بحد أقصى، إلا لو السؤال قايمة صريحة (الناقص/التقرير/العهدة).',
@@ -1156,6 +1180,7 @@
   function loadMsgs() { try { const a = JSON.parse(localStorage.getItem(LS.chat) || '[]'); return Array.isArray(a) ? a.slice(-24) : []; } catch (x) { return []; } }
   function saveMsgs() { try { localStorage.setItem(LS.chat, JSON.stringify(MSG.slice(-24))); } catch (x) { } }
   let BUSY = false, ERRTXT = '';
+  let LASTDOC = null;   // اخر اذن جهزه المساعد — «انت اعملها» بيرجع يفتحه
 
   /* ================= الشكل (CSS) ================= */
   const CSS = `
@@ -1456,7 +1481,14 @@
     try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
     catch (x) {
       const denied = /NotAllowed|Permission|Security/i.test(String((x && (x.name || x.message)) || ''));
-      MSG.push({ r: 'a', t: denied ? 'المايك مرفوض من المتصفح. افتح إعدادات المتصفح (أو إعدادات التليفون) واسمح للموقع بالمايك، وبعدها جرّب تاني.' : 'مش قادر أفتح المايك. اتأكد إن مفيش تطبيق تاني بيستخدمه وجرّب تاني.', ts: nowTime(), err: true });
+      // جوه تطبيق الأندرويد (Capacitor/WebView): الرسالة لازم تقول إعدادات التطبيق، مش المتصفح
+      let inApp = false;
+      try { inApp = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()) || /; wv\)/.test(String(navigator.userAgent || '')); } catch (e) { }
+      MSG.push({ r: 'a', t: denied
+        ? (inApp
+          ? 'المايك مش مسموح للتطبيق. افتح إعدادات التليفون ← التطبيقات ← MAKHZAN ← الأذونات ← الميكروفون واسمح، وبعدها جرّب تاني. ولو «الميكروفون» مش موجود في القايمة خالص، يبقى التطبيق نفسه محتاج تحديث.'
+          : 'المايك مرفوض من المتصفح. افتح إعدادات المتصفح (أو إعدادات التليفون) واسمح للموقع بالمايك، وبعدها جرّب تاني.')
+        : 'مش قادر أفتح المايك. اتأكد إن مفيش تطبيق تاني بيستخدمه وجرّب تاني.', ts: nowTime(), err: true });
       saveMsgs(); M.chatPage(); return;
     }
     REC.stream = stream; REC.chunks = []; REC.t0 = Date.now();
@@ -1523,11 +1555,109 @@
     M.ask(t);
   };
 
+  /* ================= أوامر التنفيذ العامة ================= */
+  // كني طلب «يعمل كل حاجة»: أي أمر ليه فعل واضح في التطبيق بيتنفذ هنا بالكود —
+  // بنفتح الشاشة أو بنعبّي الإذن المفتوح، والحفظ بس هو اللي بضغطته.
+  function findExt(name, site) {
+    const key = U.norm(String(name || '').replace(/["'«»]/g, '').trim());
+    if (!key) return null;
+    const all = extRaw().items || [];
+    const pool = site ? all.filter(x => U.norm(String(x.site || '')).indexOf(U.norm(site)) >= 0) : all;
+    let best = null, bestSc = 0;
+    for (const x of (pool.length ? pool : all)) {
+      const nm = U.norm(String(x.name_ar || x.name_en || ''));
+      if (!nm) continue;
+      let sc = 0;
+      if (nm === key) sc = 5;
+      else if (nm.indexOf(key) >= 0) sc = 4;
+      else if (key.indexOf(nm) >= 0) sc = 3;
+      else { let b = 0; nm.split(/\s+/).forEach(w => { const s2 = triSim(key, w); if (s2 > b) b = s2; }); if (b >= 0.45) sc = 2; }
+      if (sc > bestSc) { bestSc = sc; best = x; }
+    }
+    return bestSc >= 2 ? best : null;
+  }
+
+  function act(q) {
+    try {
+      const raw = String(q || ''), t = U.norm(raw);
+      const words = t.split(/\s+/).filter(Boolean);
+      // ١) فتح شاشة
+      const SCREENS = [
+        [/جرد/, '#/jard', 'الجرد'],
+        [/سجل الحركات|تقرير الحركة|تقرير المخزن/, '#/report', 'سجل الحركات'],
+        [/العهد[ةه]?|المتأخر[ةه]/, '#/overdue', 'العهدة'],
+        [/الاذون|العمليات/, '#/docs', 'الأذون'],
+        [/الرفوف/, '#/shelves', 'الرفوف'],
+        [/الاشكال|بالشكل/, '#/shapes', 'بالشكل'],
+        [/الخارجي|المخازن الخارجية/, '#/ext', 'الخارجي'],
+        [/المخزن الرئيسي|تبويب المخزن/, '#/items', 'المخزن'],
+        [/الرئيسي[ةه]|تبويب الرئيسي/, '#/home', 'الرئيسية'],
+        [/حسابي|الاعدادات|الضبط/, '#/settings', 'حسابي'],
+      ];
+      const openVerb = /(افتح|افتحلي|وريني|روح|خدني|اعرض|عرض|وديني|يلا بينا|ادخل)/.test(t);
+      if (openVerb || words.length <= 2) {
+        for (const sc of SCREENS) if (sc[0].test(t)) { A.go(sc[1]); return { text: 'فتحتلك ' + sc[2] + '.' }; }
+      }
+      // ٢) استلام/صرف كمية في الخارجي
+      if (/خارجي|نسر|صقر|كينيا/.test(t)) {
+        const mv = t.match(/(استلم|استلام|صرف|اصرف|اخرج)\s*(\d{1,4})?\s*(?:من\s+)?(.+?)(?:\s+(?:في|فى|على)\s+(.+))?$/);
+        if (mv) {
+          const dir = /صرف|اصرف|اخرج/.test(mv[1]) ? 'delivery' : 'entry';
+          const qn = Math.max(1, parseInt(mv[2], 10) || 1);
+          const it = findExt(mv[3], (mv[4] || '').trim());
+          if (it) {
+            A.exMoveId(it.id, dir, qn);
+            return { text: 'فتحتلك ' + (dir === 'delivery' ? 'صرف' : 'استلام') + ' ' + String(it.name_ar || it.name_en || '') + ' بكيمة ' + qn + ' — دوس حفظ.' };
+          }
+        }
+      }
+      // ٣) تعديل بيانات معدة خارجية
+      if (/بيانات/.test(t) && /(عدل|عدّل|غير|غيّر)/.test(t)) {
+        const nm = t.replace(/(عدل|عدّل|غير|غيّر|بيانات|البيانات|معدة|المعدة|صنف|الصنف|الاسم|اسم|الرف|رف|الوصف|وصف|العدد|عدد|السيريال|سيريال)/g, ' ').trim();
+        const it = findExt(nm, '');
+        if (it) { A.exItemEdit(it.id); return { text: 'فتحتلك بيانات ' + String(it.name_ar || it.name_en || '') + ' — قولي اللي يتغيّر وأنا أعدّله، والحفظ بضغطة منك.' }; }
+      }
+      // ٤) بند في الإذن المفتوح: إضافة / حذف / كمية
+      const add = t.match(/(?:ضيف|اضف|حط|زود)\s+(?:بند\s+)?(\d{1,3})?\s*(.+)$/);
+      if (add && !/موقع|اذن/.test(t)) {
+        const mt = matchCatalog(add[2].trim(), 1);
+        if (mt.length && mt[0].sc >= 3) {
+          const r = A.aiLine('add', mt[0].c.name, parseInt(add[1], 10) || qtyInQ(raw, []));
+          if (r && r.ok) return { text: 'ضفت ' + mt[0].c.name + ' ×' + r.qty + ' في الإذن — راجعه واحفظ.' };
+          return { text: 'محتاج إذن مفتوح الأول — قولي «اعمل إذن دخول» وأنا أفتحه.' };
+        }
+      }
+      const nameOf = v => { try { const mt = matchCatalog(v, 1); return (mt.length && mt[0].sc >= 3) ? mt[0].c.name : v; } catch (x) { return v; } };
+      const del = t.match(/(?:شيل|امسح|احذف|الغي)\s+(?:بند\s+)?(.+)$/);
+      if (del && !/صنف|معد[ةه]|اذن/.test(t)) {
+        const r = A.aiLine('del', nameOf(del[1].trim()), 0);
+        if (r && r.ok) return { text: 'شلت ' + String(r.name || '') + ' من الإذن.' };
+        if (r && !r.ok && r.why === 'مفيش إذن مفتوح') return { text: 'مفيش إذن مفتوح دلوقتي — قولي «اعمل إذن» الأول.' };
+      }
+      const qm = t.match(/(?:خلي|عدل|غير)\s*(?:كمي[ةه]|عدد)\s+(.+?)\s*(?:=|تبقى|يبقى|لـ|ل|الى)?\s*(\d{1,3})\s*$/);
+      if (qm) {
+        const r = A.aiLine('qty', nameOf(qm[1].trim()), parseInt(qm[2], 10));
+        if (r && r.ok) return { text: 'خليت كمية ' + String(r.name || '') + ' = ' + r.qty + '.' };
+      }
+      // ٥) فتح كارت صنف
+      const op = t.match(/(?:افتح|وريني|اعرض|هات|فين|دور\s*علي|دور\s*على)\s*(?:كارت|كارت\s*صنف|صنف|معد[ةه])?\s*(.+)$/);
+      if (op) {
+        const mt = matchCatalog(op[1], 1);
+        if (mt.length && mt[0].sc >= 3) {
+          const c = mt[0].c, st = statsOf(c.row);
+          A.go((c.kind === 'eq' ? '#/equip/' : '#/item/') + c.id);
+          return { text: 'فتحت كارت ' + c.name + (st ? ' — رصيده ' + st.net : '') + '.' };
+        }
+      }
+    } catch (x) { }
+    return null;
+  }
+
   M.ask = async function (q) {
     if (BUSY) return;
     BUSY = true; M._resetCache(); BRIEF.fresh = false;
     M.chatPage();
-    let answer = '', src = '', rep = null, err = false, AUDIT = [], AUDITN = [], DOCPLAN = null;
+    let answer = '', src = '', rep = null, err = false, AUDIT = [], AUDITN = [], DOCPLAN = null, ACTR = null;
     const facts0 = () => { try { return snapshot(q); } catch (x) { return ''; } };
     try {
       // ١) البيانات الأول: ممنوع أي رد قبل ما الكتالوج يبقى فيه صفوف
@@ -1535,13 +1665,39 @@
       if (!dataReady()) throw new Error('مقدرتش أقرا المخزن من على الجهاز (' + countsLine() + '). افتح تبويب «المخزن» مرة والتطبيق على النت، وبعدها جرّب تاني.');
       const s = St(), ES0 = extSites();
       // سطر المصدر: الأعداد الحقيقية اللي اتقرت فعلًا (لو طلعت صفر يبقى فيه مشكلة تتحل، مش تتخفي)
-      src = 'المصدر: بيانات التطبيق · المخزن ' + plural(eqCount(), 'معدة', 'معدة') + ' · ' +
-            plural(ES0.list.length, 'موقع', 'مواقع') + ' خارجية (' + plural((ES0.items || []).length, 'معدة', 'معدة') + ') · ' +
-            plural((s.docs || []).length, 'إذن', 'أذون') + ' · ' + plural((s.lines || []).length, 'بند', 'بنود') + ' · ' +
-            nowTime() + ' · ' + countsLine();
+      // v537: السطر كان طويل ومليان تفاصيل تقنية (equip/items/cache) وشكله بيوحي بكود قديم
+      src = 'المصدر: بيانات التطبيق · ' + plural(eqCount(), 'معدة', 'معدة') + ' · ' +
+            plural(ES0.list.length, 'موقع', 'مواقع') + ' · ' +
+            plural((s.docs || []).length, 'إذن', 'أذون') + ' · ' + nowTime();
       if (!M.hasKey()) throw new Error('مفيش مفتاح ' + M.provName() + ' على الجهاز. حطه من الإعدادات.');
+      // ٢أ-٠) «انت اعملها» / «لا عايز تعمل بنفسك» = نفّذ انت: بنفتح الإذن ونعبّيه، مش نرد بصلاحيات
+      if (!docIntent(q) && doItIntent(q)) {
+        let d = LASTDOC;
+        if (!d) {
+          const lt = lastTopic();
+          const t0 = (lt && lt.kind === 'doc') ? lt.type : (docTypeFromQ(q) || 'entry');
+          const ms0 = matchSites(q), site0 = ms0.length ? ms0[0].site : '';
+          d = {
+            type: t0, typeAr: (U.DOC_TYPES[t0] || {}).ar || t0, site: site0,
+            loc: site0 ? (((U.EXWH_LOCS || []).find(l => l.ar === site0) || {}).code || '') : '',
+            customer: site0, lines: []
+          };
+        }
+        DOCPLAN = d;
+        answer = (d.lines && d.lines.length)
+          ? 'تمم يا كني — ' + d.typeAr + (d.site ? ' على ' + d.site : '') + ' جاهز ومتعبّي (' + plural(d.lines.length, 'بند', 'بنود') + '). راجعه واحفظ.'
+          : 'أنا بعبّي الإذن — قولي الصنف والكمية وأنا أحطهم في ' + d.typeAr + '.';
+      }
+      // ٢أ-١) الإذن مفتوح فاضي وكلامه قصير فيه صنف/كمية = بنكمل الإذن نفسه
+      else if (fillDraft(q)) {
+        DOCPLAN = FILLRES.doc; answer = FILLRES.text;
+      }
+      // ٢ب) أوامر التنفيذ العامة: شاشات، استلام/صرف خارجي، تعديل بيانات، بنود الإذن، فتح كارت
+      else if ((ACTR = act(q))) {
+        answer = ACTR.text;
+      }
       // ٢أ) أمر إنشاء إذن؟ بنجهز مسودة — من غير أي حفظ تلقائي
-      if (docIntent(q)) {
+      else if (docIntent(q)) {
         const plan = await planDoc(q, facts0());
         if (!plan.ok) { answer = plan.text; }
         else {
@@ -1574,6 +1730,12 @@
       } catch (x) { }
       // الرد بيتقصّر قبل أي حاجة: سطرين/٣ جمل، وسؤال واحد
       answer = shapeAnswer(answer, q);
+      // لو الموديل رد برفض/صلاحيات: بنستبدله بتنفيذ حقيقي بدل ما نسيبه يضايق كني
+      if (REFUSE.test(answer)) {
+        answer = LASTDOC
+          ? 'أنا بعملها — ' + LASTDOC.typeAr + ' مفتوح ومتعبّي. محتاج منك الحفظ بس.'
+          : 'أنا بعملها. قولي الإذن إيه (دخول/صرف) والأصناف، وأنا أجهزه وأفتحه.';
+      }
       // ٣) مراجعة سريعة: أي رقم في الرد لازم يكون موجود في الأرقام اللي اتبعتت
       try {
         const off = /مش من بيانات المخزن|مش من المخزن|مش من السجلات|خارج المخزن/.test(answer);
@@ -1617,7 +1779,10 @@
     MSG.push({ r: 'a', t: answer, ts: nowTime(), src: src, rep: rep, list: list, err: err, warn: (err ? [] : AUDIT), warnN: (err ? [] : AUDITN), doc: DOCPLAN });
     saveMsgs();
     // «اعمل إذن» = نفّذ: شاشة الإذن بتفتح على طول ومتعبّية باللي الكود عرفه. الحفظ لسه بضغطته.
-    if (DOCPLAN) { try { A.aiDraft(DOCPLAN.type, DOCPLAN.loc, DOCPLAN.lines, DOCPLAN.site); } catch (x) { } }
+    if (DOCPLAN) {
+      LASTDOC = DOCPLAN;
+      try { A.aiDraft(DOCPLAN.type, DOCPLAN.loc, DOCPLAN.lines, DOCPLAN.site); } catch (x) { }
+    }
     if (document.querySelector('.mzai') || /^#\/ai/.test(location.hash || '')) M.chatPage();
   };
 

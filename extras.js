@@ -1883,9 +1883,9 @@ ${jardPaper(false)}
 
   let QS = null;
   // شيت الكمية: استلام أو صرف، برقم كبير وأزرار + و −
-  function exQtySheet(id, type) {
+  function exQtySheet(id, type, qty) {
     const it = (exItems() || []).find(x => x.id === id); if (!it) return;
-    QS = { id: id, type: (type === 'delivery' ? 'delivery' : 'entry'), q: 1 };
+    QS = { id: id, type: (type === 'delivery' ? 'delivery' : 'entry'), q: Math.max(1, Math.min(99999, parseInt(qty, 10) || 1)) };
     const nm = it.name_ar || it.name_en || '';
     const net = exStock(id);
     const ph = it.photo_path ? `<img class=ph data-p="${e(it.photo_path)}" style="width:54px;height:54px;object-fit:contain;background:#fff;border-radius:12px;border:1px solid var(--line)">`
@@ -2472,7 +2472,7 @@ ${jardPaper(false)}
         : '<div class="eqi eqn">لا توجد صورة</div>';
     return `<div class=eqc data-s="${e(exHay(r))}" onclick="A.go('#/ext/item/${r.id}')">${im}<b>${e(r.name_ar || '')}${r.name_en ? ` - <bdi dir=ltr style="color:#6b7790;font-weight:600;font-size:13px;display:inline-block;max-width:100%">${e(r.name_en)}</bdi>` : ''}</b>${r.category ? `<div class=sm style="font-size:12px;color:#6b7790;margin-top:2px">${e(r.category)}</div>` : ''}${dimsOf(r) ? `<div dir=ltr style="font-size:11.5px;color:#6b7790;margin-top:2px;text-align:right;unicode-bidi:isolate">${e(dimsOf(r))}</div>` : ''}<div style="margin-top:6px">${b}</div><div class="acts2 exacts" style="margin:8px 0 0"><button class="btn sm" style="margin:0" onclick="event.stopPropagation();A.exMoveId('${r.id}','entry')">استلام</button><button class="btn sm sec" style="margin:0" onclick="event.stopPropagation();A.exMoveId('${r.id}','delivery')">صرف</button></div></div>`;
   };
-  A.exMoveId = (id, type) => { X.exMode = false; exQtySheet(id, type || 'entry'); };
+  A.exMoveId = (id, type, qty) => { X.exMode = false; exQtySheet(id, type || 'entry', qty); };
   // الحذف للمدير بس: أي حد مش أدمن (أو مش داخل بحساب) مش بيشوف الزرار ومش بيقدر ينفذ الحذف
   const ADM = () => !!DB.isAdmin;
   function exItemPage(id) {

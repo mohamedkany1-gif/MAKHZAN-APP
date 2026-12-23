@@ -1,5 +1,5 @@
 (function () {
-  window.APP_VER = 'v536';
+  window.APP_VER = 'v538';
   const e = U.e, app = document.getElementById('app');
   const S = { items: [], ids: [], docs: [], lines: [], settings: {}, F: null, filter: 'all', q: '', iq: '', itype: '', sq: '', tplOpen: false };
   const A = window.A = window.A || {};
@@ -1814,6 +1814,42 @@ ${qtyRow(l, i)}
   A.snNo = () => { SNS.last = null; snPage(); };
   // v529: MAKHZAN AI بيفتح مسودة إذن من الكلام — نفس مسار «إذن بالسريال» بالظبط، ومسودة مش محفوظة.
   // ممنوع أي حفظ هنا: الحفظ زراره في شاشة الإذن بس.
+  // v538: أوامر MAKHZAN AI على الإذن المفتوح — إضافة بند، حذف بند، تعديل كمية.
+  // الكود بينفذ والتغيير بيظهر في الشاشة على طول، والحفظ لسه بضغطة كني.
+  A.aiLine = function (op, name, qty) {
+    try {
+      if (!S.F || !S.F.lines) return { ok: false, why: 'مفيش إذن مفتوح' };
+      const nm = String(name || '').trim();
+      const qn = Math.max(1, Math.min(999, parseInt(qty, 10) || 1));
+      if (op === 'add') {
+        if (!nm) return { ok: false, why: 'مفيش اسم صنف' };
+        const l = blankLine();
+        l.description = nm; l.qty = qn;
+        const empty = S.F.lines.findIndex(x => !String(x.description || '').trim());
+        if (empty >= 0) S.F.lines[empty] = l; else S.F.lines.push(l);
+        if (!S.F.lines.some(x => !String(x.description || '').trim())) S.F.lines.push(blankLine());
+        renderForm(true); try { Draft.touch(); } catch (x) { }
+        return { ok: true, qty: qn, n: S.F.lines.filter(x => String(x.description || '').trim()).length };
+      }
+      const key = U.norm(nm);
+      let i = S.F.lines.findIndex(x => String(x.description || '').trim() && U.norm(x.description) === key);
+      if (i < 0) i = S.F.lines.findIndex(x => String(x.description || '').trim() && key && U.norm(x.description).indexOf(key) >= 0);
+      if (i < 0) return { ok: false, why: 'مفيش بند بالاسم ده في الإذن' };
+      if (op === 'qty') {
+        S.F.lines[i].qty = qn; renderForm(true); try { Draft.touch(); } catch (x) { }
+        return { ok: true, qty: qn, name: S.F.lines[i].description };
+      }
+      if (op === 'del') {
+        const n0 = S.F.lines[i].description;
+        S.F.lines.splice(i, 1);
+        if (!S.F.lines.length) S.F.lines.push(blankLine());
+        renderForm(true); try { Draft.touch(); } catch (x) { }
+        return { ok: true, name: n0 };
+      }
+      return { ok: false, why: 'أمر مش معروف' };
+    } catch (x) { return { ok: false, why: String((x && x.message) || x) }; }
+  };
+
   A.aiDraft = function (type, loc, lines, site) {
     const tp = String(type || 'delivery').split('.');
     let t = tp[0];
