@@ -1,5 +1,5 @@
 (function () {
-  window.APP_VER = 'v539';
+  window.APP_VER = 'v542';
   const e = U.e, app = document.getElementById('app');
   const S = { items: [], ids: [], docs: [], lines: [], settings: {}, F: null, filter: 'all', q: '', iq: '', itype: '', sq: '', tplOpen: false };
   const A = window.A = window.A || {};
@@ -1879,8 +1879,10 @@ ${qtyRow(l, i)}
         S.F.doc.doc_no = suggestNo(wt0, S.F.doc.doc_year, wt[1]);
         S.F.orig = [];
       }
-      // v539: رقم الإذن اللي كني قاله بالكلام — يتكتب زي ما هو، مش الرقم المقترح
+      // v539: رقم الإذن اللي كني قاله بالكلام — يتكتب زي ما هو، مش الرقم المقترح.
+      // ولو مفيش رقم في كلامه، الرقم بيتحسب من جديد للنوع الحالي (عشان رقم مسودة قديمة ما يتسرّبش)
       if (no) S.F.doc.doc_no = String(no);
+      else S.F.doc.doc_no = suggestNo(wt0, S.F.doc.doc_year, wt[1]);
       // مسودة الشات بتحل محل أي مسودة قديمة لنفس النوع — البنود هي اللي في الأمر
       // مسودة بأمر من غير أصناف: الشاشة بتفتح ببند فاضي بدل ما نقول «مفيش بنود»
       S.F.lines = ls.length ? ls.concat([blankLine()]) : [blankLine()];

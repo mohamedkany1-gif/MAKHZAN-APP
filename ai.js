@@ -777,6 +777,70 @@
   // لو فيه إذن مفتوح فاضي وكني كتب صنف وكمية بس («2 فلوسويتش» · «ضيف فلوسويتش»)
   // بنحطهم في نفس الإذن بدل ما نبعت السؤال للموديل ونرد كلام
   let FILLRES = null;
+  // v542: كلام الأصناف جوه أمر الإذن — بنشيل كلمات الأمر والمواقع ونسيب اسم الصنف
+  const DOC_STOP = /(?:اعمل|اعملي|افتح|جهز|اعمله|اعملها|عايز|عاوز|محتاج|بقولك|بقوله|بقول|لي|من فضلك|لو سمحت|اذن|إذن|دخول|صرف|مرتجع|ارجاع|امر|أمر|شراء|طلب|عهد[ةه]|تسليم|موقع|فك|تحويل|رقم|النهارده|النهاردة|دلوقتي|كام|قطعة|قطعه|شوية|شويه|يعني|طب)/g;
+  function docItemParts(q) {
+    let t = ' ' + U.norm(prepQ(q)) + ' ';
+    try { (extSites().list || []).forEach(x => { t = t.split(U.norm(x.site)).join(' '); }); } catch (e) { }
+    t = t.replace(DOC_STOP, ' ').replace(/\s+/g, ' ').trim();
+    if (!t) return [];
+    return t.split(/\s+و\s+|\s*،\s*|\s*,\s*|\s*\+\s*/).map(x => x.trim()).filter(x => x.length >= 2).slice(0, 6);
+  }
+  // المقاس لو اتقال («فلاتر 6 بوصة») — بيضيّق النتايج على نفس المقاس
+  function sizeInQ(q) {
+    const t = U.norm(String(q || ''));
+    const m = t.match(/(\d+(?:\.\d+)?)\s*(?:بوصه|بوصة|انش|إنش|inch)/);
+    return m ? m[1] : '';
+  }
+  function docItemSearch(part) {
+    const tries = [part];
+    if (/^لل/.test(part)) tries.push(part.replace(/^لل/, ''));
+    if (/^ال/.test(part)) tries.push(part.replace(/^ال/, ''));
+    if (/ات$/.test(part)) tries.push(part.replace(/ات$/, ''));
+    let best = [];
+    for (const t of tries) {
+      const h = matchCatalog(t, 12, 3);
+      if (h.length > best.length) best = h;
+      if (best.length >= 3) break;
+    }
+    return best;
+  }
+  // v542: كني بيتكلم عامية — بنشيل الحشو ونصلّح الأخطاء الشائعة والأرقام المكتوبة بالحروف قبل أي فهم
+  const NUMW = {
+    'خمسميه': 500, 'خمسمية': 500, 'خمسمائة': 500, 'ميتين': 200, 'مئتين': 200, 'ميه': 100, 'مية': 100, 'مائة': 100,
+    'تلتميه': 300, 'تلتمية': 300, 'اربعميه': 400, 'اربعمية': 400, 'ستميه': 600, 'ستمائة': 600,
+    'سبعميه': 700, 'سبعمائة': 700, 'تمنميه': 800, 'تمنمية': 800, 'تسعميه': 900, 'تسعمائة': 900,
+    'الف': 1000, 'ألف': 1000, 'عشرين': 20, 'تلاتين': 30, 'تلاتيين': 30, 'اربعين': 40, 'خمسين': 50,
+    'ستين': 60, 'سبعين': 70, 'تمانين': 80, 'تمنين': 80, 'تسعين': 90, 'عشره': 10, 'عشرة': 10,
+    'اتنين': 2, 'إتنين': 2, 'تلاته': 3, 'تلاتة': 3, 'اربعه': 4, 'اربعة': 4, 'خمسه': 5, 'خمسة': 5,
+    'سته': 6, 'ستة': 6, 'سبعه': 7, 'سبعة': 7, 'تمانيه': 8, 'تمانية': 8, 'تسعه': 9, 'تسعة': 9
+  };
+  const FILLERS = /(?:^|\s)(?:بقولك|بقوله|بقول|يعني|يعنى|طب|كده|كدا|بقي|بقه|خلاص|لو\s*سمحت|من\s*فضلك|يا\s*كني|يا\s*محمد|لو\s*تكرمت)(?=\s|$)/g;
+  function prepQ(q) {
+    let t = String(q == null ? '' : q);
+    if (!t.trim()) return '';
+    // أخطاء شائعة شفناها فعلاً في كلامه
+    t = t.replace(/(?:امر|أمر)\s*شرا(?![\u0600-\u06FF])/g, 'أمر شراء')
+         .replace(/طل\s*شرا(?![\u0600-\u06FF])/g, 'طلب شراء')
+         .replace(/امر\s*شغل(?![\u0600-\u06FF])/g, 'أمر شغل')
+         .replace(/اذن\s*دخول\s*دخول/g, 'اذن دخول')
+         .replace(/عهده(?![\u0600-\u06FF])/g, 'عهدة');
+    t = t.replace(FILLERS, ' ');
+    // أرقام بالحروف → أرقام
+    t = t.split(/(\s+)/).map(w => {
+      const k = U.norm(w);
+      return (Object.prototype.hasOwnProperty.call(NUMW, k) && w.trim()) ? String(NUMW[k]) : w;
+    }).join('');
+    return t.replace(/\s+/g, ' ').trim();
+  }
+  // كلام مش مفهوم؟ (كلمة واحدة أو نفس الكلمة متكررة)
+  function gibberish(t) {
+    const w = String(t || '').trim().split(/\s+/).filter(Boolean);
+    if (!w.length) return true;
+    if (w.length === 1 && w[0].length <= 6) return true;
+    const u = new Set(w.map(x => U.norm(x)));
+    return u.size === 1 && w.length >= 2;
+  }
   function fillDraft(q) {
     try {
       if (!LASTDOC || (LASTDOC.lines || []).length) return false;
@@ -797,12 +861,16 @@
   const DOC_NOUN = /(اذن|إذن|ورقه|ورقة)/;
   function docIntent(q) {
     const t = U.norm(String(q || ''));
+    // v542: «أمر شراء» / «طلب شراء» / «أمر شغل» أوامر إذن حتى من غير كلمة «إذن»
+    if (/(?:امر|أمر)\s*شرا|طلب\s*شرا|امر\s*شغل/.test(t)) return true;
     if (!DOC_NOUN.test(t)) return false;
     if (!DOC_VERB.test(t) && !/^(اذن|إذن)/.test(t.trim())) return false;
     return true;
   }
   const DOC_KW = [
     ['extwh', /مخزن خارجي|خارجي/],
+    ['pr', /شراء/],
+    ['wo', /امر شغل/],
     ['delivery', /صرف/],
     ['entry', /دخول|استلام|ادخال/],
     ['return', /مرتجع|ارجاع/],
@@ -976,65 +1044,58 @@
         }
       };
     }
-    let o = null;
-    try {
-      const raw = await askModel(DOC_SYS, 'كلام كني:\n' + q + '\n\n(أسماء الأصناف لازم تكون من كلامه هو، والمخزن عنده ' + eqCount() + ' صنف)');
-      o = jsonOf(raw);
-    } catch (x) { o = null; }
-    // الموديل مساعد اختياري: النوع والموقع بيتحددوا من كلام كني بالكود، ولو الموديل وقع أو
-    // رجّع كلام ملخبط بنكمّل عادي ونفتح الشاشة — مش بنرد «مش فاهم» ونقف.
+    // v542: مفيش سؤال للموديل هنا — النوع والموقع والبنود كلها بتتحدد من كلامه بكود التطبيق (أسرع، ومفيش اختراع)
     const typeFromQ = docTypeFromQ(q);
-    const type = (o && o.type && U.DOC_TYPES[o.type] && o.type !== 'extwh') ? o.type : (typeFromQ || (o && o.type === 'extwh' ? 'extwh' : ''));
+    const type = typeFromQ;
     if (!type) return { ok: false, text: 'إذن إيه؟ صرف ولا دخول ولا مرتجع؟' };
     if (dno) {
       const used = docNoUsed(type, dno);
       if (used) return { ok: false, text: 'رقم ' + dno + ' مستخدم قبل كده' + docNoLine(used) + '. أحطه برقم تاني ولا أسيبه زي ما هو؟' };
     }
-    const siteTxt = String((o && o.site) || '').trim();
-    const ms = matchSites(siteTxt || q);
+    const ms = matchSites(q);
     const siteName = ms.length ? ms[0].site : '';
     if ((type === 'extwh' || type === 'site') && !siteName) return { ok: false, text: 'أنهي موقع بالظبط؟ ' + extSites().list.map(x => x.site).join(' · ') };
-    const lines = [], amb = [];
-    for (const ln of (Array.isArray(o && o.lines) ? o.lines : [])) {
-      const nm = String((ln && ln.name) || '').trim();
-      if (!nm) continue;
-      const r = resolveItem(nm);
-      if (!r.c) { amb.push({ name: nm, cands: (r.amb || []).slice(0, 3) }); continue; }
-      const rawQ = parseInt(ln.qty, 10) || 1;
-      const qty = Math.max(1, Math.min(999, numInQ(q, rawQ) ? rawQ : 1));
-      lines.push({ name: r.c.c.name, description: r.c.c.name, sn: String(ln.serial || '').trim(), pn: r.c.c.row.part_no || '', qty: qty });
-    }
-    // الموديل ما رجّعش بنود؟ بنجيب الصنف من كلام كني بالمطابقة، والكمية من أول رقم في كلامه
-    if (!lines.length && !amb.length) {
-      const cand = matchCatalog(q, 3).filter(m => m.sc >= 3);
-      if (cand.length && !(cand[1] && cand[1].sc > cand[0].sc - 2)) {
-        lines.push({ name: cand[0].c.name, description: cand[0].c.name, sn: '', pn: cand[0].c.row.part_no || '', qty: qtyInQ(q, []) });
+    // بنجيب الأصناف من المخزن بنفسنا: الاسم العربي والإنجليزي والوصف
+    const parts = docItemParts(q);
+    const found = [], missing = [], seen = new Set();
+    for (const part of parts) {
+      const hits = docItemSearch(part);
+      if (!hits.length) { missing.push(part); continue; }
+      for (const h of hits) {
+        if (seen.has(h.c.id)) continue;
+        seen.add(h.c.id);
+        found.push(h);
       }
     }
-    if (amb.length) {
-      const a0 = amb[0];
-      const cands = a0.cands.length ? a0.cands.map(m => m.c.name + (statsOf(m.c.row) ? ' (رصيد ' + statsOf(m.c.row).net + ')' : '')).join(' · ') : '';
-      return { ok: false, text: '«' + a0.name + '» مش واضح عندي' + (cands ? ' — تقصد: ' + cands + '؟' : ' — اكتب اسمه زي ما هو في الكارت؟') };
+    // لو قال مقاس، بنفضّل نفس المقاس
+    const sz = sizeInQ(q);
+    if (sz && found.length > 1) {
+      const re = new RegExp('(^|[^0-9])' + sz.replace('.', '\\.') + '([^0-9]|$)');
+      const narrow = found.filter(h => re.test(String(h.c.name)));
+      if (narrow.length) { found.length = 0; narrow.forEach(x => found.push(x)); }
     }
+    const lines = found.slice(0, 10).map(h => ({
+      name: h.c.name, description: h.c.name, sn: '', pn: h.c.row.part_no || '', qty: 1
+    }));
     const loc = siteName ? (((U.EXWH_LOCS || []).find(l => l.ar === siteName) || {}).code || '') : '';
     const ar1 = (U.DOC_TYPES[type] || {}).ar || 'إذن';
-    // مفيش بنود؟ الشاشة بتفتح برضه ببند فاضي — هو اللي يكتب الأصناف، أحسن من سؤال مش مفهوم.
+    const head = 'فتحتلك ' + ar1 + (dno ? ' رقم ' + dno : '') + (siteName ? ' على ' + siteName : '');
+    // مفيش صنف مطابق: الشاشة بتفتح برضه (هو يضيف بنفسه) وبقوله صريح إن الاسم مش في المخزن
     if (!lines.length) {
       return {
         ok: true,
-        doc: {
-          type: type, typeAr: ar1, site: siteName, loc: loc, customer: siteName, lines: [], no: dno,
-          text: 'فتحتلك ' + ar1 + (dno ? ' رقم ' + dno : '') + (siteName ? ' على ' + siteName : '') + ' — قولي الأصناف والكميات وأنا أحطهم، والحفظ بضغطة منك.'
-        }
+        doc: { type: type, typeAr: ar1, site: siteName, loc: loc, customer: siteName, lines: [], no: dno },
+        text: head + (parts.length ? ' — مفيش صنف بالاسم ده في المخزن: ' + parts.join(' · ') + '.' : ' — قولي الأصناف والكميات.')
       };
     }
+    const nm = found.slice(0, 3).map(h => h.c.name).join(' · ');
+    const more = found.length > 3 ? ' …' : '';
+    const cap = found.length > 10 ? (' · أول 10 من ' + found.length) : '';
+    const miss = missing.length ? (' · مش لاقي: ' + missing.join(' · ')) : '';
     return {
       ok: true,
-      doc: {
-        type: type, typeAr: (U.DOC_TYPES[type] || {}).ar || type, site: siteName, loc: loc,
-        customer: siteName || siteTxt, lines: lines,
-        text: 'فتحتلك مسودة ' + ar1 + (siteName ? ' على ' + siteName : '') + ' فيها ' + plural(lines.length, 'بند', 'بنود') + ' — راجعها واحفظها بنفسك.'
-      }
+      doc: { type: type, typeAr: ar1, site: siteName, loc: loc, customer: siteName, lines: lines, no: dno },
+      text: head + ' · ' + plural(found.length, 'صنف', 'أصناف') + ': ' + nm + more + cap + miss + ' — الكمية عدّلها انت.'
     };
   }
 
@@ -1052,6 +1113,7 @@
     '4ج) صنف مش لاقيه: أقرب ٣ مرشحين + «تقصد ده؟». رقم إذن أو سريال مش في السجلات: «الرقم ده مش في السجلات» + أقرب أرقام موجودة + الخطوة. موقع مش متسجل: قول إنه مش متسجل واذكر المواقع اللي عنده وأعدادها.',
     '4د) سؤال خارج المخزن (زي سعر الدولار أو حاجة عامة): رد قصير مفيد من معرفتك العامة، وقول في الآخر «ده مش من بيانات المخزن».',
     '4هـ) لو البيانات لسه بتوصل: «استنى ثانية» — مش اعتذار.',
+    '4ح) ممنوع تحشر إحصائيات (عدد الأذون · عدد المعدات · إجمالي المواقع) في رد مش محتاجها. الرقم يظهر بس لو هو الإجابة.',
     '4و) لو السؤال تكملة للي قبله («في الخارجي» · «وكمان ده» · «طب التاني» · «وعندي كام»): افهم المقصود من آخر الرسائل اللي فوق وكمّل على نفس الموضوع، ومتسألش «تقصد إيه».',
     '4ز) «الخارجي» أو «المخزن الخارجي» لوحدها = المخزن الخارجي كله (المواقع وأعدادها والإجمالي)، مش اسم موقع.',
     '5) محمد بيكتب غلط أحيانًا (vavle بدل valve، جاسكت بدل جاسكيت). اعتمد على المرشحين اللي في البيانات مش على الإملاء.',
@@ -1259,12 +1321,12 @@
 .mzai-rec{display:flex;align-items:center;gap:6px;font-size:11.5px;font-weight:700;color:#B42318;flex:none}
 .mzai-rec i{width:8px;height:8px;border-radius:50%;background:#DC2626;display:inline-block;animation:mzaiPulse 1.1s infinite}
 .mzai-recbar{gap:10px}
-.mzai-x{flex:none;width:34px;height:34px;border:1px solid #E1E6EE;border-radius:12px;background:#fff;color:#556070;font-size:15px;font-weight:700;line-height:1;display:flex;align-items:center;justify-content:center;font-family:inherit}
-.mzai-stop{flex:none;width:36px;height:36px;border:0;border-radius:12px;background:#FEE2E2;display:flex;align-items:center;justify-content:center;animation:mzaiPulse 1.1s infinite}
-.mzai-stop i{width:13px;height:13px;border-radius:3px;background:#DC2626;display:block}
-.mzai-wave{flex:1;display:flex;align-items:center;gap:2px;height:30px;direction:ltr;min-width:0;overflow:hidden}
-.mzai-wave i{flex:1;min-width:2px;background:#F59E0B;border-radius:2px;transition:height .09s linear}
-.mzai-t{flex:none;font-size:12.5px;font-weight:800;color:#0F1B2D;font-variant-numeric:tabular-nums}
+.mzai-x{flex:none;width:32px;height:34px;border:0;background:none;color:#556070;font-size:17px;font-weight:400;line-height:1;display:flex;align-items:center;justify-content:center;font-family:inherit;padding:0}
+.mzai-stop{flex:none;width:34px;height:34px;border:0;border-radius:50%;background:#DC2626;display:flex;align-items:center;justify-content:center}
+.mzai-stop i{width:11px;height:11px;border-radius:2px;background:#fff;display:block}
+.mzai-wave{flex:1;display:flex;align-items:center;justify-content:center;gap:3px;height:30px;direction:ltr;min-width:0;overflow:hidden}
+.mzai-wave i{width:2px;flex:none;background:#0F1B2D;border-radius:1px;transition:height .09s linear}
+.mzai-t{flex:none;font-size:12.5px;font-weight:800;color:#0F1B2D;font-variant-numeric:tabular-nums;min-width:30px;text-align:center}
 .mzai-u .mzai-vc{font-size:11px;color:#AEB9CC;margin-inline-end:5px}
 .mzai-send svg{width:18px;height:18px}
 .mzai-send[disabled]{opacity:.5}
@@ -1509,12 +1571,12 @@ ${REC.mode ? recBar() : inpBar()}
         } catch (x) { return; }
         const el = document.getElementById('mzwave'); if (!el) return;
         const bars = el.children;
-        const lvl = Math.min(1, rms * 9);
-        const ph = Date.now() / 170;
+        const lvl = Math.min(1, rms * 7);
+        const ph = Date.now() / 190;
         for (let i = 0; i < bars.length; i++) {
-          const base = 0.2 + Math.abs(Math.sin(ph + i * 0.7)) * 0.4;
-          const h = Math.max(0.12, Math.min(1, base * (0.4 + lvl)));
-          bars[i].style.height = Math.round(h * 100) + '%';
+          const base = 0.26 + Math.abs(Math.sin(ph + i * 0.7)) * 0.5;
+          const h = Math.max(0.12, Math.min(1, base * (0.62 + lvl * 0.75)));
+          bars[i].style.height = Math.round(4 + h * 22) + 'px';
         }
       }, 100);
     } catch (x) { }
@@ -1568,7 +1630,7 @@ ${REC.mode ? recBar() : inpBar()}
     const b64 = await wavB64(blob);
     const v = VIS();
     if (!v || !v.chatAudio) throw new Error('محرك الصوت لسه بيحمّل. جرّب تاني.');
-    const txt = await v.chatAudio('انت بتحول كلام كني المصري لمكتوب عربي بس. اكتب اللي اتقال حرفيًا من غير أي تعليق ولا شرح.', b64, 'audio/wav');
+    const txt = await v.chatAudio('انت بتحول كلام كني المصري العامي لمكتوب عربي بس. اكتب اللي اتقال حرفيًا من غير أي تعليق ولا شرح. الكلام مصري عامي (بقولك · عايز · اعمل لي · يعني) وفيه مصطلحات المخزن: إذن دخول · صرف · مرتجع · عهدة · أمر شراء · سريال · فلانشة · بريشر ترانسميتر · مخزن خارجي · نسر 1 · نسر 2 · نسر 3 · صقر · كينيا · رصيد · جرد. اكتب الأرقام بالأرقام (خمسمية = 500 · تلاتة = 3). لو مش سامع كلام واضح ارجع بنص فاضي.', b64, 'audio/wav');
     const q = String(txt || '').replace(/^["'«»\s]+|["'«»\s]+$/g, '').trim();
     if (!q) throw new Error('مس معايا كلام في التسجيل — اتكلم أقرب للمايك وجرّب تاني');
     return q;
@@ -1799,10 +1861,11 @@ ${REC.mode ? recBar() : inpBar()}
   }
 
   M.ask = async function (q) {
+    q = prepQ(q) || q;   // v542: كلامه العامي بيتظبط قبل أي فهم
     if (BUSY) return;
     BUSY = true; M._resetCache(); BRIEF.fresh = false;
     M.chatPage();
-    let answer = '', src = '', rep = null, err = false, AUDIT = [], AUDITN = [], DOCPLAN = null, ACTR = null;
+    let answer = '', src = '', rep = null, err = false, AUDIT = [], AUDITN = [], DOCPLAN = null, DOCPLAN_CARD = null, ACTR = null;
     const facts0 = () => { try { return snapshot(q); } catch (x) { return ''; } };
     try {
       // ١) البيانات الأول: ممنوع أي رد قبل ما الكتالوج يبقى فيه صفوف
@@ -1831,7 +1894,7 @@ ${REC.mode ? recBar() : inpBar()}
         DOCPLAN = d;
         answer = (d.lines && d.lines.length)
           ? 'تمم يا كني — ' + d.typeAr + (d.site ? ' على ' + d.site : '') + ' جاهز ومتعبّي (' + plural(d.lines.length, 'بند', 'بنود') + '). راجعه واحفظ.'
-          : 'أنا بعبّي الإذن — قولي الصنف والكمية وأنا أحطهم في ' + d.typeAr + '.';
+          : 'فتحتلك ' + d.typeAr + ' — قولي الأصناف والكميات.';
       }
       // ٢أ-١) الإذن مفتوح فاضي وكلامه قصير فيه صنف/كمية = بنكمل الإذن نفسه
       else if (fillDraft(q)) {
@@ -1846,9 +1909,12 @@ ${REC.mode ? recBar() : inpBar()}
         const plan = await planDoc(q, facts0());
         if (!plan.ok) { answer = plan.text; }
         else {
-          answer = plan.doc.text;
+          answer = plan.text || (plan.doc && plan.doc.text) || '';
           DOCPLAN = plan.doc;
         }
+      } else if (gibberish(q)) {
+        // v542: كلام مش مفهوم — بنقول له كده، ممنوع نألّف رد
+        answer = 'مش سمعت كلام واضح، جرّب تاني.';
       } else {
       // ٢ب) كل سؤال تاني بيروح للموديل — مفيش أي رد جاهز من الكود.
       //    اللي بيتبعت معاه: أرقام محسوبة هنا + مصدر كل رقم، والموديل ممنوع يحسب.
@@ -1884,8 +1950,11 @@ ${REC.mode ? recBar() : inpBar()}
       // ٣) مراجعة سريعة: أي رقم في الرد لازم يكون موجود في الأرقام اللي اتبعتت
       try {
         const off = /مش من بيانات المخزن|مش من المخزن|مش من السجلات|خارج المخزن/.test(answer);
-        AUDIT = off ? [] : auditNumbers(answer, facts);
-        AUDITN = off ? [] : auditNames(answer, facts);
+        // v540: رد أوامر التنفيذ/المسودات مش بيتفتّش: رقم الإذن الجديد طبيعي إنه مش في البيانات
+        const skip = off || !!DOCPLAN || !!ACTR;
+        AUDIT = skip ? [] : auditNumbers(answer, facts);
+        AUDITN = skip ? [] : auditNames(answer, facts);
+        if (DOCPLAN && DOCPLAN.no) AUDIT = AUDIT.filter(x => String(x) !== String(DOCPLAN.no));
       } catch (x) { AUDIT = []; AUDITN = []; }
       if (isReportQ(q)) {
         const m = matchCatalog(q, 1)[0];
@@ -1921,12 +1990,15 @@ ${REC.mode ? recBar() : inpBar()}
         }
       } catch (x) { }
     }
-    MSG.push({ r: 'a', t: answer, ts: nowTime(), src: src, rep: rep, list: list, err: err, warn: (err ? [] : AUDIT), warnN: (err ? [] : AUDITN), doc: DOCPLAN });
+    MSG.push({ r: 'a', t: answer, ts: nowTime(), src: src, rep: rep, list: list, err: err, warn: (err ? [] : AUDIT), warnN: (err ? [] : AUDITN), doc: DOCPLAN_CARD });
     saveMsgs();
     // «اعمل إذن» = نفّذ: شاشة الإذن بتفتح على طول ومتعبّية باللي الكود عرفه. الحفظ لسه بضغطته.
     if (DOCPLAN) {
       LASTDOC = DOCPLAN;
-      try { A.aiDraft(DOCPLAN.type, DOCPLAN.loc, DOCPLAN.lines, DOCPLAN.site, DOCPLAN.no); } catch (x) { }
+      // v540: الشاشة بتتفتح على طول — ومفيش إعادة رسم للشات فوقها (كانت هي اللي بتخلي الكارت يبان والشاشة تختفي)
+      let opened = false;
+      try { A.aiDraft(DOCPLAN.type, DOCPLAN.loc, DOCPLAN.lines, DOCPLAN.site, DOCPLAN.no); opened = true; } catch (x) { opened = false; }
+      if (opened) return;
     }
     if (document.querySelector('.mzai') || /^#\/ai/.test(location.hash || '')) M.chatPage();
   };
