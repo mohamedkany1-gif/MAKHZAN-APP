@@ -65,9 +65,16 @@
   function totals(lines) { return lines.filter(l => !l.struck).reduce((a, l) => a + (U.num(l.qty) || 0), 0); }
 
   // v559: الاسم الإنجليزي للطباعة (المعاينة + PDF + إكسل). العربي يفضل على الشاشة بس.
+  const LAT = /[A-Za-z]/;
   const printName = (l, resolve) => {
-    try { const r = resolve ? resolve(l) : null; const en = r && String(r.name_en || '').trim(); if (en) return en; } catch (x) { }
-    return String((l && l.description) || '');
+    const d = String((l && l.description) || '');
+    let en = '';
+    try {
+      const r = resolve ? resolve(l) : null;
+      if (r) { en = String(r.name_en || '').trim(); if (!en && LAT.test(String(r.descr || ''))) en = String(r.descr || '').trim(); }
+    } catch (x) { }
+    if (en) return en;
+    return d;                      // البند اللي فيه لاتيني أصلاً بيتطبع زي ما هو، والعربي برضه زي ما هو
   };
   function sheetHTML(doc, lines, settings, resolve) {
     const T = tpl(settings && settings.template), logo = (settings && settings.logo) || 'logo.png';

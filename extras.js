@@ -317,7 +317,8 @@ const scanOne = async (v, full) => {
     return to.c;
   };
   // شاشة «إذن بالسريال» بتقرا الاسم والبارت من لقطة الفريم، فبنحتفظ بيها قبل ما نسلّم الكود
-  const snap = v => { try { const c = grab(CV2, v, 0, 0, 1, 1, 1100); if (c) window.__snFrame = c.toDataURL('image/jpeg', 0.72); } catch (e) { } };
+  // v561: قراءة الملصق محتاجة السطر الصغير (زي «Hydraulic») — الصورة بتتبعت بدقة أعلى (2000px / 0.92)
+  const snap = v => { try { const c = grab(CV2, v, 0, 0, 1, 1, 2000); if (c) window.__snFrame = c.toDataURL('image/jpeg', 0.92); } catch (e) { } };
   const got = txt => {
     const now = Date.now();
     if (txt === lastTxt && now - lastAt < 1600) return;

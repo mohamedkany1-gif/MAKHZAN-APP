@@ -1,5 +1,5 @@
 (function () {
-  window.APP_VER = 'v562';
+  window.APP_VER = 'v565';
   const e = U.e, app = document.getElementById('app');
   const S = { items: [], ids: [], docs: [], lines: [], settings: {}, F: null, filter: 'all', q: '', iq: '', itype: '', sq: '', tplOpen: false };
   const A = window.A = window.A || {};
@@ -1028,7 +1028,8 @@
       all[k] = { ts: Date.now(), type: k, F: { doc: F.doc, lines: F.lines, orig: F.orig || [] } };
       this.write(all); this._sig = sig;
     },
-    touch() { try { this.save(); } catch (x) { } clearTimeout(this._t); this._t = setTimeout(() => { try { this.save(); } catch (x) { } }, 600); },
+    // v560: الحفظ الفوري مع كل تغيير (كان 600ms مؤجّل، فأي reload في النص كان بيضيّع آخر سطر)
+    touch() { try { this.save(); } catch (x) { } clearTimeout(this._t); this._t = setTimeout(() => { try { this.save(); } catch (x) { } }, 300); },
     // v432: المسودة تتمسح نهائي — من الذاكرة المحلية ومن نسخة الـIndexedDB.
     // قبل كده لو المفتاح مش موجود في localStorage (مساحة مليانة) كانت بترجع من غير ما تعمل حاجة،
     // والنسخة اللي في IndexedDB كانت ترجع تاني أول ما البرنامج يفتح (Draft.sync).
@@ -2103,6 +2104,37 @@ ${qtyRow(l, i)}
     } catch (x) { }
     return '';
   };
+  // v561: اسم الصنف الإنجليزي بيتستبدل بالكامل مع كل قراءة، ومفيش تكرار ولا لزق.
+  // - أي جملة متكررة ورا بعض بتتشال (CAT OIL FILTER CAT OIL FILTER → CAT OIL FILTER)
+  // - لو القراءة الجديدة نفس الموجود أو جزء منه، مفيش أي تغيير
+  // - لو محمد كتب الاسم بإيده، القراءة بتظهر كاقتراح («استبدل») مش بتكتب فوقه
+  const dedupeName = v => {
+    let t = String(v == null ? '' : v).replace(/\s+/g, ' ').trim();
+    if (!t) return '';
+    const w = t.split(' ');
+    for (let n = Math.min(6, Math.floor(w.length / 2)); n >= 2; n--) {
+      for (let i = 0; i + 2 * n <= w.length; i++) {
+        if (w.slice(i, i + n).join(' ') === w.slice(i + n, i + 2 * n).join(' ')) { w.splice(i + n, n); i--; }
+      }
+    }
+    return w.join(' ').trim();
+  };
+  let NAME_TOUCH = false;
+  const snSetName = v => {
+    try {
+      if (!SNS.newF) return;
+      const inc = dedupeName(v); if (!inc) return;
+      const cur = String(SNS.newF.name || '').trim();
+      if (cur && (cur === inc || cur.indexOf(inc) >= 0)) return;      // نفسه أو جزء منه: متلمسوش
+      if (NAME_TOUCH && cur) {                                        // مكتوب بإيده: اقتراح بس
+        try { toast('الملصق قرا اسم تاني: ' + inc, 8000, 'استبدل', () => { SNS.newF.name = inc; NAME_TOUCH = false; try { snPage(); } catch (x) { } }); } catch (x) { }
+        return;
+      }
+      SNS.newF.name = inc; NAME_TOUCH = false;                        // استبدال كامل، مش إضافة
+      try { const i = document.getElementById('snname'); if (i) i.value = inc; } catch (x) { }
+    } catch (x) { }
+  };
+  try { window.__snSetName = snSetName; } catch (x) { }
   // v431: بيملا خانات الصنف الجديد من اللي اتقرا من الملصق.
   // الاسم الإنجليزي لوحده، البارت في خانته لوحده، والعربي من القاموس لو موجود.
   function fillNewFromLabel(r) {
@@ -2111,7 +2143,7 @@ ${qtyRow(l, i)}
     const pn = String(sp.pn || SNS.newF.pn || '').trim();
     if (pn) SNS.newF.pn = pn;
     const known = (lnameGet()[snN(pn)]) || '';
-    if (sp.name) SNS.newF.name = sp.name;
+    if (sp.name) snSetName(sp.name);
     if (known) SNS.newF.desc = known;
     else if (sp.name && !SNS.newF.desc) SNS.newF.desc = arFill(sp.name);
   }
@@ -2128,7 +2160,7 @@ ${qtyRow(l, i)}
     const codeLike = rawQ && !/\s/.test(rawQ) ? rawQ : '';
     // v434: الاسم العربي في خانته تحت الإنجليزي — قاموس أوفلاين، ومفتاح القراءة احتياطي
     const known = (lbPn && lnameGet()[snN(lbPn)]) || '';
-    SNS.newF = { name: nm, pn: (lbPn || codeLike), desc: known || arFill(nm) };
+    SNS.newF = { name: '', pn: (lbPn || codeLike), desc: known || arFill(nm) }; NAME_TOUCH = false; if (nm) snSetName(nm);
     if (auto) { SNS.reading = true; snPage(); if (window.__snFrame) A.snReadFrame(); else SNS.reading = false; return; }
     snPage();
   };
@@ -2195,7 +2227,7 @@ ${qtyRow(l, i)}
     SNS.reading = false; try { snPage(); } catch (y) { }
   });
   A.snNewCancel = () => { SNS.newF = null; snPage(); };
-  A.snNF = (k, v) => { if (SNS.newF) SNS.newF[k] = v; };
+  A.snNF = (k, v) => { if (SNS.newF) SNS.newF[k] = v; if (k === 'name') NAME_TOUCH = true; };
   A.snNewSave = () => guard(async () => {
     const f = SNS.newF || {};
     const nm = String(f.name || '').trim();
@@ -2220,6 +2252,19 @@ ${qtyRow(l, i)}
   });
   // الكاميرا: بنفتح الماسح الموجود، وأول ما يقرا بنرجع للسريال ونبحث بيه على طول
   A.snScan = () => {
+    // v561: زرار الكاميرا = «صنف جديد»: الخانات تتفضّى الأول (بتأكيد واحد بس لو فيها حاجة)،
+    // وبعدين القراءة بتحط الاسم مرة واحدة في خانة فاضية. لو المستخدم قفل الكاميرا، الخانات زي ما هي.
+    try {
+      const f = SNS.newF || {};
+      const has = String(f.name || '').trim() || String(f.desc || '').trim() || String(f.pn || '').trim();
+      if (has) {
+        if (!confirm('هتفضّي الخانات وتقرا صنف جديد — تكمل؟')) return;
+        SNS.newF = { name: '', pn: '', desc: '' };
+        NAME_TOUCH = false;
+        try { ['snname', 'sndesc', 'snpn'].forEach(id => { const i = document.getElementById(id); if (i) i.value = ''; }); } catch (x) { }
+        try { snPage(); } catch (x) { }
+      }
+    } catch (x) { }
     window.__snBack = t => {
       // الماسح بيرجّع الأجزاء المفكوكة (PN / الاسم / الرف) بدل النص كله
       const q = (t && typeof t === 'object') ? t : { raw: String(t || ''), pn: '', name: '', shelf: '', sn: '' };
@@ -2230,7 +2275,7 @@ ${qtyRow(l, i)}
       try {
         if (SNS.newF) {
           if (q.pn && !SNS.newF.pn) SNS.newF.pn = q.pn;
-          if (q.name && !SNS.newF.name) SNS.newF.name = q.name;
+          if (q.name) snSetName(q.name);
         }
       } catch (e) { }
       // لو الملصق فيه بارت أو اسم، ندوّر بيهم على طول ونقول له لقينا إيه
@@ -2625,6 +2670,7 @@ ${qtyRow(l, i)}
     S.F = null; Extras.flags = null; Draft.clear(dk);
     toast(srvOk ? 'اتحفظ ✓' : 'اتحفظ على الموبايل — هيترفع لما النت يرجع', srvOk ? 2400 : 6000);
     A.go('#/doc/' + d.id);
+    setTimeout(() => { try { maybeUpd(); } catch (x) { } }, 800);
   });
 
   // stretch the blank ruled rows so the sheet fills the A4 page (screen preview and print/PDF alike)
@@ -2652,6 +2698,7 @@ ${qtyRow(l, i)}
     Array.prototype.forEach.call(rows, r => Array.prototype.forEach.call(r.children, td => { td.style.height = (23.7 + add).toFixed(2) + 'px'; }));
   };
   A.sheetFull = id => {
+    if (!((S.equip || []).length)) { ensureEquip().then(() => { try { A.sheetFull(id); } catch (x) { } }).catch(() => { }); return; }
     const d = S.docs.find(x => x.id === id) || (S.trashDocs || []).find(x => x.id === id); if (!d) return;
     const o = document.createElement('div'); o.className = 'pvfull';
     // v458: نفس مصدر المعاينة الصغيرة بالظبط. [] مش إجابة: لو الحالة فاضية بنرجع لآخر بنود اترسمت
@@ -2675,19 +2722,46 @@ ${qtyRow(l, i)}
     o.querySelector('.pvx').onclick = kill;
     window.addEventListener('hashchange', kill);
   };
-  // v559: الصنف بتاع البند — عشان الطباعة تطبع الاسم الإنجليزي (والعربي يفضل على الشاشة)
+  // v560: الطباعة محتاجة أسماء المعدات. لو مش محمّلة، بنجيبها من الكاش المحلي،
+  // ولو الكاش فاضي بنعيد التحميل من السيرفر (Equip.load لوحدها بترجع فورًا لو الوعد محفوظ).
+  const ensureEquip = async () => {
+    try {
+      if ((S.equip || []).length) return;
+      try { const rows = (window.DB && DB.cache) ? DB.cache('equipment') : []; if (rows && rows.length) S.equip = rows.filter(r => r && !r.deleted_at); } catch (x) { }
+      if ((S.equip || []).length) return;
+      if (window.Equip) { try { Equip.invalidate(); await Equip.load(); } catch (x) { } }
+    } catch (x) { }
+  };
+  // v560: الصنف بتاع البند — عشان الطباعة تطبع الاسم الإنجليزي (والعربي يفضل على الشاشة).
+  // الترتيب: item_id → رقم MN/PN اللي في البند → الاسم بعد التنظيف. لو مفيش أي حاجة، null.
   const printItem = l => {
     try {
       if (!l) return null;
-      const id = l.item_id;
-      if (id) { const r = (S.equip || []).find(x => x && x.id === id) || (S.items || []).find(x => x && x.id === id); if (r) return r; }
+      const eq = S.equip || [], it = S.items || [];
+      if (l.item_id) { const r = eq.find(x => x && x.id === l.item_id) || it.find(x => x && x.id === l.item_id); if (r) return r; }
+      const codes = [l.pn, l.sn, (String(l.description || '').match(/(?:MN|PN)\s*:?\s*([A-Za-z0-9][A-Za-z0-9\-\/\.]{2,})/i) || [])[1]]
+        .filter(Boolean).map(x => U.norm(x));
+      if (codes.length) {
+        const hit = eq.find(x => x && codes.some(c => U.norm(x.part_no) === c || U.norm(x.serial) === c))
+          || it.find(x => x && codes.some(c => U.norm(x.part_no) === c));
+        if (hit) return hit;
+        const row = (S.ids || []).find(z => z && z.value && codes.indexOf(U.norm(z.value)) >= 0);
+        if (row) { const r = eq.find(x => x && x.id === row.item_id) || it.find(x => x && x.id === row.item_id); if (r) return r; }
+      }
       const n = U.norm(l.description || '');
-      if (!n) return null;
-      return (S.equip || []).find(x => x && (U.norm(x.name_ar) === n || U.norm(x.name_en) === n)) || (S.items || []).find(x => x && U.norm(x.name) === n) || null;
+      if (n && n.length >= 3) {
+        const exact = eq.find(x => x && (U.norm(x.name_ar) === n || U.norm(x.name_en) === n)) || it.find(x => x && U.norm(x.name) === n);
+        if (exact) return exact;
+        const part = eq.find(x => { const a = U.norm(x.name_ar), b = U.norm(x.name_en); return (a.length >= 3 && (a.indexOf(n) >= 0 || n.indexOf(a) >= 0)) || (b.length >= 3 && b.indexOf(n) >= 0); });
+        if (part) return part;
+      }
+      return null;
     } catch (x) { return null; }
   };
   async function docView(id) {
     if (id === 'first' && S.docs[0]) id = S.docs[0].id;
+    // v560: الطباعة بتحتاج أسماء المعدات — بنستناها تتشحن قبل رسم الورقة (كانت بتطبع عربي لو المعدات لسه ما وصلتش)
+    await ensureEquip();
     const d = S.docs.find(x => x.id === id); if (!d) return A.go('#/docs');
     const lines = linesOf(id), others = S.docs.filter(x => x.id !== id && x.doc_type === d.doc_type && (x.wo_type || '') === (d.wo_type || '') && x.doc_no === d.doc_no && x.doc_year === d.doc_year && d.doc_no).sort((a, b) => a.revision - b.revision);
     // v458: بنحتفظ بالبنود اللي الصفحة اترسمت بيها، عشان «ملء الشاشة» ترسم نفس الحاجة بالظبط
@@ -2709,7 +2783,7 @@ ${others.length ? `<div class=card><b>نسخ تانية بنفس الرقم</b>$
     try { await U.pdfPreview(name, document.getElementById('printRoot').innerHTML); }
     catch (x) { U.pdfFail(x); }
   });
-  A.xlsx = id => guard(async () => { const d = S.docs.find(x => x.id === id); const b = await Sheet.exportDocXlsx(d, linesOf(id), S.settings, printItem); U.download(b, `${d.doc_type}_${d.doc_no || 'draft'}_${d.doc_year}${d.revision > 1 ? '_r' + d.revision : ''}.xlsx`); });
+  A.xlsx = id => guard(async () => { await ensureEquip(); const d = S.docs.find(x => x.id === id); const b = await Sheet.exportDocXlsx(d, linesOf(id), S.settings, printItem); U.download(b, `${d.doc_type}_${d.doc_no || 'draft'}_${d.doc_year}${d.revision > 1 ? '_r' + d.revision : ''}.xlsx`); });
   A.delDoc = id => {
     const d = S.docs.find(x => x.id === id) || {};
     const tt = (U.DOC_TYPES[d.doc_type] || {}).title || 'الإذن';
@@ -3097,6 +3171,62 @@ ${dev ? '' : '<div class=lgl><span onclick="A.forgot()">كلم مدير المخ
   // الصفحة بتفتح من الكاش فورًا. هنا بنسأل عن config.js بس (نص صغير) ولو رقم البناء اللي على
   // السيرفر مختلف عن الشغال، بنخلي الـSW يحدّث ملفاته وبنعمل reload مرة واحدة.
   const UPD_K = 'sg_upd_try';
+  // ===== v560: ممنوع أي reload وفيه شغل مش متحفظ =====
+  const UPD = { ready: false, build: '' };
+  const hasWork = () => {
+    try {
+      const h = location.hash || '';
+      if (/^#\/(doc\/(new|[^/]+\/edit)|item\/(new|[^/]+)|equip\/[^/]+\/edit)/.test(h)) return true;
+      if (S.F && S.F.doc) return true;                       // فورم مفتوح = شغل جاري
+      const ins = [...document.querySelectorAll('input,textarea,select')];
+      if (ins.some(x => x && x.type !== 'hidden' && x.type !== 'checkbox' && x.type !== 'radio' && String(x.value || '').trim())) return true;
+      const dr = (Draft.list ? Draft.list() : []).filter(x => { const F = (x && x.F) || {}, L = F.lines || [], d = F.doc || {}; return L.some(l => ((l && l.description) || '').trim()) || !!d.doc_no || !!d.customer || !!d.eq_description; });
+      return dr.length > 0;
+    } catch (x) { return false; }
+  };
+  function showBar(id, txt, lbl, fn) {
+    try {
+      let b = document.getElementById(id);
+      if (!b) {
+        b = document.createElement('div'); b.id = id;
+        b.style.cssText = 'position:fixed;left:10px;right:10px;bottom:calc(var(--navh,64px) + 12px);z-index:9998;background:#0F1B2D;color:#fff;border-radius:14px;padding:10px 12px;display:flex;align-items:center;gap:10px;font:600 12.5px/1.5 Cairo,sans-serif;box-shadow:0 10px 24px rgba(15,27,45,.28);direction:rtl';
+        document.body.appendChild(b);
+      }
+      b.innerHTML = '<span style="flex:1">' + U.e(txt) + '</span>';
+      if (lbl && fn) {
+        const btn = document.createElement('button'); btn.textContent = lbl;
+        btn.style.cssText = 'background:#F5B942;color:#0F1B2D;border:0;border-radius:10px;padding:8px 12px;font:800 12px Cairo,sans-serif;flex:none';
+        btn.onclick = ev => { try { ev.stopPropagation(); } catch (x) { } try { fn(); } catch (x) { } };
+        b.appendChild(btn);
+      }
+    } catch (x) { }
+  }
+  const hideBar = id => { try { const b = document.getElementById(id); if (b) b.remove(); } catch (x) { } };
+  function showUpdBar() {
+    showBar('updbar', 'فيه تحديث جاهز — هيتم بعد الحفظ', 'حدّث دلوقتي', () => {
+      try { Draft.save(); } catch (x) { }              // المسودة الأول، فمفيش حاجة بتضيع
+      hideBar('updbar');
+      try { localStorage.setItem(UPD_K, UPD.build); } catch (x) { }
+      try { location.reload(); } catch (x) { }
+    });
+  }
+  const maybeUpd = () => {
+    try {
+      if (!UPD.ready) return;
+      if (hasWork()) return;
+      hideBar('updbar');
+      setTimeout(() => { try { localStorage.setItem(UPD_K, UPD.build); location.reload(); } catch (x) { } }, 1200);
+    } catch (x) { }
+  };
+  function showDraftBar() {
+    try {
+      if (/^#\/(doc|item)\//.test(location.hash || '')) return;   // الفورم نفسه بيرجّع المسودة
+      const dr = (Draft.list ? Draft.list() : []).filter(x => { const F = (x && x.F) || {}, L = F.lines || [], d = F.doc || {}; return L.some(l => ((l && l.description) || '').trim()) || !!d.doc_no || !!d.customer || !!d.eq_description; });
+      if (!dr.length) return;
+      const x = dr[0]; let when = ''; try { when = new Date(x.ts).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' }); } catch (e) { }
+      showBar('draftbar', 'فيه مسودة من ' + when + ' — تكملها؟', 'استكمال', () => { hideBar('draftbar'); try { A.restoreDraft(x.type); } catch (e) { } });
+    } catch (x) { }
+  }
   function checkBuild() {
     try { if ((localStorage.getItem(UPD_K) || '') === window.APP_VER) return; } catch (x) { }
     const go = async () => {
@@ -3113,7 +3243,9 @@ ${dev ? '' : '<div class=lgl><span onclick="A.forgot()">كلم مدير المخ
       const m = /BUILD\s*:\s*['"]([^'"]+)['"]/.exec(txt);
       const remote = m ? m[1] : '';
       if (!remote || remote === window.APP_VER) return;
-      const reload = () => { try { localStorage.setItem(UPD_K, remote); } catch (x) { } try { location.reload(); } catch (x) { } };
+      const doReload = () => { try { localStorage.setItem(UPD_K, remote); } catch (x) { } try { location.reload(); } catch (x) { } };
+      // v560: فيه شغل مفتوح؟ مفيش reload — شريط صغير يقول إن التحديث مستني
+      const reload = () => { if (hasWork()) { UPD.ready = true; UPD.build = remote; showUpdBar(); return; } doReload(); };
       const sw = navigator.serviceWorker && navigator.serviceWorker.controller;
       if (!sw) return reload();
       let done = false;
@@ -3276,6 +3408,7 @@ ${dev ? '' : '<div class=lgl><span onclick="A.forgot()">كلم مدير المخ
     } catch (x) { }
     await route();
     setTimeout(() => { try { checkBuild(); } catch (x) { } }, 1500);
+    setTimeout(() => { try { showDraftBar(); } catch (x) { } }, 900);
     // v437: نقرا الـembeddings من مكانها الجديد (لو موجود)، وبعدها ننقلها مرة واحدة من settings
     setTimeout(() => {
       try {
@@ -3329,7 +3462,8 @@ ${dev ? '' : '<div class=lgl><span onclick="A.forgot()">كلم مدير المخ
       const upd = (n) => {
         if (rl) return; let last = 0; try { last = +(localStorage.getItem('mk_upd') || 0); } catch (x) { }
         if (Date.now() - last < 120000) return;
-        if (idle()) { rl = true; try { localStorage.setItem('mk_upd', String(Date.now())); } catch (x) { } location.reload(); }
+        if (idle() && !hasWork()) { rl = true; try { localStorage.setItem('mk_upd', String(Date.now())); } catch (x) { } location.reload(); }
+        else if (hasWork()) { UPD.ready = true; UPD.build = window.APP_VER || ''; try { showUpdBar(); } catch (x) { } }
         else if (n < 20) setTimeout(() => upd(n + 1), 3000);
       };
       if (hadCtl) navigator.serviceWorker.addEventListener('controllerchange', () => upd(0));

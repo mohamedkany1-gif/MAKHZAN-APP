@@ -89,8 +89,50 @@
   };
   // قراءة ملصق علبة/قطعة: بنقرا الحقول المطبوعة نفسها (Part Number / Date Code / Quantity)
   // وبنرمي الكلام الدعائي (Genuine Parts، حقوق النشر، اللينكات، Made in) عشان الاسم يطلع نضيف.
-  const LP = 'You read a photo of a product label or box in a warehouse. Read ONLY the fields printed on the label. Return ONLY JSON: {"name":"the product description as printed (e.g. AIR FILTER ELEMENT)","part_no":"value after Part Number / Part No / P/N","serial":"value after Serial / S/N","date_code":"value after Date Code / Batch / Lot","qty":"value after Quantity / Qty","brand":"brand name printed","origin":"value after Origin / Made in"}. Rules: copy exactly what is printed. IGNORE and never use: "Genuine Parts", "Powerpart", hologram or copyright text, website addresses, phone numbers, addresses, and the words Made in / Origin for the name. If a field is not printed use "". Never invent. No other text.';
+  // v561: قراءة الملصق بقت تاخد سطر المنتج كامل (CAT + Hydraulic + Oil Filter)،
+  // مش أول كلمتين. الموديل بيرجّع كل سطور الملصق، والاسم بيتبني منها هنا بالكود.
+  // v561: قراءة الملصق على خطوتين: (١) كل نص ظاهر على العلبة سطر سطر،
+  // (٢) من السطور دي: اسم المنتج كامل + رقم البارت. الاسم بيتبني في الكود من السطور، مش من تلخيص الموديل.
+  const LP = 'Look at this photo of a product box/label in a warehouse. Work in TWO steps. '
+    + 'STEP 1: transcribe EVERY piece of text visible on the box, line by line, exactly as printed, top to bottom (brand, product words, part number, quantity words, warnings). Put them in "lines". '
+    + 'STEP 2: from those lines return: '
+    + '"name" = the FULL product name: join ALL the product-name lines that are stacked on top of each other, in order, separated by single spaces (a box printed CAT / Hydraulic / Oil Filter => "CAT HYDRAULIC OIL FILTER"). Never shorten it, never drop a word, never return only the first two words, never merge two different products. '
+    + '"part_no" = the part/model number printed on the box, even when it stands alone without the words Part No (e.g. 1R-0773). '
+    + 'Also: "serial" (after Serial / S/N), "date_code" (Date Code / Batch / Lot), "qty" (Quantity / Qty / One Filter / 2 PCS), "brand", "origin" (Origin / Made in). '
+    + 'Rules: copy exactly what is printed. If the product name is not readable, return "" for name instead of guessing. Ignore holograms, copyright lines, websites, phone numbers and addresses in the name. Never invent. '
+    + 'Return ONLY JSON: {"lines":["..."],"name":"...","part_no":"...","serial":"...","date_code":"...","qty":"...","brand":"...","origin":"..."}. No other text.';
   const LNOISE = /genuine parts|powerpart|copyright|all rights reserved|www\.|https?:|hologram|perkins symbol|pet reg|uk\./i;
+  // اسم الصنف من سطور الملصق: بنشيل البارت والكمية والكلام التسويقي، ونجمع الباقي بالترتيب.
+  // كده الاسم مش معتمد على تلخيص الموديل: أي سطر اسم على العلبة بيدخل.
+  const QTY_RX = /^(one|two|three|four|\d+)\s*(pc|pcs|pcs\.|piece|pieces|filter|filters|unit|units)?$/i;
+  const PART_RX = /^[A-Z0-9]{2,}(?:[-\/][A-Z0-9]{2,})+$/;
+  const NOISE_LINE = /genuine parts|powerpart|copyright|all rights reserved|www\.|https?:|hologram|made in|origin|tel[.:]|phone|@/i;
+  const dedupeWords = t => { const w = String(t || '').split(/\s+/).filter(Boolean); const o = []; for (let i = 0; i < w.length; i++) if (!o.length || o[o.length - 1].toUpperCase() !== w[i].toUpperCase()) o.push(w[i]); return o.join(' '); };
+  V.nameFromLines = function (lines, modelName, partNo) {
+    const arr = (Array.isArray(lines) ? lines : []).map(x => String(x == null ? '' : x).replace(/\s+/g, ' ').trim()).filter(Boolean);
+    const pn = String(partNo || '').replace(/\s+/g, '').toUpperCase();
+    const keep = [];
+    for (const ln of arr) {
+      if (NOISE_LINE.test(ln)) continue;
+      const u = ln.toUpperCase().trim();
+      if (pn && u.replace(/[\s-]/g, '') === pn) continue;          // البارت نفسه
+      if (PART_RX.test(u) && /\d/.test(u)) continue;                // 1R-0773 / 26561117-A
+      if (QTY_RX.test(u)) continue;                                 // One Filter / 2 PCS
+      if (!/[A-Za-z\u0600-\u06FF]/.test(ln)) continue;             // أرقام أو رموز بس
+      keep.push(u);
+    }
+    const built = dedupeWords(keep.join(' ').replace(/\s+/g, ' ').trim());
+    const mn = dedupeWords(String(modelName || '').replace(/\s+/g, ' ').trim());
+    if (!built) return mn;
+    if (mn && mn.length > built.length && built.indexOf(mn) < 0) return mn;
+    return built;
+  };
+  // بارت نمبر مكتوب لوحده على العلبة (زي 1R-0773) لو الموديل ما رجّعهوش
+  V.partFromLines = function (lines) {
+    const arr = (Array.isArray(lines) ? lines : []).map(x => String(x == null ? '' : x).replace(/\s+/g, ' ').trim()).filter(Boolean);
+    for (const ln of arr) { const u = ln.toUpperCase(); if (PART_RX.test(u) && /\d/.test(u) && !QTY_RX.test(u)) return ln.trim(); }
+    return '';
+  };
   V.readLabel = async function (dataUrl) {
     if (!V.keyOk()) throw new Error(V.keyErr());
     const b64 = String(dataUrl).split(',')[1];
@@ -104,7 +146,12 @@
     let nm = g('name');
     // تنضيف أخير: لو الاسم فيه كلام مش اسم صنف نشيله
     if (LNOISE.test(nm)) nm = nm.split(/\s*[·|]\s*/).filter(x => !LNOISE.test(x)).join(' ').trim();
-    return { name: nm, part_no: g('part_no'), serial: g('serial'), date_code: g('date_code'), qty: g('qty'), brand: g('brand'), origin: g('origin') };
+    // v561: الاسم بيتبني من سطور الملصق نفسها (مش من تلخيص الموديل)، والبارت بيتاخد من السطور لو الموديل ما رجّعهوش
+    const lines = Array.isArray(o && o.lines) ? o.lines : [];
+    let pn = g('part_no');
+    if (!pn) { try { pn = V.partFromLines(lines); } catch (x) { } }
+    try { nm = V.nameFromLines(lines, nm, pn); } catch (x) { }
+    return { name: nm, part_no: pn, serial: g('serial'), date_code: g('date_code'), qty: g('qty'), brand: g('brand'), origin: g('origin'), lines: lines };
   };
   // v434: ترجمة اسم صنف إنجليزي لعربي — احتياطي بس، بعد قاموس المصطلحات المحلي.
   // بيرجع نص فاضي لو مفيش مفتاح أو الخدمة ما ردّتش، من غير أي رسالة خطأ.
