@@ -1,5 +1,5 @@
 (function () {
-  window.APP_VER = 'v558';
+  window.APP_VER = 'v562';
   const e = U.e, app = document.getElementById('app');
   const S = { items: [], ids: [], docs: [], lines: [], settings: {}, F: null, filter: 'all', q: '', iq: '', itype: '', sq: '', tplOpen: false };
   const A = window.A = window.A || {};
@@ -28,14 +28,26 @@
   try { if ('scrollRestoration' in history) history.scrollRestoration = 'manual'; } catch (x) { }
   // بنسجّل مكان الوقوف من تمرير المستخدم بس — مش من التمرير اللي بيحصل جوه الرسم
   // (لما الصفحة تترسم قصيرة لحظة، المتصفح بيرجّعها لصفر وده كان بيمسح المكان الصح)
-  let PAINT_UNTIL = 0, USER_SCROLL = 0;
+  let PAINT_UNTIL = 0, USER_SCROLL = 0, TOUCH_T = 0;   // v554: وقت آخر لمسة حقيقية (تصحيح السكرول بيوقف عندها)
+  // v554: وقت آخر سكرول عملناه إحنا (استرجاع) — عشان نستثنيه من تسجيل مكان الوقوف،
+  // بدل ما نمنع التسجيل 1.5 ثانية كاملة (ده كان بيخلي اللي ينزل بسرعة بعد الرجوع يتسجل مكانه القديم)
+  let PROG_AT = 0;
+  const progScroll = y => { PROG_AT = Date.now(); try { window.scrollTo(0, y); } catch (x) { } };
   // مكان مطلوب الرجوع له بعد أي رسمة (رجوع من صفحة معدة) — أي إعادة رسم خلال الفترة دي تحترمه
   let WANT_Y = -1, WANT_HASH = '', WANT_UNTIL = 0;
-  try { window.addEventListener('scroll', () => { if (STASH_KEY && Date.now() > PAINT_UNTIL) { KEEP_Y[STASH_KEY] = window.scrollY || 0; WANT_Y = -1; USER_SCROLL++; } }, { passive: true }); } catch (x) { }
+  try {
+    window.addEventListener('scroll', () => {
+      if (!STASH_KEY) return;
+      if (Date.now() - PROG_AT < 300) return;   // ده سكرول استرجاع مننا، مش تمرير المستخدم
+      // قفزة لصفر جوه وقت الرسم = الصفحة كانت قصيرة لحظة، مش المستخدم
+      if (Date.now() < PAINT_UNTIL && (window.scrollY || 0) === 0 && (KEEP_Y[STASH_KEY] || 0) > 40) return;
+      KEEP_Y[STASH_KEY] = window.scrollY || 0; WANT_Y = -1; USER_SCROLL++;
+    }, { passive: true });
+  } catch (x) { }
   // أول ما المستخدم يلمس الشاشة أو يحرّكها، أي محاولة لإرجاع السكرول بتتلغي فورًا — حتى لو لسه في وقت الرسم.
   // ده كان سبب «الصفحة تطلع لفوق لوحدها وأنا بنزل».
   try {
-    const cancelRestore = () => { USER_SCROLL++; WANT_Y = -1; };
+    const cancelRestore = () => { USER_SCROLL++; WANT_Y = -1; TOUCH_T = Date.now(); };
     ['touchstart', 'touchmove', 'pointerdown', 'wheel', 'keydown'].forEach(ev => window.addEventListener(ev, cancelRestore, { passive: true }));
   } catch (x) { }
   // v441: الصورة اللي مش لاقية ملفها بتتعرض كـ«لا توجد صورة» (مفيش أيقونة مكسورة)
@@ -43,25 +55,119 @@
     window.NOIMG_URI = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="240" height="240"><rect width="240" height="240" fill="#eef1f6"/><text x="120" y="127" text-anchor="middle" font-family="system-ui,-apple-system,sans-serif" font-size="15" fill="#9aa6bb">لا توجد صورة</text></svg>');
   } catch (x) { }
   const STASHABLE = /^#\/(home|docs|items|search|settings|types|ext)(\/|$)/;
-  // ===== v554: طول قايمة «المخزن» ما يتغيرش وهي متشالة ومترجعة =====
-  // الكروت اللي بره الشاشة عليها content-visibility:auto، فارتفاعها بيتحسب تقديري (280px)
-  // لحد ما تترسم مرة. الارتفاع اللي اترسم بيتنسي لما القايمة تتشال من الصفحة وترجع تاني،
-  // فكل الكروت اللي بره الشاشة ترجع بارتفاع تقديري، القايمة تبقى أقصر من الأول بمئات البكسلات،
-  // والسكرول اللي بيتحط بعدها يبقى بعد آخر الصفحة فيقصّه المتصفح — والمستخدم يرجع لموضع مختلف شوية.
-  // الحل: قبل ما القايمة تتشال، بنثبّت لكل كارت ارتفاعه الحقيقي كتقدير احتياطي، فطولها يفضل زي ما هو.
-  const shelfPinHeights = () => {
+  // ===== v554: طول أي قايمة ما يتغيرش وهي متشالة ومترجعة =====
+  // الكروت اللي بره الشاشة عليها content-visibility:auto (app.css سطر 486)، فارتفاعها بيتحسب
+  // تقديري (280px) لحد ما تترسم مرة. الارتفاع اللي اترسم بيتنسي لما الشاشة تتشال من الصفحة
+  // وترجع تاني (STASH)، فكل الكروت اللي بره الشاشة ترجع بارتفاع تقديري، القايمة تبقى أقصر
+  // من الأول بمئات البكسلات، والسكرول اللي بيتحط بعدها يبقى بعد آخر الصفحة فيقصّه المتصفح
+  // — والمستخدم يرجع لموضع مختلف شوية.
+  // الحل: قبل ما الشاشة تتشال، بنثبّت لكل عنصر عليه content-visibility ارتفاعه الحقيقي
+  // كتقدير احتياطي، فطول الصفحة يفضل زي ما هو. (نفس سيلكتور القاعدة في app.css.)
+  const CV_SEL = '.eqg>.eqc,.eqg>.big,#dl>.pc,.lst>.ln';
+  // ارتفاع كل كارت وقت ما الشاشة اتشالت (بمفتاحه) — بنرجّعه لو الشاشة اتعاد رسمها بعد الرجوع
+  let PIN = null;
+  const pinKey = c => {
+    try { const m = /#\/(?:equip|item|doc|ext\/item)\/([^'")\s]+)/.exec(c.getAttribute('onclick') || ''); if (m) return m[1]; } catch (x) { }
+    return '';
+  };
+  const pinListHeights = () => {
     try {
-      const cs = document.querySelectorAll('#eql .eqc, #il .big');
+      const cs = document.querySelectorAll(CV_SEL);
       if (!cs.length) return;
-      // كل الكروت نفس الكلاس: الحشو والحدود بنقيسهم مرة واحدة (قراءة واحدة قبل أي كتابة، عشان مفيش إعادة رسم لكل كارت)
+      // نفس الكلاس: الحشو والحدود بنقيسهم مرة واحدة، وكل القراءات قبل أي كتابة
+      // (عشان مفيش إعادة رسم لكل كارت)
       const g = getComputedStyle(cs[0]);
       const pad = (parseFloat(g.paddingTop) || 0) + (parseFloat(g.paddingBottom) || 0) + (parseFloat(g.borderTopWidth) || 0) + (parseFloat(g.borderBottomWidth) || 0);
       const hs = [];
       for (let i = 0; i < cs.length; i++) hs.push(cs[i].dataset.cisp ? 0 : Math.round(cs[i].getBoundingClientRect().height - pad));
+      PIN = {};
       for (let i = 0; i < cs.length; i++) {
         if (!(hs[i] > 0)) continue;
+        PIN[pinKey(cs[i]) || ('#' + i)] = hs[i];
         cs[i].style.containIntrinsicSize = 'auto ' + hs[i] + 'px';
         cs[i].dataset.cisp = '1';
+      }
+    } catch (x) { }
+  };
+  // بعض الشاشات (زي الخارجي) بتعيد رسم القايمة بعد الرجوع: بنرجّع نفس الارتفاعات على الكروت الجديدة
+  const pinReapply = () => {
+    try {
+      if (!PIN) return;
+      const cs = document.querySelectorAll(CV_SEL);
+      for (let i = 0; i < cs.length; i++) {
+        const c = cs[i]; if (c.dataset.cisp) continue;
+        const h = PIN[pinKey(c) || ('#' + i)];
+        if (!(h > 0)) continue;
+        c.style.containIntrinsicSize = 'auto ' + h + 'px';
+        c.dataset.cisp = '1';
+      }
+    } catch (x) { }
+  };
+
+  // ===== v554: الرجوع لنفس المكان بالمرساة (مش بالبكسل بس) =====
+  // البكسل لوحده مش كفاية: طول القايمة بيتغير (كروت لسه ما اترسمتش، صور بتوصل متأخرة، إعادة رسم)،
+  // فبنفتكر الكارت اللي كان واقف فوق الشاشة ومكانه بالنسبة لأعلى الشاشة، وبعد الرجوع بنستنى
+  // لحد ما يبقى موجود ونظبط السكرول عليه — لحد ما الفرق يبقى صفر مرتين ورا بعض (بحد أقصى ٢ ثانية).
+  const ANCH = {};
+  const cardKeyOf = c => {
+    try { const m = /#\/[^'")\s]+/.exec(c.getAttribute('onclick') || ''); return m ? m[0] : ''; } catch (x) { return ''; }
+  };
+  const listCards = () => { try { return [...document.querySelectorAll(CV_SEL)]; } catch (x) { return []; } };
+  const anchNow = () => {
+    try {
+      const cs = listCards();
+      let i = 0;
+      while (i < cs.length && cs[i].getBoundingClientRect().bottom <= 0) i++;
+      const c = cs[i]; if (!c) return null;
+      return { k: cardKeyOf(c), off: Math.round(c.getBoundingClientRect().top * 10) / 10, n: i };
+    } catch (x) { return null; }
+  };
+  const anchFind = a => {
+    try {
+      const cs = listCards();
+      if (!cs.length) return null;
+      if (a.k) for (let i = 0; i < cs.length; i++) if (cardKeyOf(cs[i]) === a.k) return cs[i];
+      if (cs[a.n]) return cs[a.n];                 // الكارت مش موجود (اتشال/اتفلتر): أقرب واحد في نفس المكان
+      return cs[cs.length - 1];
+    } catch (x) { return null; }
+  };
+  const anchDelta = a => {
+    const el = anchFind(a);
+    return el ? (el.getBoundingClientRect().top - a.off) : null;
+  };
+  let ANCH_SEQ = 0;
+  const anchRestore = key => {
+    const a = ANCH[key]; if (!a) return;
+    const seq = ++ANCH_SEQ;
+    const clk = () => ((window.performance && performance.now) ? performance.now() : Date.now());
+    const t0 = clk();
+    let running = false, stable = 0, done = false, mo = null;
+    const stop = () => { done = true; try { if (mo) mo.disconnect(); } catch (x) { } };
+    const step = () => {
+      running = false;
+      if (done || seq !== ANCH_SEQ) return;
+      if ((location.hash || '#/home') !== key) return stop();
+      if (Date.now() - TOUCH_T < 400) return stop();        // المستخدم لمس الشاشة: منشدّوش
+      const d = anchDelta(a);
+      if (d == null) { if (clk() - t0 > 2000) return stop(); return schedule(); }
+      if (Math.abs(d) < 0.5) { if (++stable >= 2) return; }  // ثبت: بنسيب المراقب شغال لحد ٢.٢ ثانية
+      else { stable = 0; progScroll((window.scrollY || 0) + d); }
+      if (clk() - t0 > 2000) return stop();
+      schedule();
+    };
+    const schedule = () => { if (running || done) return; running = true; requestAnimationFrame(step); };
+    schedule();
+    // أي تغيير في الشاشة (كارت جديد/صورة/إعادة رسم) بيعيد المحاولة من غير مؤقت ثابت
+    try {
+      if (window.MutationObserver) {
+        mo = new MutationObserver(() => {
+          if (done || seq !== ANCH_SEQ) return;
+          if (Date.now() - TOUCH_T < 400) return stop();
+          try { pinReapply(); } catch (x) { }   // كروت جديدة بعد إعادة الرسم: نرجّع ارتفاعها زي ما كان
+          stable = 0; schedule();
+        });
+        mo.observe(document.getElementById('app'), { childList: true, subtree: true, attributes: true, characterData: true });
+        setTimeout(() => { try { if (mo) mo.disconnect(); } catch (x) { } }, 2200);
       }
     } catch (x) { }
   };
@@ -72,7 +178,8 @@
     // مش بنحفظ الصفحة اللي احنا رايحينلها (إعادة رسم نفس الشاشة) عشان ما نرجعش لنسخة قديمة منها
     if (STASH_KEY === (location.hash || '#/home')) return;
     if (!STASH_KEY || !STASHABLE.test(STASH_KEY) || !app.firstChild) return;
-    if (STASH_KEY === '#/items') { try { shelfPinHeights(); } catch (x) { } }   // v554: طول القايمة يفضل زي ما هو
+    try { pinListHeights(); } catch (x) { }   // v554: طول القايمة يفضل زي ما هو على أي شاشة
+    try { const a = anchNow(); if (a) ANCH[STASH_KEY] = a; } catch (x) { }   // v554: مرساة المكان
     const frag = document.createDocumentFragment(); const STASH_Y = (KEEP_Y[STASH_KEY] != null ? KEEP_Y[STASH_KEY] : (window.scrollY || 0));
     while (app.firstChild) frag.appendChild(app.firstChild);
     STASH.set(STASH_KEY, { dv: __DV, node: frag, y: STASH_Y });
@@ -268,9 +375,11 @@
     // (ده اللي كان بيرجّع لأول الصفحة لجزء من الثانية عند الحذف أو الرجوع)
     const h = location.hash || '#/home';
     const y0 = (KEEP_Y[h] != null ? KEEP_Y[h] : 0);
+    const anchA = ANCH[h] || null;
     stashNow(); document.body.classList.remove('lg');
     // بنحجز ارتفاع الصفحة القديم لحظة الرسم، عشان المتصفح ما يقصّرش السكرول ويقفز لفوق
-    if (y0 > 0) { try { app.style.minHeight = (y0 + (window.innerHeight || 700)) + 'px'; } catch (x) { } }
+    // (لو عندنا مرساة مش محتاجينه: الارتفاع الوهمي بيتشال بعد شوية فيقصّ السكرول من تاني)
+    if (y0 > 0 && !anchA) { try { app.style.minHeight = (y0 + (window.innerHeight || 700)) + 'px'; } catch (x) { } }
     const FULL = (TESTMODE() ? '<div class=tmode>وضع الاختبار · البيانات على الموبايل بس (مفيش سيرفر)</div>' : '') + html + (on ? nav(on) : '');
     // فيديو «الشاشة بتتبني كلها مع أي تغيير»: نفس الشاشة بنفس المحتوى = مش بنهدم الـDOM ونبنيه من الأول
     if (FULL === LAST_FULL && app.firstElementChild) { STASH_KEY = h; return; }
@@ -281,17 +390,18 @@
       const hh = (location.hash || '#/home').replace(/^#\/?/, '').split('/')[0];
       if (hh === 'home' && FULL.indexOf('hv-card') > -1 && FULL.length < 200000) localStorage.setItem('sg_home_html', FULL);
     } catch (x) { }
-    if (y0 > 0) setTimeout(() => { try { app.style.minHeight = ''; } catch (x) { } }, 1800);
+    if (y0 > 0 && !anchA) setTimeout(() => { try { app.style.minHeight = ''; } catch (x) { } }, 1800);
     STASH_KEY = h;
     // الشاشة ترسم الأول، وبعد أول إطار نحمّل الصور — عشان الضغطة تحس إنها فتحت على طول
     requestAnimationFrame(() => { try { hydrate(); } catch (x) { } });
-    window.scrollTo(0, y0);
+    progScroll(y0);
     if (y0 > 0) {
       const tok = USER_SCROLL;
       // لو المستخدم مرّر بنفسه في الوقت ده، منشدّوش لفوق تاني
       const keep = () => { try { if (USER_SCROLL === tok && (location.hash || '#/home') === h) window.scrollTo(0, y0); } catch (x) { } };
       requestAnimationFrame(keep); setTimeout(keep, 60); setTimeout(keep, 250); setTimeout(keep, 700); setTimeout(keep, 1500);
     }
+    if (anchA) { try { anchRestore(h); } catch (x) { } }
   }
 
   function shellMetrics() {
@@ -423,8 +533,11 @@
         const wrap = document.getElementById('app');
         if (wrap && y > 0) { try { wrap.style.minHeight = (y + (window.innerHeight || 700)) + 'px'; } catch (x) { } setTimeout(() => { try { wrap.style.minHeight = ''; } catch (x) { } }, 900); }
         const tokR = USER_SCROLL;
-        const put = () => { try { if (USER_SCROLL === tokR) window.scrollTo(0, y); } catch (x) { } };
+        const put = () => { try { if (USER_SCROLL === tokR) progScroll(y); } catch (x) { } };
         put(); requestAnimationFrame(put); setTimeout(put, 90);
+        // v554: تثبيت على الكارت اللي كان واقف فوق الشاشة (والبكسل اللي فوق ده احتياطي)
+        try { pinReapply(); } catch (x) { }
+        try { if (ANCH[key]) anchRestore(key); } catch (x) { }
         if (y > 0 && document.body.scrollHeight < y + window.innerHeight) {
           try { if (key === '#/items' && window.Equip) setTimeout(() => { try { Equip.main(); } catch (x) { } }, 120); } catch (x) { }
         }
@@ -469,7 +582,7 @@
           const t0 = Date.now(), sc0 = USER_SCROLL; let tries = 0;
           const iv = setInterval(() => {
             if (location.hash !== '#/items' || Date.now() - t0 > 1200 || USER_SCROLL > sc0 || ++tries > 8) return clearInterval(iv);
-            window.scrollTo(0, backToShelf);
+            progScroll(backToShelf);
             if (Math.abs(window.scrollY - backToShelf) < 4) clearInterval(iv);
           }, 120);
         }
@@ -751,8 +864,20 @@
   });
   // أول ما البرنامج يفتح وهو مسجّل: بنرفع أي حاجة قديمة معلّقة لوحدنا من غير ما يدوس حاجة
   setTimeout(() => { try { if (window.DB && DB.flush && DB.user && !DB.offline()) DB.flush(true).catch(() => { }); } catch (x) { } }, 5000);
+  // v559: عمود مش موجود في الداتابيز (زي documents.site) — بدل ما يتشال في صمت، تنبيه مرة واحدة
+  try {
+    window.addEventListener('erp:coldropped', ev => {
+      const d = (ev && ev.detail) || {}; if (!d.col) return;
+      const k = 'sg_colwarn_' + d.t + '_' + d.col;
+      try { if (sessionStorage.getItem(k)) return; sessionStorage.setItem(k, '1'); } catch (x) { }
+      const lbl = { site: 'الموقع', created_by: 'سجل المنشئ', created_by_name: 'اسم المنشئ', updated_by: 'سجل التعديل', updated_by_name: 'اسم آخر معدّل', doc_key: 'حماية التكرار' }[d.col] || d.col;
+      try { toast('تنبيه: «' + lbl + '» مش بيتحفظ — العمود ' + d.t + '.' + d.col + ' مش موجود في قاعدة البيانات', 7000); } catch (x) { }
+    });
+  } catch (x) { }
   window.addEventListener('offflush', e => {
     try {
+      // v559: رسالة الطابور العامة ما تغطيش رسالة فشل الحفظ (٣ ثواني بعدها)
+      if (window.__SAVEFAIL_AT && Date.now() - window.__SAVEFAIL_AT < 3000) return;
       const d = (e && e.detail) || {};
       if (d.done) toast('اترفع ' + d.done + ' حاجة على السيرفر ✓', 4500);
       // v503: مفيش رسائل إنجليزي على الشاشة — سبب الرفض يظهر بس لو كان رسالة عربية مفهومة
@@ -2477,12 +2602,29 @@ ${qtyRow(l, i)}
       }
     }
     quickApply({ docs: mergeRows(S.docs, [dRow]), lines: mergeRows(S.lines.filter(l => !gone.includes(l.id)), rows) });
-    S.F = null; Extras.flags = null; Draft.clear(dk);
     saveBtnBusy(false);
-    toast('اتحفظ ✓', 2400);
+    // v559: «اتحفظ ✓» ما تطلعش غير لما السيرفر يقبل الصف فعلاً.
+    // حفظ محلي في الطابور = «اتحفظ على الموبايل»، ورفض السيرفر = رسالة بالسبب والفورم يفضل مفتوح.
+    const offNow = (() => { try { return !!(window.DB && DB.offline && DB.offline()) || navigator.onLine === false; } catch (x) { return false; } })();
+    let srvOk = false, srvWhy = '';
+    if (!offNow) {
+      try { await DB.flush(); } catch (x) { }
+      try {
+        const left = (DB.pendingInfo ? DB.pendingInfo() : []).filter(p => p && p.t === 'documents' && p.id === d.id);
+        srvOk = !left.length;
+        srvWhy = left.length ? String(left[0].err || '') : '';
+      } catch (x) { srvOk = false; }
+      if (!srvOk) {
+        window.__SAVEFAIL_AT = Date.now();
+        S.F = F; S.F.keep = true;
+        try { Draft.save(); } catch (x) { }
+        toast('ما اتحفظش على السيرفر: ' + (srvWhy || 'سبب غير معروف') + ' — الشغل لسه على الموبايل', 9000);
+        return;
+      }
+    }
+    S.F = null; Extras.flags = null; Draft.clear(dk);
+    toast(srvOk ? 'اتحفظ ✓' : 'اتحفظ على الموبايل — هيترفع لما النت يرجع', srvOk ? 2400 : 6000);
     A.go('#/doc/' + d.id);
-    // الرفع في الخلفية — مش بنستنى نتيجته عشان الحفظ يبقى فوري
-    try { DB.flush().catch(() => { }); } catch (x) { }
   });
 
   // stretch the blank ruled rows so the sheet fills the A4 page (screen preview and print/PDF alike)
@@ -2515,7 +2657,7 @@ ${qtyRow(l, i)}
     // v458: نفس مصدر المعاينة الصغيرة بالظبط. [] مش إجابة: لو الحالة فاضية بنرجع لآخر بنود اترسمت
     let ls = linesOf(id);
     if (!ls || !ls.length) ls = (LAST_LINES && LAST_LINES.id === id && LAST_LINES.lines.length) ? LAST_LINES.lines : (S.lines || []).filter(l => l.document_id === id && !l.deleted_at);
-    o.innerHTML = '<button class=pvx>إغلاق</button><div class=pvin>' + Sheet.sheetHTML(d, ls, S.settings) + '</div>';
+    o.innerHTML = '<button class=pvx>إغلاق</button><div class=pvin>' + Sheet.sheetHTML(d, ls, S.settings, printItem) + '</div>';
     document.body.appendChild(o);
     o.querySelector('.pvx').onclick = () => o.remove();
     const fsh = o.querySelector('.sheet');
@@ -2533,13 +2675,24 @@ ${qtyRow(l, i)}
     o.querySelector('.pvx').onclick = kill;
     window.addEventListener('hashchange', kill);
   };
+  // v559: الصنف بتاع البند — عشان الطباعة تطبع الاسم الإنجليزي (والعربي يفضل على الشاشة)
+  const printItem = l => {
+    try {
+      if (!l) return null;
+      const id = l.item_id;
+      if (id) { const r = (S.equip || []).find(x => x && x.id === id) || (S.items || []).find(x => x && x.id === id); if (r) return r; }
+      const n = U.norm(l.description || '');
+      if (!n) return null;
+      return (S.equip || []).find(x => x && (U.norm(x.name_ar) === n || U.norm(x.name_en) === n)) || (S.items || []).find(x => x && U.norm(x.name) === n) || null;
+    } catch (x) { return null; }
+  };
   async function docView(id) {
     if (id === 'first' && S.docs[0]) id = S.docs[0].id;
     const d = S.docs.find(x => x.id === id); if (!d) return A.go('#/docs');
     const lines = linesOf(id), others = S.docs.filter(x => x.id !== id && x.doc_type === d.doc_type && (x.wo_type || '') === (d.wo_type || '') && x.doc_no === d.doc_no && x.doc_year === d.doc_year && d.doc_no).sort((a, b) => a.revision - b.revision);
     // v458: بنحتفظ بالبنود اللي الصفحة اترسمت بيها، عشان «ملء الشاشة» ترسم نفس الحاجة بالظبط
     if (lines && lines.length) LAST_LINES = { id: d.id, lines: lines.slice() };
-    const html = Sheet.sheetHTML(d, lines, S.settings); $('#printRoot').innerHTML = `<div class=scale>${html}</div>`;
+    const html = Sheet.sheetHTML(d, lines, S.settings, printItem); $('#printRoot').innerHTML = `<div class=scale>${html}</div>`;
     try { if (window.U && U.pdfWarm) U.pdfWarm(); } catch (x) { }
     setPage(top((U.DOC_TYPES[d.doc_type] || {}).ar + ' · ' + (d.doc_no || '—'), (d.revision > 1 ? 'مراجعة ' + d.revision + ' · ' : '') + U.fmtDate(d.doc_date), 'A.closeDoc()') + `
 <div class=card><div class=hd><b>بيانات الإذن</b><span class=ok>${e((U.DOC_TYPES[d.doc_type]||{}).en||'')}</span></div><div class=fgrid><div class=fb><small>رقم الإذن</small><b>${e(d.doc_no||'—')}</b></div><div class=fb><small>التاريخ</small><b>${e(U.fmtDate(d.doc_date))}</b></div><div class=fb><small>العميل</small><b>${e(d.customer||'—')}</b></div><div class=fb><small>عدد البنود</small><b>${lines.length}</b></div><div class=fb><small>المعدة</small><b>${e(d.eq_description||'—')}</b></div><div class=fb><small>رقم النظام</small><b>${e(d.sys_no||'—')}</b></div>${d.created_by_name ? `<div class=fb><small>أنشأه</small><b>${e(d.created_by_name)}</b></div>` : ''}${d.updated_by_name ? `<div class=fb><small>آخر تعديل</small><b>${e(d.updated_by_name)}</b></div>` : ''}</div></div>
@@ -2556,7 +2709,7 @@ ${others.length ? `<div class=card><b>نسخ تانية بنفس الرقم</b>$
     try { await U.pdfPreview(name, document.getElementById('printRoot').innerHTML); }
     catch (x) { U.pdfFail(x); }
   });
-  A.xlsx = id => guard(async () => { const d = S.docs.find(x => x.id === id); const b = await Sheet.exportDocXlsx(d, linesOf(id), S.settings); U.download(b, `${d.doc_type}_${d.doc_no || 'draft'}_${d.doc_year}${d.revision > 1 ? '_r' + d.revision : ''}.xlsx`); });
+  A.xlsx = id => guard(async () => { const d = S.docs.find(x => x.id === id); const b = await Sheet.exportDocXlsx(d, linesOf(id), S.settings, printItem); U.download(b, `${d.doc_type}_${d.doc_no || 'draft'}_${d.doc_year}${d.revision > 1 ? '_r' + d.revision : ''}.xlsx`); });
   A.delDoc = id => {
     const d = S.docs.find(x => x.id === id) || {};
     const tt = (U.DOC_TYPES[d.doc_type] || {}).title || 'الإذن';
@@ -2833,7 +2986,7 @@ ${window.MZAI ? MZAI.settingsCard() : ''}
     const miss = [];
     for (const d of S.docs) {
       const nm = `permits/${d.doc_type}_${d.doc_no || 'draft'}_${d.doc_year}_r${d.revision || 1}.xlsx`;
-      try { z.file(nm, await Sheet.exportDocXlsx(d, linesOf(d.id), S.settings)); }
+      try { z.file(nm, await Sheet.exportDocXlsx(d, linesOf(d.id), S.settings, printItem)); }
       catch (x) { miss.push(nm + ' — ' + String((x && x.message) || x).slice(0, 80)); }
     }
     const paths = new Set(S.docs.map(d => d.photo_path).concat(S.items.map(i => i.photo_path)).filter(Boolean));

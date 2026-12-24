@@ -678,6 +678,8 @@
     delete row[col];
     (DROPPED[t] = DROPPED[t] || []).push(col);
     droppedSave();
+    // v559: العمود اللي بيتشال بصمت بيتبلّغ عنه، عشان الشاشة تقول للمستخدم إن الحقل مش هيتحفظ
+    try { window.dispatchEvent(new CustomEvent('erp:coldropped', { detail: { t: t, col: col } })); } catch (x) { }
     return true;
   };
   const preStrip = (t, row) => {

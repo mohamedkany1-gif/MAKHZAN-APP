@@ -1233,6 +1233,7 @@
     '  itemStats{q}  رصيد صنف وحركاته وآخر حركة ورفّه ومقاسه.',
     '  sites{q}  المواقع الخارجية وأعدادها — من غير q بيرجع كل المواقع.',
     '  doc{q}  إذن برقمه وبنوده.',
+    '  openDoc{no}  يفتح شاشة الإذن برقمه لو موجود.',
     '  serial{q}  سريال: حركته وفين هو دلوقتي.',
     '  lowStock{}  الأصناف اللي رصيدها صفر أو أقل.',
     '  recentDocs{n}  آخر الأذون.',
@@ -1241,6 +1242,7 @@
     '  docs{type?,period?}  الأذون: عدد كل نوع وآخر إذن لكل نوع · period: today|month|all.',
     '  ops{period?}  العمليات: أذون اليوم/الشهر، الداخل والخارج بالكميات، وآخر العمليات.',
     '  jard{}  الجرد: الفرق بين رصيد النظام والجرد، والأصناف اللي رصيدها سالب.',
+    '  custody{}  العهدة المفتوحة والمتأخرة (مين معاه إيه ومن إمتى).',
     '  buildPermit{type,site,lines:[{name,qty,serial}]}  يجهز إذن: الكود بيدور على كل صنف في الكتالوج.',
     '      بيرجع resolved (اتحدد) · open (بنود محتاجة توضيح: options فيها الاختيارات، أو missing) · need.',
     '      لو رجع ok:false: اسأل سؤال واحد قصير من اللي رجع (أنهي مقاس/أنهي صنف/إذن إيه) ومتخمنش بنفسك.',
@@ -1261,7 +1263,15 @@
     '7) ممنوع: «بالتأكيد» · «أهلاً» · «تفضل» · «بناءً على البيانات» · «يسعدني» · «لا تتردد» · «بشكل عام» · أي اعتذار · سرد خطوات تفكيرك · «مش من صلاحياتي» · «النظام مانع».',
     '8) كني بيكتب غلط أحيانًا (vavle بدل valve) — اعتمد على المرشحين اللي رجعتهم الأداة، مش على الإملاء.',
     '9) الأصناف الناقصة التطبيق بيعرضها كروت تحت ردك: اتكلم عنها طبيعي وسيب التفاصيل للكروت.',
-    '10) طلب إنشاء إذن («اعمل إذن…») = أداة buildPermit بالأصناف والكميات اللي في كلامه بالظبط. ممنوع تقول إنك عملت الإذن قبل ما ترجع ok:true، وممنوع تخترع صنف مش في الكتالوج.',
+    '10) طلب إنشاء إذن («اعمل إذن…») = أداة buildPermit بالأصناف والكميات ورقم الإذن اللي في كلامه بالظبط. ممنوع تقول إنك عملت الإذن قبل ما ترجع ok:true، وممنوع تخترع صنف مش في الكتالوج أو رقم إذن.',
+    '11) رقم إذن مش موجود: جملة واحدة «مفيش إذن رقم X» + سؤال واحد «أعملك واحد جديد بالرقم ده؟». ممنوع أي «أقرب أذون» أو بدائل — أرقام الأذون مش بيقرب بعضها.',
+    '12) «اعمل إذن رقم X» = نفّذ على طول. متسألش ومتقولش «مش موجود». لو الرقم مستخدم في إذن تاني: جملة واحدة باللي حصل + أول رقم فاضي اللي رجعته الأداة + استنى قراره.',
+    '13) ممنوع تعرض أكتر من إذن في الرد إلا لو محمد طلب صراحة يشوف الأذون («إيه الأذون اللي عندي»).',
+    '14) الرد الافتراضي جملة أو اتنين + سؤال واحد. مفيش شرح زيادة ومفيش بدائل محدش طلبها.',
+    '15) «اعمل إذن رقم X» والرقم موجود = **افتحه** وقول «الرقم X موجود بالفعل، فتحتهولك». ممنوع تعمل نسخة تانية بنفس الرقم، وممنوع تقول «مش موجود» وهو موجود.',
+    '16) «ابحث/افتح/دور/فين إذن رقم X» = أداة openDoc. موجود: «اتفضل، إذن X …» جملة قصيرة. مش موجود: «مفيش إذن رقم X» + سؤال واحد. في السلة: «إذن X موجود بس في السلة».',
+    '17) الرقم بيتقري بأي شكل: 588 · «588» · 0588 · 588.0 · «5 88» · «5-88» — الأداة بتدور على كل الأنواع وكل السنوات والسلة، فمتقولش «مش موجود» قبل ما تدور.',
+    '18) لو أكتر من إذن بنفس الرقم: اعرضهم كلهم في سطرين وقول إن الرقم متكرر.',
     '',
     'فهم المخزن:',
     '- داخل الرصيد: إذن دخول ومرتجع. خارج: طلب صرف مخزن، تسليم موقع، طلب فك، وعهدة (محسوبة خارج لحد ما ترجع).',
@@ -1273,13 +1283,13 @@
 
   /* ================= أدوات المساعد (الموديل بيطلب، الكود بينفذ) ================= */
   const TOOL_MAX = 6;          // أقصى عدد لفات أدوات قبل ما الرد يبقى إجباري (بيوقف على طول أول ما يرجع answer)
-  const TOOLNAMES = ['totals', 'searchItems', 'itemStats', 'sites', 'extItem', 'doc', 'docs', 'ops', 'serial', 'lowStock', 'recentDocs', 'topBalance', 'jard', 'buildPermit', 'appAction', 'askUser'];
+  const TOOLNAMES = ['totals', 'searchItems', 'itemStats', 'sites', 'extItem', 'doc', 'openDoc', 'docs', 'ops', 'serial', 'lowStock', 'recentDocs', 'topBalance', 'jard', 'custody', 'buildPermit', 'appAction', 'askUser'];
 
   /* ================= أداة إنشاء الإذن (buildPermit) ================= */
   // الموديل بيقول الأصناف والكميات، والكود هو اللي بيدور عليها في الكتالوج:
   // صنف واحد واضح = اتحدد · أكتر من مطابق = اختيارات للموديل يسأل بيها · مفيش = ناقص.
   // ولما كل حاجة تتحدد، الكود بيجهز سلة الإذن ويفتح الشاشة — الحفظ بضغطة محمد، مفيش حفظ تلقائي.
-  let PERMIT = null, PENDDOC = null, PERMIT_TOUCHED = false;
+  let PERMIT = null, PENDDOC = null, PERMIT_TOUCHED = false, PENDOPEN = null;
   const PERMIT_TTL = 10 * 60 * 1000;   // مسودة نصف مكتملة بتتقفل لو الكلام اتقطع أكتر من ١٠ دقايق
 
   function permitLine(l) {
@@ -1320,6 +1330,56 @@
         balance: (statsOf(o.c.row) || {}).net, id: o.c.id
       }))
     };
+  }
+
+  /* ================= رقم الإذن (نفس قاعدة التطبيق: فريد على كل الأنواع) ================= */
+  // مفتاح الرقم: 588 = "588" = 0588 = 588.0 = "5 88" = "5-88" (كل الأرقام بتتحول لرقم واحد)
+  function docNoKey(v) {
+    let t = String(v == null ? '' : v).trim();
+    if (!t) return '';
+    t = t.replace(/[٠-٩]/g, d => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)));
+    const m = t.match(/^(\d+)[.,]0+$/);
+    if (m) t = m[1];
+    const dg = t.replace(/[^\d]/g, '');
+    if (!dg) return '';
+    return String(parseInt(dg, 10));
+  }
+  function allDocsForSearch() {
+    const s = St(), out = [];
+    const seen = new Set();
+    for (const d of (s.docs || [])) { if (!d || seen.has(d.id)) continue; seen.add(d.id); out.push(d); }
+    for (const d of (s.trashDocs || [])) { if (!d || seen.has(d.id)) continue; seen.add(d.id); out.push(Object.assign({}, d, { deleted_at: d.deleted_at || 1 })); }
+    return out;
+  }
+  // كل الأذون اللي بنفس الرقم — على كل الأنواع وكل السنوات، والحي والمحذوف لوحده
+  function docFind(no) {
+    const k = docNoKey(no);
+    const all = allDocsForSearch();
+    if (!k) return { key: '', live: [], dead: [] };
+    const hits = all.filter(d => docNoKey(d.doc_no) === k);
+    return { key: k, live: hits.filter(d => !d.deleted_at), dead: hits.filter(d => d.deleted_at) };
+  }
+  function docNoHit(no) { const r = docFind(no); return r.live.length ? r.live[0] : null; }
+  function docNoFreeAfter(no) {
+    const digits = String(no == null ? '' : no).replace(/[^\d]/g, '');
+    if (!digits) return '';
+    let x = parseInt(digits, 10) || 0;
+    for (let i = 0; i < 5000; i++) { x++; const s2 = String(x); if (!docNoHit(s2)) return s2; }
+    return '';
+  }
+  // الرقم من كلامه: «رقم الإذن 588» · «إذن رقم 588» · «إذن دخول 588» · «إذن دخول 588 سنة 2025»
+  function docNoFromText(t) {
+    const s = U.norm(String(t || '')).trim();
+    if (!s) return '';
+    let m = s.match(/(?:رقم\s*(?:ال)?(?:اذن|طلب|امر)?|(?:اذن|طلب|امر)\s*رقم)\s*[:#]?\s*(\d{1,6})/);
+    if (m) return m[1];
+    m = s.match(/(?:اذن|طلب|امر)\s*(?:دخول|صرف|مرتجع|عهده|تسليم(?:\s*موقع)?|فك|صيانه|شراء|خارجي)?\s*(?:رقم\s*)?(\d{3,6})(?=\s*(?:سنه|سنة|في|بتاريخ|$|\؟|\.|,|و))/);
+    return m ? m[1] : '';
+  }
+  function yearFromText(t) {
+    const s = U.norm(String(t || ''));
+    const m = s.match(/(?:سنه|سنة)\s*(\d{4})/) || s.match(/(\d{4})\s*(?:سنه|سنة)/);
+    return m ? m[1] : '';
   }
 
   /* ================= أدوات: الخارجي · الأذون · العمليات · الجرد ================= */
@@ -1379,7 +1439,9 @@
     const inP = d => period === 'today' ? shortDate(d.doc_date) === t0 : period === 'month' ? shortDate(d.doc_date).slice(0, 7) === ym : true;
     const ms = matchSites(q || '');
     const site = ms.length ? ms[0].site : (String(a.site || '').trim() ? (((matchSites(String(a.site))[0] || {}).site) || String(a.site).trim()) : '');
-    const rows = docs.filter(d => inP(d) && (!site || String(d.site || '').trim() === site));
+    const cq = U.norm(String(a.customer || a.who || '').trim());
+    const rows = docs.filter(d => inP(d) && (!site || String(d.site || '').trim() === site)
+      && (!cq || U.norm([d.customer, d.site, d.receiver, d.eq_description, d.maintenance_name].filter(Boolean).join(' ')).indexOf(cq) >= 0));
     const by = new Map();
     for (const d of rows) {
       const k = String(d.doc_type || '').split('.')[0];
@@ -1486,7 +1548,7 @@
   function toolBuildPermit(a, q) {
     PERMIT_TOUCHED = true;
     const args = a || {};
-    if (!PERMIT || args.reset || (Date.now() - PERMIT.at) > PERMIT_TTL) PERMIT = { at: Date.now(), type: '', site: '', lines: [], open: [] };
+    if (!PERMIT || args.reset || (Date.now() - PERMIT.at) > PERMIT_TTL) PERMIT = { at: Date.now(), type: '', site: '', lines: [], open: [], no: '', year: '' };
     // النوع: من args (كود إنجليزي) أو من كلام محمد
     const t0 = String(args.type || '').trim();
     const type = (U.DOC_TYPES && U.DOC_TYPES[t0]) ? t0 : (docTypeFromQ(t0 + ' ' + String(args.text || '')) || docTypeFromQ(String(q || '')) || '');
@@ -1530,17 +1592,41 @@
       out.note = 'فيه بنود محتاجة توضيح: اعرض الاختيارات اللي في options واسأل سؤال واحد قصير. لو status=missing قول إنه مش في الكتالوج وما تخترعش صنف.';
       return out;
     }
-    if (!PERMIT.lines.length) { out.ok = false; out.need = 'lines'; out.note = 'مفيش بنود — اسأله الأصناف والكميات.'; return out; }
+    // طلب إذن من غير بنود («اعمل إذن دخول رقم 588»): بنفتح الشاشة فاضية بالرقم، مش نسأله ونستنى
+    const noLines = !PERMIT.lines.length;
     if ((PERMIT.type === 'site' || PERMIT.type === 'extwh') && !PERMIT.site) { out.ok = false; out.need = 'site'; out.note = 'أنهي موقع؟ ' + extSites().list.map(x => x.site).join(' · '); return out; }
+    // رقم الإذن اللي قاله بنفسه: فريد على كل الأنواع (نفس قاعدة التطبيق) — مفيش فتح مسودة برقم مستخدم
+    const noIn = String(args.no || args.doc_no || '').trim() || docNoFromText(args.text || '') || docNoFromText(String(q || '')) || '';
+    const yrIn = String(args.year || '').trim() || yearFromText(args.text || '') || yearFromText(String(q || '')) || '';
+    if (noIn) {
+      const fnd = docFind(noIn);
+      const ex = fnd.live[0] || fnd.dead[0] || null;
+      if (ex) {
+        // الرقم موجود: بنفتح الإذن الموجود بدل ما نعمل نسخة تانية بنفس الرقم
+        PENDOPEN = { id: ex.id };
+        out.ok = true; out.opened_existing = true; out.doc_no = String(ex.doc_no || '');
+        out.doc = { no: String(ex.doc_no || ''), type: AR(ex.doc_type), date: shortDate(ex.doc_date), who: String(ex.site || ex.customer || ''), lines: (St().lines || []).filter(l => l.document_id === ex.id && !l.struck).length, in_trash: !!ex.deleted_at };
+        if (fnd.live.length > 1) out.duplicates = fnd.live.map(d => ({ no: String(d.doc_no || ''), type: AR(d.doc_type), date: shortDate(d.doc_date) }));
+        out.note = 'الرقم ' + noIn + ' موجود بالفعل' + (ex.deleted_at ? ' في السلة' : '') + ' واتفتح لمحمد. قول له كده في جملة واحدة. ممنوع تعمل نسخة تانية بنفس الرقم.';
+        return out;
+      }
+      PERMIT.no = noIn;
+    } else PERMIT.no = '';
+    if (yrIn) PERMIT.year = yrIn;
+    out.doc_no = PERMIT.no || '';
+    out.year = PERMIT.year || '';
+    if (!PERMIT.no) out.note_no = 'مفيش رقم في كلامه — الرقم التلقائي بتاع الشاشة زي ما هو. متخترعش رقم.';
     // كل البنود اتحددت → مسودة جاهزة للعرض (من غير أي حفظ)
     const loc = PERMIT.site ? (((U.EXWH_LOCS || []).find(l => l.ar === PERMIT.site) || {}).code || '') : '';
     PENDDOC = {
       type: PERMIT.type, typeAr: AR(PERMIT.type), site: PERMIT.site, loc: loc, customer: PERMIT.site,
-      lines: PERMIT.lines.slice(), no: ''
+      lines: PERMIT.lines.slice(), no: PERMIT.no || '', year: PERMIT.year || ''
     };
     out.ok = true;
     out.draft = PERMIT.lines.map(x => x.name + ' ×' + x.qty);
-    out.note = 'الشاشة اتفتحت بالبنود. قول له يراجعها ويحفظ بنفسه — الإذن لسه ما اتحفظش.';
+    out.note = noLines
+      ? 'الشاشة اتفتحت بالرقم من غير بنود. قول له يضيف الأصناف من الشاشة ويحفظ — الإذن لسه ما اتحفظش.'
+      : 'الشاشة اتفتحت بالبنود. قول له يراجعها ويحفظ بنفسه — الإذن لسه ما اتحفظش.';
     PERMIT = null;
     return out;
   }
@@ -1621,21 +1707,52 @@
       }
       case 'extItem':
         return toolExtItem(a, q0);
+      case 'openDoc': {
+        const raw = String(a.no || a.doc_no || '').trim() || docNoFromText(String(q0 || '')) || ((String(q0 || '').match(/\d{1,6}/) || [])[0] || '');
+        const fnd = docFind(raw);
+        if (!fnd.live.length && !fnd.dead.length) {
+          return { ok: false, found: 0, asked: raw, note: 'مفيش إذن رقم ' + raw + '. جملة واحدة وسؤال واحد بس: أعملك واحد جديد بالرقم ده؟' };
+        }
+        const list = fnd.live.length ? fnd.live : fnd.dead;
+        const d0 = list[0];
+        PENDOPEN = { id: d0.id };
+        const lsOf = id => (St().lines || []).filter(l => l.document_id === id && !l.struck);
+        return {
+          ok: true, found: list.length, asked: raw, in_trash: !fnd.live.length,
+          duplicates: list.length > 1,
+          docs: list.slice(0, 6).map(d => ({ no: String(d.doc_no || ''), type: AR(d.doc_type), date: shortDate(d.doc_date), who: String(d.site || d.customer || ''), lines: lsOf(d.id).length, in_trash: !!d.deleted_at })),
+          note: !fnd.live.length
+            ? 'الإذن في السلة واتفتح لمحمد. قول له كده في جملة واحدة.'
+            : (list.length > 1 ? 'الرقم متكرر في أكتر من إذن — اعرضهم كلهم في سطرين وقول إن الرقم متكرر.' : 'الإذن اتفتح. قول «اتفضل، إذن X …» في جملة واحدة.')
+        };
+      }
       case 'docs':
         return toolDocs(a, q0);
       case 'ops':
         return toolOps(a, q0);
       case 'jard':
         return toolJard();
+      case 'custody': {
+        const od = custodyAll();
+        const late = od.filter(x => x.late);
+        return {
+          open: od.length, late: late.length,
+          items: od.slice(0, 15).map(x => ({ name: String((x.l && x.l.description) || ''), doc: String((x.d && x.d.doc_no) || ''), date: shortDate(x.d && x.d.doc_date), days: x.days, late: !!x.late, who: String((x.d && (x.d.receiver || x.d.customer)) || '') }))
+        };
+      }
       case 'doc': {
         const s = St();
-        const no = String(a.no || '').trim() || docNoInQ(q) || ((String(q || '').match(/\d{2,6}/) || [])[0] || '');
-        const md = no ? (s.docs || []).filter(d => String(d.doc_no) === String(no)).slice(0, 3) : matchDocs(q);
+        const no = String(a.no || '').trim() || docNoInQ(q) || docNoFromText(q) || ((String(q || '').match(/\d{2,6}/) || [])[0] || '');
+        const fnd = no ? docFind(no) : null;
+        const md = fnd ? fnd.live.slice(0, 5) : matchDocs(q);
         if (!md.length) {
           if (!no) return { found: 0, err: 'محتاج رقم الإذن' };
-          const t0 = parseInt(no) || 0;
-          const near = (s.docs || []).slice().sort((x, y) => Math.abs((parseInt(x.doc_no) || 0) - t0) - Math.abs((parseInt(y.doc_no) || 0) - t0)).slice(0, 3);
-          return { found: 0, asked: no, nearest: near.map(d => ({ no: String(d.doc_no || ''), type: AR(d.doc_type), date: fdate(d.doc_date) })) };
+          if (fnd && fnd.dead.length) {
+            const d0 = fnd.dead[0];
+            return { found: 0, in_trash: true, asked: no, trash: fnd.dead.map(d => ({ no: String(d.doc_no || ''), type: AR(d.doc_type), date: shortDate(d.doc_date), id: d.id })), note: 'الإذن ده في السلة. قول له كده في جملة واحدة وسيبه يقرر.' };
+          }
+          // ممنوع أي «أقرب أذون»: رقم مش موجود = جملة واحدة + سؤال واحد
+          return { found: 0, asked: no, note: 'مفيش إذن بالرقم ده. قول جملة واحدة: مفيش إذن رقم ' + no + ' — وأسأله سؤال واحد: أعملك واحد جديد بالرقم ده؟' };
         }
         return {
           found: md.length,
@@ -1893,13 +2010,13 @@
 .mzai-row .mzai-s{display:block;font-size:12.5px;color:#556070;margin-top:4px}
 .mzai-row .mzai-ch{color:#556070;display:flex}.mzai-row .mzai-ch svg{width:18px;height:18px}
 .mzai{position:fixed;inset:0;max-width:520px;margin:0 auto;background:#F3F5F8;display:flex;flex-direction:column;z-index:4;padding-bottom:calc(69px + var(--nbh,0px))}
+.mzai.mzkb{padding-bottom:var(--mzai-kb,0px)}
 .mzai-hd{flex:none;padding:calc(14px + var(--sbh,0px)) 18px 10px;display:flex;align-items:flex-start;gap:10px}
 .mzai-hd h1{font-size:23px;font-weight:800;color:#0F1B2D;line-height:1.2;letter-spacing:.2px}
 .mzai-hd p{font-size:12.5px;color:#556070;margin-top:3px}
 .mzai-gear{margin-inline-start:auto;flex:none;width:38px;height:38px;border:1px solid #E1E6EE;background:#fff;border-radius:12px;color:#0F1B2D;display:flex;align-items:center;justify-content:center}
 .mzai-gear svg{width:19px;height:19px}
-.mzai-msgs{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:6px 15px 10px;display:flex;flex-direction:column;gap:10px;direction:ltr}
-.mzai-sp{flex:1 1 auto;min-height:0}
+.mzai-msgs{flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:10px 15px 10px;display:flex;flex-direction:column;gap:10px;direction:ltr}
 .mzai-u{align-self:flex-end;direction:rtl;text-align:right;max-width:63%;background:#0F1B2D;color:#fff;border-radius:18px 18px 6px 18px;padding:12px 14px 8px;font-size:14.5px;line-height:1.6}
 .mzai-u .mzai-time{display:block;font-size:11px;color:#AEB9CC;margin-top:6px}
 .mzai-a{align-self:flex-start;direction:rtl;text-align:right;max-width:67%;background:#fff;border:1px solid #E1E6EE;border-radius:18px 18px 18px 6px;padding:13px 14px;box-shadow:0 1px 2px rgba(15,27,45,.05)}
@@ -1915,10 +2032,6 @@
 .mzai-dot{width:7px;height:7px;border-radius:50%;background:#F59E0B;animation:mzaiB 1s infinite}
 .mzai-dot:nth-child(2){animation-delay:.15s}.mzai-dot:nth-child(3){animation-delay:.3s}
 @keyframes mzaiB{0%,100%{opacity:.25;transform:translateY(0)}50%{opacity:1;transform:translateY(-2px)}}
-.mzai-chips{flex:none;display:flex;gap:8px;overflow-x:auto;padding:6px 15px 8px;scrollbar-width:none;direction:ltr}
-.mzai-chips::-webkit-scrollbar{display:none}
-.mzai-chip{flex:none;background:#fff;border:1px solid #E1E6EE;border-radius:999px;padding:9px 14px;font-size:12.5px;font-weight:600;color:#0F1B2D;font-family:inherit}
-.mzai-chip.mzai-bchip{background:#0F1B2D;color:#fff;border-color:#0F1B2D}
 .mzai-a .mzai-bt{display:inline-block;font-size:11px;font-weight:800;color:#0F1B2D;background:#EAF1FF;border:1px solid #D6E2F8;border-radius:999px;padding:4px 9px;margin-bottom:8px}
 .mzai-inp{flex:none;display:flex;align-items:center;gap:8px;margin:0 15px 12px;background:#fff;border:1px solid #E1E6EE;border-radius:18px;padding:0 14px 0 12px;height:68px;box-shadow:0 2px 8px rgba(15,27,45,.06)}
 .mzai-inp input{flex:1;border:0;background:none;font-size:14.5px;color:#0F1B2D;padding:8px 0;min-width:0}
@@ -2090,6 +2203,47 @@
 <div class="b"><button class="mzai-btn" onclick="A.go('${r.itemHref}')">كارت الصنف</button><button class="mzai-btn sec" onclick="A.go('#/report')">سجل الحركات</button></div></div>`;
   }
 
+  /* ================= الكيبورد: صندوق الكتابة يفضل فوقه والشات يتزح ================= */
+  // الكيبورد على أندرويد مش بيقصّر الصفحة: visualViewport هو اللي بيصغر، والشاشة الثابتة (position:fixed)
+  // بتفضل مكانها فالصندوق بيتغطى. بنقيس فرق الارتفاع ونقصّر الشاشة بمقداره.
+  const KB = { on: false, base: 0 };
+  function kbPx() {
+    try {
+      const vv = window.visualViewport;
+      if (vv) {
+        const ih = window.innerHeight || vv.height || 0;
+        const h = Math.round(ih - vv.height - (vv.offsetTop || 0));
+        return h > 80 ? h : 0;
+      }
+    } catch (x) { }
+    // من غير visualViewport: الكيبورد بيقصّر innerHeight نفسه
+    try {
+      const h = window.innerHeight || 0;
+      if (!KB.base || h > KB.base) KB.base = h;
+      const d = KB.base - h;
+      return d > 80 ? d : 0;
+    } catch (x) { return 0; }
+  }
+  function kbApply(scroll) {
+    const el = document.querySelector('.mzai');
+    if (!el) return;
+    const kb = kbPx();
+    el.style.setProperty('--mzai-kb', kb + 'px');
+    el.classList.toggle('mzkb', kb > 0);
+    // آخر رسالة تفضل باينة فوق الكيبورد
+    if (scroll && kb > 0) { const box = document.getElementById('mzai-msgs'); if (box) box.scrollTop = box.scrollHeight; }
+  }
+  function kbBind() {
+    if (KB.on) return; KB.on = true;
+    const vv = window.visualViewport;
+    const onResize = () => kbApply(true);
+    const onScroll = () => kbApply(false);
+    if (vv) { try { vv.addEventListener('resize', onResize); vv.addEventListener('scroll', onScroll); } catch (x) { } }
+    window.addEventListener('resize', onResize);          // fallback
+    document.addEventListener('focusin', ev => { if (ev.target && ev.target.id === 'mzq') setTimeout(() => kbApply(true), 250); });
+    document.addEventListener('focusout', ev => { if (ev.target && ev.target.id === 'mzq') setTimeout(() => kbApply(false), 120); });
+  }
+
   M.chatPage = function () {
     css();
     const s = St();
@@ -2100,18 +2254,12 @@
     if (M.offline()) body += `<div class="mzai-setup"><b>مفيش نت دلوقتي</b><p>MAKHZAN AI محتاج إنترنت وقت السؤال بس (الموديل سحابي). بيانات المخزن بتتقرا من على التليفون عادي، والشاشة هتشتغل أول ما النت يرجع.</p></div>`;
     if (!keyOk) body += `<div class="mzai-setup"><b>محتاج مفتاح ${prov} الأول</b><p>${M.prov() === 'openai' ? 'مفتاح OpenAI بيتحفظ على تليفونك لوحده، ومش بيدخل الكود ولا الريبو.' : 'Gemini مجاني وبيشتغل بنفس مفتاح «التعرف على الصور». حطه مرة واحدة على تليفونك.'}</p><button class="mzai-btn" onclick="A.go('#/ai/settings')">افتح الإعدادات وحط المفتاح</button></div>`;
     if (keyOk && !ready) body += `<div class="mzai-setup"><b>${LOADING ? 'بيحمّل بيانات المخزن…' : 'بيانات المخزن لسه ما وصلتش'}</b><p>${LOADING ? 'بقرا المخزن والمخازن الخارجية من التطبيق. استنى لحظة.' : 'مقدرتش أقرا بيانات المخزن. هحاول تاني لوحدي — أو اكتب سؤالك وأنا أستنى البيانات الأول.'}</p></div>`;
-    body += '<div class="mzai-sp"></div>';
     MSG.forEach((m, i) => { body += msgHtml(m, i); });
     if (BUSY) body += `<div class="mzai-a"><div class="mzai-wait"><span class="mzai-dot"></span><span class="mzai-dot"></span><span class="mzai-dot"></span><span>بيدور في بيانات المخزن…</span></div></div>`;
-
-    const chips = '<button class="mzai-chip mzai-bchip" onclick="MZAI.briefAgain()">بريف النهاردة</button>' +
-      ['إيه اللي ناقص ومحتاج طلب؟', 'كام واحد عندي من الصمام الفلاني؟', 'إيه حركة المخزن الشهر ده؟', 'مين واخد عهدة؟']
-      .map(c => `<button class="mzai-chip" onclick="MZAI.askQuick(this.textContent)">${e(c)}</button>`).join('');
 
     const html = `<div class="mzai">
 <div class="mzai-hd"><div><h1>MAKHZAN AI</h1><p>مساعد المخزن · ${e(prov)} · بيانات مخزنك</p></div><button class="mzai-gear" onclick="A.go('#/ai/settings')" aria-label="إعدادات">${IC.gear}</button></div>
 <div class="mzai-msgs" id="mzai-msgs">${body}</div>
-<div class="mzai-chips">${chips}</div>
 ${REC.mode ? recBar() : inpBar()}
 </div>`;
     // الكتابة مش بتضيع مع أي إعادة رسم: بناخد النص والتركيز قبل الرسم ونرجّعهم بعده
@@ -2125,6 +2273,8 @@ ${REC.mode ? recBar() : inpBar()}
       if (draft) ni.value = draft;
       if (hadFocus) { try { ni.focus({ preventScroll: true }); ni.setSelectionRange(ni.value.length, ni.value.length); } catch (x) { } }
     }
+    kbBind();
+    kbApply(false);
     const box = document.getElementById('mzai-msgs');
     if (box) box.scrollTop = BRIEF.fresh ? 0 : box.scrollHeight;
     // بريف النهاردة: أول فتح في يوم جديد — مرة واحدة بس، والأرقام من التطبيق
@@ -2545,7 +2695,7 @@ ${REC.mode ? recBar() : inpBar()}
     M.chatPage();
     let answer = '', src = '', rep = null, err = false, AUDIT = [], AUDITN = [], DOCPLAN = null, DOCPLAN_CARD = null, ACTR = null;
     let facts = '', INVENTED = [];
-    PERMIT_TOUCHED = false; PENDDOC = null;
+    PERMIT_TOUCHED = false; PENDDOC = null; PENDOPEN = null;
     const facts0 = () => { try { return snapshot(q); } catch (x) { return ''; } };
     // v555: لفة الموديل (أدوات) + حارس الأرقام + تقصير الرد — مكان واحد للأسئلة وطلبات الإنشاء
     const runLoop = async (create) => {
@@ -2568,6 +2718,7 @@ ${REC.mode ? recBar() : inpBar()}
       // سؤال توضيح من askUser بيتعرض زي ما هو (مفيش قص لسؤال واحد)
       answer = rr.ask ? String(answer || '').trim() : shapeAnswer(answer, q);
       if (PENDDOC) { DOCPLAN = PENDDOC; PENDDOC = null; }
+      if (PENDOPEN) { const op = PENDOPEN; PENDOPEN = null; try { A.go('#/doc/' + op.id); } catch (x) { } }
       return rr;
     };
     try {
@@ -2656,6 +2807,21 @@ ${REC.mode ? recBar() : inpBar()}
       // v540: الشاشة بتتفتح على طول — ومفيش إعادة رسم للشات فوقها (كانت هي اللي بتخلي الكارت يبان والشاشة تختفي)
       let opened = false;
       try { A.aiDraft(DOCPLAN.type, DOCPLAN.loc, DOCPLAN.lines, DOCPLAN.site, DOCPLAN.no); opened = true; } catch (x) { opened = false; }
+      // الرقم/السنة اللي قالهم محمد: الشاشة بتحط سنة اليوم والرقم المقترح، فبنثبت بتاعه بعد ما ترسم
+      if (opened && (DOCPLAN.no || DOCPLAN.year || DOCPLAN.date)) {
+        const wantNo = String(DOCPLAN.no || ''), wantY = String(DOCPLAN.year || ''), wantD = String(DOCPLAN.date || '');
+        const put = () => {
+          try {
+            const F = St().F;
+            if (!F || !F.doc || !F.doc.isNew) return;
+            if (wantNo && String(F.doc.doc_no || '') !== wantNo) return;   // محمد غيّر الرقم بنفسه — منلمسش حاجة
+            if (wantY) F.doc.doc_year = parseInt(wantY, 10) || F.doc.doc_year;
+            if (wantD) F.doc.doc_date = wantD;
+            if (wantNo && A.useNo) A.useNo(wantNo); else if (A.renderForm) A.renderForm(true);
+          } catch (x) { }
+        };
+        setTimeout(put, 250); setTimeout(put, 800);
+      }
       if (opened) return;
     }
     if (document.querySelector('.mzai') || /^#\/ai/.test(location.hash || '')) M.chatPage();

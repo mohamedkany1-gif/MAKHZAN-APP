@@ -1349,21 +1349,30 @@ const bestCode = list => {
   const JT = 'padding:7px 6px;border-bottom:1px solid #EEF1F6;text-align:center';
   const JH = 'background:#F3F5F8;font-size:11px;padding:7px 6px;border-bottom:1px solid #E1E6EE;font-weight:700';
   const jdDiff = r => r.diff == null ? '<span style="color:#9aa4b6">—</span>' : `<span style="color:${r.diff === 0 ? '#15803d' : '#b91c1c'};font-weight:700">${r.diff > 0 ? '+' + r.diff : r.diff}</span>`;
-  function jardPaper(print) {
+  // v559: ورقة الجرد اتقسمت ٣ أجزاء (هيدر/صف/فوتر) عشان الشاشة ترسم الصفوف على دفعات،
+  // والطباعة تفضل تاخد النص الكامل مرة واحدة زي الأول بالظبط.
+  function jardData() {
     const rows = jardList(), diffs = rows.filter(r => r.diff != null && r.diff !== 0);
-    const body = rows.map(r => {
-      const nm = jn(r.i), sn = jardSns(r.i);
-      const act = print ? (r.act == null ? '—' : r.act) : `<input inputmode="numeric" value="${r.act == null ? '' : r.act}" placeholder="—" oninput="A.jardSet('${r.i.id}',this.value)" style="width:100%;border:0;background:transparent;font:inherit;text-align:center;color:inherit;padding:0">`;
-      const ar = r.i.name_ar || r.i.name_en || r.i.name || '', en = r.i.name_en || '';
-      return `<tr><td style="${JT};text-align:right;padding-right:4mm;font-weight:600;font-size:11.5px"><bdi dir="ltr" style="font-size:11.5px;font-weight:700">${e(en || ar)}</bdi>${en && ar && en !== ar ? `<span style="display:block;font-size:10px;color:#556070;font-weight:400">${e(ar)}</span>` : ''}</td><td dir="ltr" style="${JT};font-size:10px;color:#556070">${sn.length ? sn.map(x => `<span style="white-space:nowrap">${e(x)}</span>`).join(' · ') : '—'}</td><td style="${JT}">${r.sys}</td><td style="${JT}">${act}</td><td id="jd-${r.i.id}" style="${JT}">${jdDiff(r)}</td></tr>`;
-    }).join('');
-    return `<div dir="rtl" style="background:#fff;border:1px solid #E1E6EE;border-radius:6px;padding:16px">
+    return { rows, diffs };
+  }
+  function jardRow(r, print) {
+    const nm = jn(r.i), sn = jardSns(r.i);
+    const act = print ? (r.act == null ? '—' : r.act) : `<input inputmode="numeric" value="${r.act == null ? '' : r.act}" placeholder="—" oninput="A.jardSet('${r.i.id}',this.value)" style="width:100%;border:0;background:transparent;font:inherit;text-align:center;color:inherit;padding:0">`;
+    const ar = r.i.name_ar || r.i.name_en || r.i.name || '', en = r.i.name_en || '';
+    return `<tr><td style="${JT};text-align:right;padding-right:4mm;font-weight:600;font-size:11.5px"><bdi dir="ltr" style="font-size:11.5px;font-weight:700">${e(en || ar)}</bdi>${en && ar && en !== ar ? `<span style="display:block;font-size:10px;color:#556070;font-weight:400">${e(ar)}</span>` : ''}</td><td dir="ltr" style="${JT};font-size:10px;color:#556070">${sn.length ? sn.map(x => `<span style="white-space:nowrap">${e(x)}</span>`).join(' · ') : '—'}</td><td style="${JT}">${r.sys}</td><td style="${JT}">${act}</td><td id="jd-${r.i.id}" style="${JT}">${jdDiff(r)}</td></tr>`;
+  }
+  const jardHead = () => `<div dir="rtl" style="background:#fff;border:1px solid #E1E6EE;border-radius:6px;padding:16px">
 <div style="display:flex;justify-content:space-between;font-size:11px;color:#556070;border-bottom:2px solid #0F1B2D;padding-bottom:8px;margin-bottom:2px"><span>SIGMA</span><span>جرد المخزن · ${e(JY())}</span></div>
 <h2 style="font-size:15px;margin:0;text-align:center">تقرير جرد المخزن 2026</h2>
-<table style="width:100%;border-collapse:collapse;font-size:12px"><thead><tr><th style="${JH};text-align:right;padding-right:4mm;width:34%">الصنف</th><th style="${JH};width:24%">السيريال</th><th style="${JH};width:14%">النظام</th><th style="${JH};width:14%">الفعلي</th><th style="${JH};width:14%">الفرق</th></tr></thead><tbody>${body || `<tr><td colspan=5 style="${JT};color:#556070">مفيش أصناف في المخزن لسه.</td></tr>`}</tbody></table>
+<table style="width:100%;border-collapse:collapse;font-size:12px"><thead><tr><th style="${JH};text-align:right;padding-right:4mm;width:34%">الصنف</th><th style="${JH};width:24%">السيريال</th><th style="${JH};width:14%">النظام</th><th style="${JH};width:14%">الفعلي</th><th style="${JH};width:14%">الفرق</th></tr></thead>`;
+  const jardFoot = (rows, diffs) => `</table>
 <div style="display:flex;justify-content:space-between;margin-top:10px;font-size:12px;font-weight:700"><span>إجمالي الأصناف: ${rows.length}</span><span id=jdt>فيها فرق: ${diffs.length}</span></div>
 <div style="display:flex;justify-content:space-between;margin-top:22px;font-size:11px;color:#556070"><div style="text-align:center"><span style="display:block;width:90px;border-top:1px dashed #9aa4b6;margin-bottom:5px;height:26px"></span>أمين المخزن</div><div style="text-align:center"><span style="display:block;width:90px;border-top:1px dashed #9aa4b6;margin-bottom:5px;height:26px"></span>المراجع</div><div style="text-align:center"><span style="display:block;width:90px;border-top:1px dashed #9aa4b6;margin-bottom:5px;height:26px"></span>المدير</div></div>
 </div>`;
+  function jardPaper(print) {
+    const { rows, diffs } = jardData();
+    const body = rows.map(r => jardRow(r, print)).join('');
+    return jardHead() + '<tbody>' + (body || `<tr><td colspan=5 style="${JT};color:#556070">مفيش أصناف في المخزن لسه.</td></tr>`) + '</tbody>' + jardFoot(rows, diffs);
   }
   A.jardSet = (id, v) => {
     const o = jardObj().counts;
@@ -1373,14 +1382,28 @@ const bestCode = list => {
     if (r && cell) cell.innerHTML = jdDiff(r);
     const t = document.getElementById('jdt'); if (t) t.textContent = 'فيها فرق: ' + rows.filter(x => x.diff != null && x.diff !== 0).length;
   };
-  function jard() {
-    const dn = new Date(), today = `${dn.getDate()} ${MN[dn.getMonth() + 1]} ${dn.getFullYear()}`;
+  // الشاشة: نفس الورقة بالظبط، بس الصفوف بتتضاف 40 في كل إطار بدل آلاف العقد مرة واحدة
+  function jardMount() {
+    const { rows, diffs } = jardData();
+    const dn = new Date(), today = dn.getDate() + ' ' + MN[dn.getMonth() + 1] + ' ' + dn.getFullYear();
     H().setPage(`<div style="background:#F3F5F8;padding:14px 14px 110px;min-height:100vh">
 <div style="display:flex;align-items:center;gap:10px;margin:4px 0 12px"><div onclick="history.back()" style="width:40px;height:40px;border-radius:12px;background:#fff;border:1px solid #E1E6EE;display:flex;align-items:center;justify-content:center;font-size:18px;cursor:pointer">‹</div><div><h1 style="font-size:19px;margin:0;font-weight:800">تقرير الجرد السنوي</h1><div style="font-size:12px;color:#556070;font-weight:600">${e(today)}</div></div></div>
-${jardPaper(false)}
+${jardHead()}<tbody id=jbody></tbody>${jardFoot(rows, diffs)}
 <button onclick="A.jardPrint()" style="display:block;width:100%;background:#0f766e;color:#fff;border:0;border-radius:14px;padding:14px;font-family:inherit;font-weight:800;font-size:15px;margin-top:12px">مشاركة PDF</button>
 </div>`, 'items');
+    const tb = document.getElementById('jbody');
+    if (!tb) return;
+    if (!rows.length) { tb.innerHTML = `<tr><td colspan=5 style="${JT};color:#556070">مفيش أصناف في المخزن لسه.</td></tr>`; return; }
+    let i = 0;
+    const step = () => {
+      if (!tb.isConnected) return;                       // المستخدم خرج من الشاشة: نوقف
+      tb.insertAdjacentHTML('beforeend', rows.slice(i, i + 40).map(r => jardRow(r, false)).join(''));
+      i += 40;
+      if (i < rows.length) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
   }
+  function jard() { return jardMount(); }
   A.jardPrint = () => G(async () => X.showPdf('جرد ' + JY() + '.pdf', jardPaper(true)));
 
   // ---------- visual finder: اعرف القطعة من صورتها ----------

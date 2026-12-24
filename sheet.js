@@ -64,13 +64,18 @@
   const mlabel = d => { d = d || {}; const v = d.maint_label; if (d.maint_custom) return v || ''; if (v === 'MAINTENANCE' || v === 'OPERATION') return v; return d.doc_type === 'return' ? 'OPERATION' : 'MAINTENANCE'; };
   function totals(lines) { return lines.filter(l => !l.struck).reduce((a, l) => a + (U.num(l.qty) || 0), 0); }
 
-  function sheetHTML(doc, lines, settings) {
+  // v559: الاسم الإنجليزي للطباعة (المعاينة + PDF + إكسل). العربي يفضل على الشاشة بس.
+  const printName = (l, resolve) => {
+    try { const r = resolve ? resolve(l) : null; const en = r && String(r.name_en || '').trim(); if (en) return en; } catch (x) { }
+    return String((l && l.description) || '');
+  };
+  function sheetHTML(doc, lines, settings, resolve) {
     const T = tpl(settings && settings.template), logo = (settings && settings.logo) || 'logo.png';
     if (window.Forms && Forms.has(doc.doc_type)) return doc.doc_type === 'wo' ? Forms.woHTML(doc, lines, settings, T) : doc.doc_type === 'pr' ? Forms.prHTML(doc, lines, settings, T, logo) : Forms.retHTML(doc, lines, settings, T, logo);
     const dt = U.DOC_TYPES[doc.doc_type] || U.DOC_TYPES.delivery;
     const many = lines.length > 24;
     const tot = totals(lines);
-    const rows = lines.map((l, i) => `<tr${l.struck ? ' class=struck' : ''}><td>${i + 1}</td><td>${e(l.pr || '')}</td>${descCell(l)}<td>${l.qty != null && l.qty !== '' ? e(l.qty) : ''}</td><td>${l.meters ? e(l.meters) : ''}</td><td>${l.tons ? e(l.tons) : ''}</td></tr>`).join('');
+    const rows = lines.map((l, i) => `<tr${l.struck ? ' class=struck' : ''}><td>${i + 1}</td><td>${e(l.pr || '')}</td>${descCell(l, resolve)}<td>${l.qty != null && l.qty !== '' ? e(l.qty) : ''}</td><td>${l.meters ? e(l.meters) : ''}</td><td>${l.tons ? e(l.tons) : ''}</td></tr>`).join('');
     const MINROWS = 24, fillN = Math.max(0, MINROWS - lines.length), fillRows = Array(fillN).fill('<tr class=fillr><td></td><td></td><td></td><td></td><td></td><td></td></tr>').join('');
     return `<div class="sheet${many ? ' many' : ''}">
 <table class="t hdrT"><tr class=hdr><td class=l><b class=serif>SIGMA</b> ${e(T.company_en.replace(/^SIGMA\s*/i, ''))}<br>${e(T.dept_en)}</td><td class=logo><img src="${e(logo)}"><br><b>${e(T.branch)}</b></td><td class="ar r qrpad">${e(T.company_ar)}<br>${e(T.dept_ar)}</td>${qrCell(doc)}</tr></table>
@@ -91,20 +96,20 @@
 
   // ---------- Excel export (ExcelJS) : same boxes/proportions as the printed sheet ----------
   const PX = [60, 65, 155, 55, 60, 56, 59, 50, 65, 15, 68, 37, 30, 67];
-  const lineDesc = l => String(l.description || '').replace(/\n+/g, ' - ') + (l.pn ? ' MN:' + l.pn : '') + (l.sn ? ' SN:' + l.sn : '');
+  const lineDesc = (l, resolve) => String(printName(l, resolve) || '').replace(/\n+/g, ' - ') + (l.pn ? ' MN:' + l.pn : '') + (l.sn ? ' SN:' + l.sn : '');
   // v450: اتجاه خانة الوصف بيتحدد من النص نفسه (فيه عربي = من اليمين)، مش من أول حرف في السطر.
   // قبل كده كان unicode-bidi:plaintext، فسطر يبدأ برقم أو حرف لاتيني كان بيقلب اتجاهه كله
   // والعربي يروح الطرف التاني من الصف. والأرقام (MN/SN) بقت معزولة في bdi عشان ما تتقسمش.
   const AR = /[\u0600-\u06FF]/;
-  const descCell = l => {
+  const descCell = (l, resolve) => {
     // v458: «تالف» بتطلع عنصر لوحده في أقصى يمين الخانة، مش وسط النص الإنجليزي
-    let dsc = String(l.description || ''), talf = '';
+    let dsc = printName(l, resolve), talf = '';
     if (dsc.indexOf('تالف') >= 0) { talf = 'تالف'; dsc = dsc.replace(/تالف/g, ' ').replace(/[^\S\n]+/g, ' ').replace(/\n{2,}/g, '\n').trim(); }
     const ar = AR.test(dsc);
     const tail = (l.pn ? ' <bdi class=pnx dir=ltr>MN:' + e(l.pn) + '</bdi>' : '') + (l.sn ? ' <bdi class=pnx dir=ltr>SN:' + e(l.sn) + '</bdi>' : '');
     return '<td class=d style="direction:' + (ar ? 'rtl' : 'ltr') + ';white-space:pre-line">' + (talf ? '<span class=talf>' + talf + '</span>' : '') + e(dsc) + tail + '</td>';
   };
-  async function exportDocXlsx(doc, lines, settings) {
+  async function exportDocXlsx(doc, lines, settings, resolve) {
     const T = tpl(settings && settings.template), dt = U.DOC_TYPES[doc.doc_type] || U.DOC_TYPES.delivery;
     await window.Lib.load('exceljs'); const wb = new ExcelJS.Workbook(); wb.creator = 'Sigma Store';
     const ws = wb.addWorksheet(String(dt.en || 'Permit').replace(/[\\\/?*\[\]:]/g, ' ').slice(0, 31), { views: [{ rightToLeft: false, showGridLines: false }], pageSetup: { paperSize: 9, orientation: 'portrait', fitToPage: true, fitToWidth: 1, fitToHeight: lines.length > 24 ? 0 : 1, horizontalCentered: true, margins: { left: .4, right: .4, top: .4, bottom: .4, header: 0, footer: 0 } } });
@@ -128,7 +133,7 @@
     [['Date', U.fmtDate(doc.doc_date), 'التاريخ'], ['Customer', doc.customer || '', 'العميل'], ['Eq Description', doc.eq_description || '', 'بيان المعدة']].forEach((x, i) => { r++; H(r, 25); put(r, 1, 2, x[0], { fill: GRAY }); put(r, 3, 11, x[1], { rtl: 1, plain: i === 1 }); put(r, 12, 14, x[2], { fill: GRAY, rtl: 1 }); });
     r++; const hr = r; H(r, 42);
     put(r, 1, 1, 'Item\nالبند', { fill: GRAY }); put(r, 2, 2, 'P.R', { fill: GRAY }); put(r, 3, 10, 'Description\nبيان الصنف', { fill: GRAY }); put(r, 11, 11, 'عدد', { fill: GRAY }); put(r, 12, 13, 'متر', { fill: GRAY }); put(r, 14, 14, 'ك/طن', { fill: GRAY });
-    lines.forEach((l, i) => { r++; const d = lineDesc(l); H(r, d.length > 78 ? 44 : 27); put(r, 1, 1, i + 1, { plain: true }); put(r, 2, 2, l.pr || '', { plain: true }); put(r, 3, 10, d, { rtl: 1, plain: true }); put(r, 11, 11, U.num(l.qty), { plain: true }); put(r, 12, 13, U.num(l.meters), { plain: true }); put(r, 14, 14, U.num(l.tons), { plain: true }); });
+    lines.forEach((l, i) => { r++; const d = lineDesc(l, resolve); H(r, d.length > 78 ? 44 : 27); put(r, 1, 1, i + 1, { plain: true }); put(r, 2, 2, l.pr || '', { plain: true }); put(r, 3, 10, d, { rtl: 1, plain: true }); put(r, 11, 11, U.num(l.qty), { plain: true }); put(r, 12, 13, U.num(l.meters), { plain: true }); put(r, 14, 14, U.num(l.tons), { plain: true }); });
     for (let k = lines.length; k < 24; k++) { r++; H(r, 27); put(r, 1, 1, '', { plain: true }); put(r, 2, 2, '', { plain: true }); put(r, 3, 10, '', { plain: true }); put(r, 11, 11, '', { plain: true }); put(r, 12, 13, '', { plain: true }); put(r, 14, 14, '', { plain: true }); }
     const tot = totals(lines);
     r++; H(r, 25); put(r, 1, 10, U.tafqeet(tot) + ' فقط  ·  قطعة لا غير', { rtl: 1 }); put(r, 11, 11, tot || ''); put(r, 12, 13, ''); put(r, 14, 14, '');

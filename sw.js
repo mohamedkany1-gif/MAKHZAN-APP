@@ -5,7 +5,7 @@
 // بينزّل نسخة جديدة وبياخد السيطرة (نفس السلوك القديم).
 // صور الكتالوج ليها كاش مستقل، وبتتأكد من نفسها كل 6 ساعات بس.
 
-const V = 'sigma-store-v558';
+const V = 'sigma-store-v562';
 
 const FILES = [
   'index.html','app.css','config.js','logo.png','iso.png',
@@ -24,7 +24,8 @@ const HEAVY = ['supabase.js', 'jsqr.js', 'zxing.min.js', 'html2canvas.js'];
 
 // ملفات الصور: ملفات الكتالوج القديمة (js) والجديدة (webp/bin) — كلها في كاش واحد
 // v501: كل صور المخزن (الكتالوج + صور الأصناف المرفوعة في التخزين) بتتكاش وتتعرض أوفلاين، مش الكتالوج بس
-const MEDIA_RE = /\/equip-img\/[^?]+\.(webp|jpe?g|png)$/i;
+// v559: صور المخزن ممكن تيجي من equip-img أو من photos (الكود بيجرّب الاتنين)، فالاتنين بيتكاشوا
+const MEDIA_RE = /\/(?:equip-img|photos)\/[^?]+\.(webp|jpe?g|png)$/i;
 const LOCAL_MEDIA_RE = /\/__none__$/;
 
 const MODEL_HOSTS = [
@@ -151,10 +152,13 @@ self.addEventListener('fetch', event => {
     let cached = null;
     try { cached = await cache.match(key, { ignoreSearch: media }); } catch (_) {}
 
+    // v559: صورة <img> من دومين تاني بترجع opaque (status 0, ok=false) في الـSW،
+    // وكان الشرط response.ok بيمنع تخزينها خالص فكاش الصور يفضل فاضي. opaque بيتخزن عادي.
+    const storable = r => !!r && (r.ok || r.type === 'opaque');
     const store = async response => { try { await cache.put(key, response.clone()); } catch (_) {} };
     const net = async () => {
       const response = await fetch(request, { cache: 'no-store' });
-      if (response && response.ok) await store(response);
+      if (storable(response)) await store(response);
       return response;
     };
 
@@ -163,7 +167,7 @@ self.addEventListener('fetch', event => {
     if (force) {
       try {
         const response = await net();
-        if (response && response.ok) return response;
+        if (storable(response)) return response;
         if (cached) return cached;
         return response;
       } catch (_) {
@@ -192,6 +196,7 @@ self.addEventListener('fetch', event => {
     try {
       const response = await net();
       if (!media) warm();
+      if (media && !storable(response) && cached) return cached;
       return response;
     } catch (_) {
       return new Response('offline', { status: 504 });
