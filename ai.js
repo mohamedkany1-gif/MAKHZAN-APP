@@ -61,7 +61,7 @@
     ALLB = { t: Date.now(), v: out };
     return out;
   }
-  M._resetCache = () => { ALLB = { t: 0, v: null }; };
+  M._resetCache = () => { ALLB = { t: 0, v: null }; IDX = { t: 0, v: null }; };
 
   // كتالوج المخزن = صفوف «المخزن» (equipment) هي الأصل، وأصناف السجل (items) اللي مش مربوطة بمعدة.
   // ده اللي شاشته محمد بيشوفه، وده اللي الرصيد بيتحسب عليه في الكارت.
@@ -770,7 +770,7 @@
     return { text: out || 'الرقم ده مش في بيانات المخزن. اكتب اسم الصنف أو رقم الإذن بالظبط وأنا أطلعه.', dropped: set.size };
   }
 
-  function auditNumbers(ans, facts) {
+  function auditNumbers(ans, facts, extra) {
     const toW = t => String(t || '').replace(/[٠-٩]/g, d => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).replace(/[٬,]/g, '');
     const known = new Set();
     const add = v => {
@@ -781,6 +781,8 @@
       if (isFinite(n)) { known.add(String(n)); known.add(String(Math.abs(n))); known.add(String(Math.round(n))); }
     };
     (toW(facts).match(/-?\d[\d.]*/g) || []).forEach(add);
+    // v593: أي رقم كتبه كني بنفسه في سؤاله مش «مخترع» — «عايز فيه ٣ بنود» كانت بتطلع «الرقم ده مش من بيانات المخزن: 3»
+    (toW(extra).match(/-?\d[\d.]*/g) || []).forEach(add);
     const out = [];
     (toW(ans).match(/-?\d[\d.]*/g) || []).forEach(v => {
       const x = v.replace(/\.+$/, '');
@@ -1223,6 +1225,7 @@
     '5) لو السؤال ناقص فعلًا، اسأل سؤال واحد ذكي يقرّبك من الإجابة. متسألش عن حاجة تقدر تجيبها بنفسك بأداة.',
     '6) أي كلام بره المخزن (عام، نصيحة، حساب، دنيا) رد عليه طبيعي من معرفتك. متقولش «ده مش من بيانات المخزن» ومتعتذرش.',
     '',
+    'المتابعة (مهم): أي طلب من كني بتكمّل معاه لآخره — مش تسأل وتستنى. اعمل الخطوة اللي تقدر عليها فورًا (افتح الشاشة، جهّز الإذن، هات البيانات)، وبعدها اطلب الحاجة الناقصة الواحدة بس، وقول الخطوة الجاية بعدها. لو الطلب لسه مفتوح، افتكر إنه مفتوح وكمّل عليه من غير ما يبدأ من الأول.',
     'شكل الرد:',
     '- كل رد ليك JSON صافي من غير أي كلام حواليه: {"tool":"اسم الأداة","args":{...}} لو محتاج بيانات، أو {"answer":"الرد النهائي"} لو جاهز.',
     '- الرد النهائي كلام مصري عادي زي ما بتتكلم، مش تقرير ومش قالب. الطول على قد السؤال.',
@@ -1245,6 +1248,17 @@
     '  ops{period?}  العمليات: أذون اليوم/الشهر، الداخل والخارج بالكميات، وآخر العمليات.',
     '  jard{}  الجرد: الفرق بين رصيد النظام والجرد، والأصناف اللي رصيدها سالب.',
     '  custody{}  العهدة المفتوحة والمتأخرة (مين معاه إيه ومن إمتى).',
+    '  equipFind{q,section?,shelf?,n?}  بحث في مكتبة المعدات بالعربي/الإنجليزي/السريال/الموديل/PN/الرف/القسم.',
+    '  equipGet{q,id?}  معدة واحدة بالتفاصيل: أسماؤها ووصفها وقسمها ورفها وأجزاؤها وأرصدتها وسيريالاتها وآخر حركاتها والعهدة المفتوحة عليها.',
+    '  shelfList{}  الرفوف: كل رف وعدد اللي عليه وكميته · توزيع الأقسام · الأصناف اللي من غير رف.',
+    '  shelfGet{code}  اللي على رف معين بالتفصيل (اسم/موديل/رصيد/سيريال).',
+    '  docLines{no}  بنود إذن بالتفصيل: كل بند باسمه وكميته وسيره + إجمالي الكمية وعدد البنود.',
+    '  itemDocs{q}  كل الأذون اللي فيها الصنف ده بالتاريخ والنوع والاتجاه والكمية.',
+    '  siteDocs{site}  أذون موقع خارجي معين وبنودها وإجمالياتها.',
+    '  extSite{site}  مخزن خارجي بالتفصيل: أصنافه وأرصدته وسيريالاته وحركاته.',
+    '  extMoves{site?,period?,n?}  حركات المخازن الخارجية (period: today|month|all).',
+    '  movements{period?,type?,site?,q?,n?}  سجل الحركات: كل بند حركة بتاريخه وإذنه واتجاهه وطرفه.',
+    '  settingsInfo{}  الإعدادات والحساب: الشركة والفرع والقالب · حد تنبيه العهدة · أنواع الأذون · المواقع · الأعداد · الإصدار.',
     '  buildPermit{type,site,lines:[{name,qty,serial}]}  يجهز إذن: الكود بيدور على كل صنف في الكتالوج.',
     '      بيرجع resolved (اتحدد) · open (بنود محتاجة توضيح: options فيها الاختيارات، أو missing) · need.',
     '      لو رجع ok:false: اسأل سؤال واحد قصير من اللي رجع (أنهي مقاس/أنهي صنف/إذن إيه) ومتخمنش بنفسك.',
@@ -1270,9 +1284,23 @@
     '- مفيش «حد أدنى» مسجل في البرنامج، فمتخترعش حد ولا رقم ليه.',
   ].join('\n');
 
+  // v591: عقل الدردشة الطبيعية — منفصل تمامًا عن صيغة JSON بتاعة أدوات المخزن.
+  // ده اللي كان بيخلي المساعد بارد: كل كلمة عادية كانت بتتحول لـJSON.
+  const CHAT_SYS = [
+    'انت «مخزني» — مساعد كني الشخصي جوه تطبيق MAKHZAN، وبتكلمه زي زميل شغال معاه من سنين. نادِه «كني».',
+    'اتكلم مصري طبيعي، افهم العامية والأخطاء الإملائية والكلام المختصر، واربط كلامه بآخر الرسائل.',
+    'لو طلب رأيك اديله رأي واضح مع السبب. لو طلب شرح اشرح ببساطة وبمثال عملي.',
+    'لو الكلام ناقص فعلًا اسأل سؤال واحد واضح. لو بيتكلم في موضوع عام جاوبه من معرفتك.',
+    'الطول على قد السؤال. ممنوع «بالتأكيد» و«بناءً على البيانات» و«يسعدني» و«لا تتردد».',
+    'ممنوع تقول إنك نفّذت إجراء جوه التطبيق. وممنوع تذكر أي رقم عن المخزن من غير أداة — لو محتاج رقم قول «خليني أشوف البيانات».',
+    'اكتب كلام عادي بس. ممنوع JSON في الدردشة.'
+  ].join('\n');
+
   /* ================= أدوات المساعد (الموديل بيطلب، الكود بينفذ) ================= */
   const TOOL_MAX = 6;          // أقصى عدد لفات أدوات قبل ما الرد يبقى إجباري (بيوقف على طول أول ما يرجع answer)
-  const TOOLNAMES = ['totals', 'searchItems', 'itemStats', 'sites', 'extItem', 'doc', 'openDoc', 'docs', 'ops', 'serial', 'lowStock', 'recentDocs', 'topBalance', 'jard', 'custody', 'buildPermit', 'appAction', 'askUser'];
+  const TOOLNAMES = ['totals', 'searchItems', 'itemStats', 'sites', 'extItem', 'doc', 'openDoc', 'docs', 'ops', 'serial', 'lowStock', 'recentDocs', 'topBalance', 'jard', 'custody',
+    'equipFind', 'equipGet', 'shelfList', 'shelfGet', 'docLines', 'itemDocs', 'siteDocs', 'extSite', 'extMoves', 'movements', 'settingsInfo',
+    'buildPermit', 'appAction', 'askUser'];
 
   /* ================= أداة إنشاء الإذن (buildPermit) ================= */
   // الموديل بيقول الأصناف والكميات، والكود هو اللي بيدور عليها في الكتالوج:
@@ -1292,11 +1320,19 @@
     };
   }
 
+  // v594: البند في الإذن لازم يكون الاسم الإنجليزي (زي فورم سيجما) — العربي بس لو مفيش إنجليزي
+  const lineEn = row => String((row && (row.name_en || row.descr || row.item_type || row.type_en)) || '').trim();
+  const lineAr = row => String((row && (row.name_ar || row.name || row.item_type)) || '').trim();
+  function permitName(row) {
+    const en = lineEn(row), ar = lineAr(row);
+    return { name: en || ar, ar: ar };
+  }
   function permitResolve(l) {
     if (l.serial) {
       const h = snLookup(l.serial);
       if (!h) return { status: 'missing', asked: l.serial, note: 'السريال مش مسجل' + snNear('', l.serial) };
-      return { status: 'ok', name: String(h.name || h.sn), pn: '', by: 'serial' };
+      const nm = permitName(h.row || h);
+      return { status: 'ok', name: nm.name, ar: nm.ar, pn: '', by: 'serial' };
     }
     const q = [l.name, l.size, l.pn].filter(Boolean).join(' ');
     if (!q) return { status: 'missing', asked: '', note: 'مفيش اسم صنف' };
@@ -1311,7 +1347,10 @@
     }
     const top = pool[0].sc;
     const best = pool.filter(x => x.sc === top);
-    if (best.length === 1) return { status: 'ok', name: String(best[0].c.name || ''), pn: (best[0].c.row || {}).part_no || '' };
+    if (best.length === 1) {
+      const nm = permitName(best[0].c.row || {});
+      return { status: 'ok', name: nm.name || String(best[0].c.name || ''), ar: nm.ar, pn: (best[0].c.row || {}).part_no || '' };
+    }
     return {
       status: 'choose', asked: l.name, why: 'أكتر من صنف مطابق',
       options: best.slice(0, 5).map(o => ({
@@ -1638,6 +1677,506 @@
     };
   }
 
+  /* ================= v596: تغطية كاملة للتطبيق ================= */
+  // معدات وأجزاؤها · رفوف · بنود الأذون · أذون الصنف والموقع · الخارجي وحركاته · سجل الحركات · الإعدادات.
+  // نفس قاعدة باقي الأدوات: كل رقم بيتقرا من صفوف الداتابيز اللي الشاشات بتقرا منها (St()/Extras)،
+  // مفيش رقم مكتوب بالإيد ومفيش حساب تقديري — الأداة بترجّع JSON والموديل بيصيغ بس.
+  let IDX = { t: 0, v: null };
+  function idIndex() {
+    if (IDX.v && Date.now() - IDX.t < 60000) return IDX.v;
+    const m = new Map();
+    for (const x of (St().ids || [])) {
+      if (!x || !x.item_id) continue;
+      const k = String(x.item_id), a0 = m.get(k) || [];
+      a0.push(x); m.set(k, a0);
+    }
+    IDX = { t: Date.now(), v: m };
+    return m;
+  }
+  const idsOfItem = id => (idIndex().get(String(id)) || []);
+  const codesOf = id => idsOfItem(id).filter(x => x.kind !== 'SECTION' && x.kind !== 'SHELF')
+    .map(x => ({ kind: String(x.kind || ''), value: String(x.value || '') }));
+  const shfMap = () => (((St().settings || {}).shelves) || {});
+  function shfOfId(id) {
+    const m = shfMap();
+    for (const c of Object.keys(m)) { if ((((m[c] || {}).ids) || []).indexOf(id) >= 0) return c; }
+    return '';
+  }
+  function shelfOf(row, kind, id) {
+    const own = String((row && row.shelf) || '').trim();
+    if (own) return own;
+    const sh = idsOfItem(id).find(x => x.kind === 'SHELF');
+    return String((sh && sh.value) || '').trim() || shfOfId(id);
+  }
+  function secOf(row, kind) {
+    try {
+      const Q = window.Equip;
+      if (Q && kind === 'eq' && Q.secOfEq) return String(Q.secOfEq(row) || '');
+      if (Q && kind === 'it' && Q.secOfItem) return String(Q.secOfItem(row) || '');
+    } catch (x) { }
+    return String((row && (row.category || row.item_type)) || '');
+  }
+  const softHas = (h, n) => {
+    const a1 = U.norm(String(h || '')), b1 = U.norm(String(n || ''));
+    if (!b1) return true;
+    if (a1.indexOf(b1) >= 0) return true;
+    const st = t => t.replace(/^ال/, '');
+    return st(a1).indexOf(st(b1)) >= 0;
+  };
+  const balMap = () => { const m = new Map(); try { for (const x of allBalances()) m.set(String(x.c.id), x.st); } catch (x) { } return m; };
+  const nmOf = r => String((r && (r.name_ar || r.name_en || r.name)) || '').trim();
+  const enOf = r => String((r && (r.name_en || r.descr)) || '').trim();
+  // كلمات زايدة في السؤال مالهاش لازمة في البحث («هاتلي كل حاجة عن ...»)
+  const GENW = new Set(['وريني', 'هاتلي', 'هات', 'اعرض', 'اعرضلي', 'قولي', 'عايز', 'محتاج', 'فين', 'ايه', 'إيه', 'اللي', 'كل', 'حاجة', 'حاجه', 'عن', 'في', 'على', 'من', 'كام', 'بتاع', 'بتاعة', 'بيانات', 'عندي', 'عندنا',
+    'سجل', 'حركات', 'حركة', 'حركه', 'تقرير', 'الحركات', 'اذون', 'أذون', 'بنود', 'البنود', 'تفاصيل', 'بالتفصيل', 'كامله', 'كاملة']);
+  const stripGen = t => U.norm(String(t || '')).split(/\s+/).filter(w => w && !GENW.has(w)).join(' ').trim();
+  // اسم الموقع زي ما الموديل كتبه → اسم الموقع المسجل في التطبيق («نسر» = «نسر 1»)
+  function siteResolve(raw) {
+    const t = U.norm(String(raw || ''));
+    const ms = matchSites(raw);
+    if (ms.length) return ms[0].site;
+    if (!t) return '';
+    const list = extSites().list;
+    const hit = list.find(x => U.norm(x.site).indexOf(t) >= 0) || list.find(x => t.indexOf(U.norm(x.site)) >= 0);
+    return hit ? hit.site : String(raw || '').trim();
+  }
+  function shelfCodeFrom(t) {
+    const m = String(t || '').match(/([A-Za-z][A-Za-z0-9]*\s*[-–_\/]?\s*[0-9\u0660-\u0669]+)/);
+    return m ? m[1].replace(/\s+/g, '') : '';
+  }
+  function eqHay(c) {
+    const r = c.row || {};
+    return U.norm([r.name_ar, r.name_en, r.name, r.descr, r.size, r.model, r.part_no, r.category, r.item_type, r.description, r.function_text, r.parts,
+      secOf(r, c.kind), shelfOf(r, c.kind, c.id), codesOf(c.id).map(x => x.value).join(' ')].filter(Boolean).join(' '));
+  }
+  function eqPick(c, full, BM) {
+    const r = c.row || {}, st = (BM && BM.get(String(c.id))) || statsOf(r), cd = codesOf(c.id);
+    const o = {
+      id: c.id, kind: c.kind, name: c.name, name_ar: nmOf(r), name_en: enOf(r),
+      type: String(r.item_type || ''), size: String(r.size || ''), model: String(r.model || ''), part_no: String(r.part_no || ''),
+      section: secOf(r, c.kind), shelf: shelfOf(r, c.kind, c.id),
+      balance: st ? st.net : null, in: st ? st.inn : null, out: st ? st.out : null, moves: st ? st.moved : null,
+      serials: cd.filter(x => x.kind === 'SN').map(x => x.value).slice(0, 10),
+      codes: cd.slice(0, 12),
+      card: (c.kind === 'eq' ? '#/equip/' : '#/item/') + r.id
+    };
+    if (!full) return o;
+    o.descr = String(r.descr || r.description || '');
+    o.function_text = String(r.function_text || '');
+    o.explanation = String(r.explanation || '');
+    o.parts_text = String(r.parts || '');
+    o.parts_list = o.parts_text.split(/[,،;\/]+/).map(x => x.trim()).filter(Boolean);
+    o.parts = (c.kind === 'eq' ? relItems(r) : []).map(i => {
+      const s2 = statsOf(i);
+      return { id: i.id, name: eqName(i), model: String(i.model || ''), size: String(i.size || ''), balance: s2 ? s2.net : null, shelf: shelfOf(i, 'it', i.id) };
+    });
+    o.shelf_codes = (function () {
+      const m = shfMap(), out = [];
+      for (const c2 of Object.keys(m)) { if ((((m[c2] || {}).ids) || []).indexOf(c.id) >= 0) out.push(c2); }
+      return out;
+    })();
+    o.last_moves = st ? (st.rows || []).slice(0, 8).map(rr => ({
+      date: shortDate(rr.d.doc_date), doc: AR(rr.d.doc_type) + ' ' + String(rr.d.doc_no || ''),
+      dir: rr.k === 'out' ? 'صرف' : 'دخول', qty: nz(rr.q), sn: rr.sn || '',
+      who: String(rr.d.receiver || rr.d.customer || rr.d.site || '')
+    })) : [];
+    try {
+      const names = [nmOf(r), enOf(r), r.descr, r.name, r.name_ar, r.name_en].map(v => U.norm(String(v || ''))).filter(v => v.length >= 3);
+      o.custody_open = names.length ? custodyAll().filter(x => {
+        const d0 = U.norm(String((x.l && x.l.description) || ''));
+        return d0 && names.some(nm => d0.indexOf(nm) >= 0 || nm.indexOf(d0) >= 0);
+      }).slice(0, 6).map(x => ({
+        doc: String((x.d || {}).doc_no || ''), date: shortDate((x.d || {}).doc_date), days: x.days, late: !!x.late,
+        who: String((x.d || {}).receiver || (x.d || {}).customer || '')
+      })) : [];
+    } catch (x) { o.custody_open = []; }
+    try {
+      const X = window.Extras;
+      if (X && X.keyOf && X.balance) {
+        const b = X.balance(X.keyOf(r, relItems(r)));
+        o.docs_count = new Set((b.rows || []).filter(x => x.d && x.d.id).map(x => x.d.id)).size;
+        o.all_serials = (b.sns || []).slice(0, 20);
+      }
+    } catch (x) { }
+    return o;
+  }
+
+  // البحث في مكتبة المعدات: عربي · إنجليزي · سريال · موديل · PN · رف · قسم
+  function toolEquipFind(a, q0) {
+    const aq = String(a.q || a.query || a.name || a.item || a.serial || a.model || a.part_no || '').trim();
+    const q = aq || stripGen(q0);
+    const sec = String(a.section || a.category || a.dept || '').trim();
+    const shf = String(a.shelf || a.loc || a.place || '').trim();
+    const lim = Math.min(30, Math.max(1, parseInt(a.limit || a.n) || 10));
+    const pool = catalog();
+    let hits = [];
+    const toks = q ? U.norm(q).split(/\s+/).filter(t => t && t.length > 1) : [];
+    if (toks.length) {
+      const byId = new Map();
+      for (const c of pool) {
+        const h = eqHay(c);
+        let sc = 0;
+        for (const t of toks) {
+          // «الصمامات» لازم تلقط «صمامات» — ال في أول الكلمة مش بتفرق
+          const bare = t.replace(/^ال/, '');
+          const hit = h.indexOf(t) >= 0 || (bare !== t && bare.length >= 3 && h.indexOf(bare) >= 0);
+          if (hit) sc += (t.length >= 4 ? 3 : 2);
+        }
+        if (sc) { const o = { c: c, sc: sc }; hits.push(o); byId.set(c.id, o); }
+      }
+      // الدمج مع مطابقة التطبيق (بتلقط غلطة الإملاء والاسم المركب) — بس مش أي كلمة قصيرة
+      // زي المقاس «4» كانت بتدخل أصناف مالهاش علاقة بالسؤال
+      const floor = toks.some(t => t.length >= 4) ? 2 : 4;
+      for (const m of matchCatalog(q, 12, floor)) {
+        const ex = byId.get(m.c.id);
+        if (ex) ex.sc += m.sc;
+        else { const o = { c: m.c, sc: m.sc }; hits.push(o); byId.set(m.c.id, o); }
+      }
+    } else {
+      hits = pool.map(c => ({ c: c, sc: 1 }));
+    }
+    if (sec) hits = hits.filter(x => softHas(secOf(x.c.row, x.c.kind), sec));
+    if (shf) hits = hits.filter(x => softHas(shelfOf(x.c.row, x.c.kind, x.c.id), shf));
+    hits.sort((x, y) => y.sc - x.sc);
+    const BM = balMap();
+    const out = { found: hits.length, asked: q, section: sec, shelf: shf, items: hits.slice(0, lim).map(x => eqPick(x.c, false, BM)) };
+    if (!hits.length) {
+      out.candidates = nearby(q || sec || shf || '', 5).map(m => ({ name: m.c.name, shelf: shelfOf(m.c.row, m.c.kind, m.c.id) }));
+      out.note = 'مفيش مطابقة — دي أقرب أصناف، أو اسأل كني يحدد.';
+    }
+    return out;
+  }
+
+  // معدة واحدة بالتفاصيل: أسماؤها · قسمها · رفها · أجزاؤها · سيريالاتها · رصيدها · آخر حركاتها · عهدتها
+  function toolEquipGet(a, q0) {
+    const want = String(a.id || '').trim();
+    const q = String(a.q || a.name || a.item || a.serial || '').trim() || stripGen(q0);
+    let c = null;
+    if (want) c = catalog().find(x => String(x.id) === want) || null;
+    if (!c && q) { const mt = matchCatalog(q, 3, 2); if (mt.length) c = mt[0].c; }
+    if (!c && q) { const nb = nearby(q, 1); if (nb.length) c = nb[0].c; }
+    if (!c) return { found: 0, asked: q, candidates: nearby(q || '', 5).map(m => m.c.name), note: 'مفيش معدة بالاسم ده' };
+    return Object.assign({ found: 1 }, eqPick(c, true));
+  }
+
+  // الرفوف: كل رف وعدد اللي عليه وكميته + توزيع الأقسام + الأصناف اللي من غير رف
+  function toolShelfList() {
+    const m = shfMap(), codes = Object.keys(m), BM = balMap();
+    const by = new Map();
+    let noShelf = 0;
+    for (const c of catalog()) {
+      const sh = shelfOf(c.row, c.kind, c.id);
+      if (!sh) { noShelf++; continue; }
+      const st = BM.get(String(c.id));
+      const x = by.get(sh) || { shelf: sh, name: String((m[sh] || {}).name || ''), count: 0, ids: [] };
+      x.count++; x.ids.push({ id: c.id, name: c.name, net: st ? st.net : null, moved: st ? st.moved : 0 });
+      by.set(sh, x);
+    }
+    for (const code of codes) {
+      const x = by.get(code);
+      if (!x) by.set(code, { shelf: code, name: String((m[code] || {}).name || ''), count: ((m[code] || {}).ids || []).length, ids: [] });
+      else if (!x.count) x.count = ((m[code] || {}).ids || []).length;
+    }
+    const list = [...by.values()].map(x => ({
+      shelf: x.shelf, name: x.name, count: x.count,
+      qty: nz(x.ids.reduce((s2, y) => s2 + (y.net || 0), 0)),
+      low: x.ids.filter(y => y.moved > 0 && (y.net || 0) <= 0).length,
+      sample: x.ids.slice(0, 6).map(y => y.name)
+    })).sort((x, y) => String(x.shelf).localeCompare(String(y.shelf)));
+    const secs = new Map();
+    for (const c of catalog()) { const s0 = secOf(c.row, c.kind) || 'غير محدد'; secs.set(s0, (secs.get(s0) || 0) + 1); }
+    return {
+      shelves_count: list.length, registry_shelves: codes.length,
+      items_with_shelf: catalog().length - noShelf, items_without_shelf: noShelf,
+      shelves: list.slice(0, 40),
+      sections: [...secs.entries()].map(x => ({ section: x[0], count: x[1] })).sort((x, y) => y.count - x.count)
+    };
+  }
+
+  // اللي على رف معين بالتفصيل
+  function toolShelfGet(a, q0) {
+    const raw0 = String(a.code || a.shelf || a.q || '').trim() || shelfCodeFrom(q0) || stripGen(q0);
+    const raw = String(raw0 || '').replace(/^(?:ال)?رف\s*/, '').trim() || String(raw0 || '').trim();
+    if (!raw) return { err: 'محتاج code: كود الرف', shelves: Object.keys(shfMap()) };
+    const m = shfMap(), codes = Object.keys(m);
+    const code = codes.find(c => U.norm(c) === U.norm(raw)) || codes.find(c => softHas(c, raw)) || '';
+    const BM = balMap(), out = [];
+    for (const c of catalog()) {
+      const sh = shelfOf(c.row, c.kind, c.id);
+      if (!sh) continue;
+      if (code ? U.norm(sh) === U.norm(code) : softHas(sh, raw)) out.push({ c: c, sh: sh });
+    }
+    if (code && !out.length) {
+      for (const id of (((m[code] || {}).ids) || [])) {
+        const c = catalog().find(x => String(x.id) === String(id));
+        if (c) out.push({ c: c, sh: code });
+      }
+    }
+    if (!out.length) return { shelf: code || raw, found: 0, shelves: codes, note: 'مفيش أصناف على الرف ده' };
+    const key = code || out[0].sh;
+    return {
+      shelf: key, name: String((m[key] || {}).name || ''), found: out.length,
+      qty: nz(out.reduce((s2, x) => s2 + (((BM.get(String(x.c.id)) || {}).net) || 0), 0)),
+      items: out.slice(0, 40).map(x => eqPick(x.c, false, BM))
+    };
+  }
+
+  // بنود إذن بالتفصيل: اسم/كمية/سريال/إجمالي
+  function toolDocLines(a, q0) {
+    const s = St();
+    const raw = String(a.no || a.doc_no || a.number || '').trim() || docNoFromText(String(q0 || '')) || ((String(q0 || '').match(/\d{1,6}/) || [])[0] || '');
+    if (!raw) return { err: 'محتاج no: رقم الإذن' };
+    const fnd = docFind(raw);
+    const list = fnd.live.length ? fnd.live : fnd.dead;
+    if (!list.length) return { found: 0, asked: raw, note: 'مفيش إذن رقم ' + raw + '. جملة واحدة وسؤال واحد بس: أعملك واحد جديد بالرقم ده؟' };
+    const cat = catalog();
+    return {
+      found: list.length, asked: raw, in_trash: !fnd.live.length, duplicates: list.length > 1,
+      docs: list.slice(0, 4).map(d => {
+        const all = (s.lines || []).filter(l => l.document_id === d.id);
+        const live = all.filter(l => !l.struck);
+        return {
+          no: String(d.doc_no || ''), type: AR(d.doc_type), date: fdate(d.doc_date),
+          site: String(d.site || ''), customer: String(d.customer || ''), receiver: String(d.receiver || ''),
+          vehicle: String(d.vehicle_no || ''), confirm: String(d.confirm_name || ''),
+          lines_count: live.length, struck: all.length - live.length,
+          qty_total: nz(live.reduce((a2, l) => a2 + (U.num(l.qty) || 0), 0)),
+          lines: live.slice(0, 60).map(l => {
+            const m0 = l.item_id ? cat.find(x => String(x.id) === String(l.item_id)) : null;
+            return { no: l.line_no || '', desc: String(l.description || ''), qty: nz(U.num(l.qty) || 0), sn: String(l.sn || ''), pn: String(l.part_no || ''), item: m0 ? m0.name : '' };
+          })
+        };
+      })
+    };
+  }
+
+  // كل الأذون اللي فيها الصنف ده
+  function toolItemDocs(a, q0) {
+    const q = String(a.q || a.name || a.item || a.serial || '').trim() || stripGen(q0);
+    if (!q) return { err: 'محتاج q: اسم الصنف أو السريال' };
+    let c = null;
+    const mt = matchCatalog(q, 3, 2);
+    if (mt.length) c = mt[0].c;
+    if (!c) { const nb = nearby(q, 1); if (nb.length) c = nb[0].c; }
+    if (!c) return { found: 0, asked: q, candidates: nearby(q, 5).map(m => m.c.name), note: 'مفيش صنف بالاسم ده' };
+    let rows = [];
+    try {
+      const X = window.Extras;
+      if (X && X.keyOf && X.balance) rows = (X.balance(X.keyOf(c.row, relItems(c.row))).rows || []).filter(r => r.d);
+    } catch (x) { rows = []; }
+    if (!rows.length) { const st = statsOf(c.row); rows = ((st && st.rows) || []).filter(r => r.d); }
+    rows = rows.slice().sort((x, y) => String((y.d || {}).doc_date || '').localeCompare(String((x.d || {}).doc_date || '')) || (parseInt((y.d || {}).doc_no) || 0) - (parseInt((x.d || {}).doc_no) || 0));
+    const st0 = statsOf(c.row);
+    return {
+      found: 1, name: c.name, id: c.id, shelf: shelfOf(c.row, c.kind, c.id),
+      balance: st0 ? st0.net : null, docs_count: rows.length,
+      docs: rows.slice(0, 25).map(r => {
+        const k = String((r.d || {}).doc_type || '').split('.')[0], dr = dirOf(k);
+        return {
+          no: String(r.d.doc_no || ''), type: AR(k), date: shortDate(r.d.doc_date),
+          dir: dr === 'out' ? 'صرف' : dr === 'in' ? 'دخول' : 'بدون رصيد',
+          qty: nz(r.qty), sn: String(r.sn || ((r.l || {}).sn) || ''),
+          who: String(r.d.receiver || r.d.customer || r.d.site || '')
+        };
+      })
+    };
+  }
+
+  // أذون موقع خارجي
+  function toolSiteDocs(a, q0) {
+    const s = St();
+    const raw = String(a.site || a.q || '').trim() || stripGen(q0);
+    if (!raw) return { err: 'محتاج site: اسم الموقع' };
+    const site = siteResolve(raw);
+    const code = (((U.EXWH_LOCS || []).find(l => l.ar === site) || {}).code) || '';
+    const docs = (s.docs || []).filter(d => d && !d.deleted && d.site
+      && (softHas(d.site, site) || (code && softHas(d.site, code)) || softHas(d.site, raw)));
+    const linesOf = id => (s.lines || []).filter(l => l.document_id === id && !l.struck);
+    const sorted = docs.slice().sort((x, y) => shortDate(y.doc_date).localeCompare(shortDate(x.doc_date)) || (parseInt(y.doc_no) || 0) - (parseInt(x.doc_no) || 0));
+    const by = new Map();
+    let qin = 0, qout = 0;
+    for (const d of docs) {
+      const k = String(d.doc_type || '').split('.')[0];
+      const o = by.get(k) || { type_ar: AR(k), count: 0 };
+      o.count++; by.set(k, o);
+      const qs = linesOf(d.id).reduce((a2, l) => a2 + (U.num(l.qty) || 0), 0);
+      const dr = dirOf(k);
+      if (dr === 'in') qin += qs; else if (dr === 'out') qout += qs;
+    }
+    return {
+      site: site, code: code, docs_count: docs.length, qty_in: nz(qin), qty_out: nz(qout),
+      by_type: [...by.values()],
+      docs: sorted.slice(0, 15).map(d => ({
+        no: String(d.doc_no || ''), type: AR(d.doc_type), date: fdate(d.doc_date),
+        customer: String(d.customer || ''), receiver: String(d.receiver || ''),
+        lines: linesOf(d.id).length, qty: nz(linesOf(d.id).reduce((a2, l) => a2 + (U.num(l.qty) || 0), 0))
+      }))
+    };
+  }
+
+  // مخزن خارجي بالتفصيل: أصنافه وأرصدته وحركاته
+  function toolExtSite(a, q0) {
+    const raw = String(a.site || a.q || '').trim() || stripGen(q0);
+    const E = extRaw(), its = (E.items || []), mvs = (E.moves || []);
+    const site = siteResolve(raw);
+    if (!site) return { err: 'محتاج site: اسم الموقع', sites: extSites().list.map(x => x.site) };
+    const code = (((U.EXWH_LOCS || []).find(l => l.ar === site) || {}).code) || '';
+    const byId = new Map(its.map(r => [String(r.id), r]));
+    const inSite = r => {
+      const s0 = String((r && r.site) || '').trim();
+      return !!s0 && (s0 === site || (code && s0 === code) || softHas(s0, site));
+    };
+    const pool = its.filter(inSite);
+    const moves = mvs.filter(m => {
+      const s0 = siteNameOf(extSiteOf(m, byId));
+      return s0 && (s0 === site || softHas(s0, site) || (raw && softHas(s0, raw)));
+    });
+    const sortedMv = moves.slice().sort((x, y) => String((y.moved_on || y.date || '')).localeCompare(String((x.moved_on || x.date || ''))));
+    const nameOfMv = m => {
+      const it = byId.get(String(m.item_id)) || {};
+      return String(m.name || it.name_ar || it.name_en || '');
+    };
+    return {
+      site: site, code: code,
+      items_count: pool.length, qty_total: nz(pool.reduce((a2, r) => a2 + extQty(r), 0)),
+      zero_count: pool.filter(r => extQty(r) <= 0).length,
+      serials_count: pool.filter(r => String(r.serial || '').trim()).length,
+      moves_count: moves.length, last_move: sortedMv.length ? shortDate(sortedMv[0].moved_on || sortedMv[0].date) : '',
+      items: pool.slice(0, 50).map(r => ({
+        name: String(r.name_ar || r.name_en || ''), serial: String(r.serial || ''), model: String(r.model || ''),
+        qty: extQty(r), job_no: String(r.job_no || ''), category: String(r.category || '')
+      })),
+      moves: sortedMv.slice(0, 20).map(m => ({
+        date: shortDate(m.moved_on || m.date), dir: String(m.type) === 'delivery' ? 'خروج' : 'دخول',
+        qty: nz(U.num(m.qty) || 0), name: nameOfMv(m)
+      }))
+    };
+  }
+
+  // حركات المخازن الخارجية
+  function toolExtMoves(a, q0) {
+    const E = extRaw(), byId = new Map((E.items || []).map(r => [String(r.id), r]));
+    const raw = String(a.site || a.q || '').trim() || stripGen(q0);
+    const site = siteResolve(raw);
+    const txt = U.norm([a.period, raw].filter(Boolean).join(' '));
+    const period = (a.period === 'today' || /النهارده|النهاردة|اليوم/.test(txt)) ? 'today'
+      : (a.period === 'all' || /الكل|كل\s*ال|السنة/.test(txt)) ? 'all' : 'month';
+    const t0 = todayStr2(), ym = t0.slice(0, 7);
+    const n = Math.min(40, Math.max(1, parseInt(a.n || a.limit) || 15));
+    let rows = (E.moves || []).map(m => {
+      const it = byId.get(String(m.item_id)) || {};
+      return {
+        date: shortDate(m.moved_on || m.date || m.created_at),
+        dir: String(m.type) === 'delivery' ? 'خروج' : 'دخول',
+        qty: nz(U.num(m.qty) || 0),
+        name: String(m.name || it.name_ar || it.name_en || ''),
+        site: siteNameOf(extSiteOf(m, byId))
+      };
+    });
+    if (site) rows = rows.filter(r => r.site === site || softHas(r.site, site));
+    rows = rows.filter(r => period === 'all' ? true : period === 'today' ? r.date === t0 : String(r.date).slice(0, 7) === ym);
+    rows.sort((x, y) => String(y.date).localeCompare(String(x.date)));
+    return {
+      site: site, period: period, period_ar: period === 'today' ? 'النهاردة' : period === 'month' ? 'الشهر ده' : 'الكل',
+      count: rows.length,
+      qty_in: nz(rows.filter(r => r.dir === 'دخول').reduce((a2, r) => a2 + r.qty, 0)),
+      qty_out: nz(rows.filter(r => r.dir === 'خروج').reduce((a2, r) => a2 + r.qty, 0)),
+      moves: rows.slice(0, n)
+    };
+  }
+
+  // سجل الحركات: كل بند حركة بتاريخه وإذنه واتجاهه (دخول/صرف/بدون رصيد)
+  function toolMovements(a, q0) {
+    const s = St(), docs = (s.docs || []).filter(d => d && !d.deleted);
+    const byId = new Map(docs.map(d => [d.id, d]));
+    const raw = String(a.q || a.item || a.name || '').trim() || stripGen(q0);
+    const siteRaw = String(a.site || '').trim();
+    const typeRaw = String(a.type || '').trim();
+    const txt = U.norm([a.period, typeRaw, siteRaw].filter(Boolean).join(' '));
+    const period = (a.period === 'today' || /النهارده|النهاردة|اليوم/.test(txt)) ? 'today'
+      : (a.period === 'all' || /الكل|كل\s*ال|السنة/.test(txt)) ? 'all' : 'month';
+    const t0 = todayStr2(), ym = t0.slice(0, 7);
+    let typeKey = '';
+    if (typeRaw) {
+      const n0 = U.norm(typeRaw);
+      typeKey = DOCKEYS().find(k => k === typeRaw || U.norm(k) === n0 || softHas(AR(k), n0)) || '';
+    }
+    const site = siteResolve(siteRaw);
+    let itemId = '', itemName = '';
+    if (raw) {
+      const mt = matchCatalog(raw, 1, 2);
+      if (mt.length && mt[0].sc >= 3) { itemId = String(mt[0].c.id); itemName = mt[0].c.name; }
+    }
+    const rows = [];
+    for (const l of (s.lines || [])) {
+      if (!l || l.struck) continue;
+      const d = byId.get(l.document_id); if (!d) continue;
+      const k = String(d.doc_type || '').split('.')[0];
+      if (typeKey && k !== typeKey) continue;
+      const date = shortDate(d.doc_date);
+      if (period === 'today' && date !== t0) continue;
+      if (period === 'month' && date.slice(0, 7) !== ym) continue;
+      if (site && !(softHas(d.site, site) || (siteRaw && softHas(d.site, siteRaw)))) continue;
+      if (itemId || itemName) {
+        const hitItem = itemId && String(l.item_id || '') === itemId;
+        const hitName = (itemName && softHas(l.description, itemName)) || (raw && softHas(l.description, raw));
+        if (!hitItem && !hitName) continue;
+      }
+      const dr = dirOf(k);
+      rows.push({
+        date: date, no: String(d.doc_no || ''), type: AR(k), key: k,
+        dir: dr === 'out' ? 'صرف' : dr === 'in' ? 'دخول' : 'بدون رصيد',
+        desc: String(l.description || ''), sn: String(l.sn || ''), qty: nz(U.num(l.qty) || 0),
+        who: String(d.receiver || d.customer || d.site || '')
+      });
+    }
+    rows.sort((x, y) => String(y.date).localeCompare(String(x.date)) || (parseInt(y.no) || 0) - (parseInt(x.no) || 0));
+    const n = Math.min(40, Math.max(1, parseInt(a.n || a.limit) || 20));
+    return {
+      period: period, period_ar: period === 'today' ? 'النهاردة' : period === 'month' ? 'الشهر ده' : 'الكل',
+      filter: { item: itemName || '', type: typeKey ? AR(typeKey) : '', site: site || '' },
+      count: rows.length,
+      qty_in: nz(rows.filter(r => r.dir === 'دخول').reduce((a2, r) => a2 + r.qty, 0)),
+      qty_out: nz(rows.filter(r => r.dir === 'صرف').reduce((a2, r) => a2 + r.qty, 0)),
+      moves: rows.slice(0, n)
+    };
+  }
+
+  // الإعدادات والحساب: الشركة والقالب · حد تنبيه العهدة · أنواع الأذون · المواقع · الأعداد · الإصدار
+  function toolSettingsInfo() {
+    const s = St(), set = (s.settings || {});
+    let T = set.template || {};
+    try { if (window.Sheet && Sheet.tpl) T = Sheet.tpl(set.template); } catch (x) { T = set.template || {}; }
+    const acct = { mode: '', email: '', name: '' };
+    try {
+      const D2 = window.DB || {};
+      acct.mode = D2.mode === 'cloud' ? 'سحابي — متصل بالسيرفر' : 'محلي على الموبايل';
+      acct.email = String(((D2.user || {}).email) || '');
+      const md = ((D2.user || {}).user_metadata) || {};
+      acct.name = String(md.full_name || md.name || '');
+    } catch (x) { }
+    const sitesList = extSites().list.map(x => ({ site: x.site, code: x.code || '', count: x.count, qty: nz(x.qty) }));
+    return {
+      build: String((window.ERP_CONFIG || {}).BUILD || window.APP_VER || ''),
+      account: acct,
+      print_template: {
+        company_en: String(T.company_en || ''), company_ar: String(T.company_ar || ''),
+        dept_en: String(T.dept_en || ''), dept_ar: String(T.dept_ar || ''),
+        branch: String(T.branch || ''), confirm_name: String(T.confirm_name || ''),
+        footer_note: String(T.footer_note || '')
+      },
+      custody_alert_days: (+set.overdue_days > 0 ? +set.overdue_days : 30),
+      doc_types: DOCKEYS().map(k => ({ key: k, ar: AR(k) })),
+      counts: {
+        equipment: eqCount(), catalog_items: catalog().length,
+        docs: (s.docs || []).length, lines: (s.lines || []).filter(l => !l.struck).length,
+        shelves: Object.keys(shfMap()).length, ext_sites: sitesList.length
+      },
+      sites: sitesList,
+      jard_years: Object.keys(set.jard || {})
+    };
+  }
+
   // مطابقة بنود الإذن الخارجي: من معدات الموقع بس (ext_items)
   function extPermitResolve(l, site) {
     const E = extRaw(), its = E.items || [];
@@ -1646,7 +2185,10 @@
     if (l.serial) {
       const t = squash(l.serial);
       const hit = pool.filter(r => squash(r.serial || '') === t);
-      if (hit.length === 1) return { status: 'ok', name: String(hit[0].name_ar || hit[0].name_en || ''), serial: String(hit[0].serial || '') };
+      if (hit.length === 1) {
+        const nm = permitName(hit[0]);
+        return { status: 'ok', name: nm.name, ar: nm.ar, serial: String(hit[0].serial || '') };
+      }
       if (hit.length > 1) return { status: 'choose', asked: l.name || l.serial, why: 'أكتر من معدة بنفس السيريال', options: hit.slice(0, 5).map(r => ({ name: String(r.name_ar || r.name_en || ''), serial: String(r.serial || ''), qty: extQty(r) })) };
     }
     const nq = U.norm([l.name, l.size, l.pn].filter(Boolean).join(' '));
@@ -1692,7 +2234,7 @@
       if (r.status === 'ok') {
         const ex = PERMIT.lines.find(x => U.norm(x.name) === U.norm(r.name));
         if (ex) ex.qty = l.qty;
-        else PERMIT.lines.push({ name: r.name, description: r.name, sn: r.serial || l.serial || '', pn: r.pn || '', qty: l.qty });
+        else PERMIT.lines.push({ name: r.name, description: r.name, ar: r.ar || '', sn: r.serial || l.serial || '', pn: r.pn || '', qty: l.qty });
       } else {
         PERMIT.open.push({ asked: l.name || l.serial, qty: l.qty, status: r.status, why: r.why || r.note || '', options: r.options || [], options_count: (r.options || []).length });
       }
@@ -1929,6 +2471,17 @@
         const qq = String(a.question || a.q || '').trim();
         return { asked: qq, note: 'السؤال ده بيتعرض لمحمد زي ما هو' };
       }
+      case 'equipFind': return toolEquipFind(a, q0);
+      case 'equipGet': return toolEquipGet(a, q0);
+      case 'shelfList': return toolShelfList(a);
+      case 'shelfGet': return toolShelfGet(a, q0);
+      case 'docLines': return toolDocLines(a, q0);
+      case 'itemDocs': return toolItemDocs(a, q0);
+      case 'siteDocs': return toolSiteDocs(a, q0);
+      case 'extSite': return toolExtSite(a, q0);
+      case 'extMoves': return toolExtMoves(a, q0);
+      case 'movements': return toolMovements(a, q0);
+      case 'settingsInfo': return toolSettingsInfo(a, q0);
       default:
         return { err: 'أداة مش معروفة: ' + name, tools: TOOLNAMES };
     }
@@ -1938,7 +2491,7 @@
   // سؤال عن المخزن ولا كلام عادي؟ بيحدد إذا كان لازم أداة قبل الرد
   function whQ(q) {
     const t = U.norm(String(q || ''));
-    return /مخزن|صنف|اصناف|رصيد|ارصده|اذن|اذون|عهد|معد|صرف|استلام|دخول|خارجي|موقع|سريال|جرد|حرك|تقرير|ناقص|نواقص|مورد|فلانش|صمام|مضخ|موتور|قطعه|قطعة|شحنه|شحنة|طلبيه|طلبية|بند|بنود|رف|رفوف|كميه|كمية/.test(t);
+    return /مخزن|صنف|اصناف|رصيد|ارصده|اذن|اذون|عهد|معد|صرف|استلام|دخول|خارجي|موقع|سريال|جرد|حرك|تقرير|ناقص|نواقص|مورد|فلانش|صمام|مضخ|موتور|قطعه|قطعة|شحنه|شحنة|طلبيه|طلبية|بند|بنود|رف|رفوف|كميه|كمية|اقسام|أقسام|إعدادات|اعدادات|باركود|حسابي/.test(t);
   }
 
   async function aiRun(q, create) {
@@ -1956,6 +2509,18 @@
           ? 'الصنف ' + lt.name + (lt.net !== null ? ' · رصيد ' + lt.net : '') + (lt.shelf ? ' · رف ' + lt.shelf : '')
           : lt.kind === 'site' ? 'موقع ' + lt.name + ' · ' + lt.count + ' معدة'
             : AR(lt.type) + ' رقم ' + lt.no) + ')';
+      }
+    } catch (x) { }
+    // v591: سؤال عادي (مش عن المخزن ومش طلب إنشاء) بيروح لدردشة طبيعية من غير JSON
+    try {
+      const toks = U.norm(String(q || '')).trim().split(/\s+/).filter(Boolean);
+      const first = toks[0] || '';
+      const shortFollow = toks.length <= 2 && !!lastTopic()
+        && /^(فين|وكمان|طب|طيب|وده|ودي|ده|دي|التاني|التانية|رصيده|مكانه|سرياله|ليه|امتى|ازاي|مين)$/.test(first);
+      if (!create && !whQ(q) && !shortFollow) {
+        const answer = await askModel(CHAT_SYS, q);
+        const clean = String(answer || '').trim();
+        if (clean) return { answer: clean, facts: '', calls: 1, tools: 0, ms: Date.now() - t0 };
       }
     } catch (x) { }
     const facts = [];
@@ -2084,7 +2649,7 @@
       r = await fetch('https://api.openai.com/v1/chat/completions', {
         method: 'POST', signal: c.signal,
         headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + M.okey() },
-        body: JSON.stringify({ model: OMODEL, temperature: 0.2, max_tokens: 900, messages: [{ role: 'system', content: sys }, { role: 'user', content: user }] })
+        body: JSON.stringify({ model: OMODEL, temperature: 0.45, max_tokens: 1800, messages: [{ role: 'system', content: sys }, { role: 'user', content: user }] })
       });
     } catch (x) {
       clearTimeout(t);
@@ -2146,8 +2711,8 @@
   function convCtx() {
     try {
       const a = MSG.filter(m => m && m.t && !m.err && !m.brief && !m.wait);
-      const tail = a.slice(-9, -1).slice(-8);      // آخر ٨ قبل السؤال الحالي (كان ٤)
-      return tail.map(m => (m.r === 'u' ? 'كني: ' : 'انت: ') + String(m.t).replace(/\s+/g, ' ').slice(0, 260)).join('\n');
+      const tail = a.slice(-13, -1).slice(-12);      // v591: آخر ١٢ قبل السؤال الحالي
+      return tail.map(m => (m.r === 'u' ? 'كني: ' : 'انت: ') + String(m.t).replace(/\s+/g, ' ').slice(0, 700)).join('\n');
     } catch (x) { return ''; }
   }
   let TRUNC = false;
@@ -2727,6 +3292,13 @@ ${REC.mode ? recBar() : inpBar()}
         [/حسابي|الاعدادات|الضبط/, '#/settings', 'حسابي'],
       ];
       const openVerb = /(افتح|افتحلي|وريني|روح|خدني|اعرض|عرض|وديني|يلا بينا|ادخل)/.test(t);
+      // v596: «افتح رف A-1» بيفتح شاشة الرف نفسه، مش قايمة الرفوف
+      const shm = t.match(/(?:افتح|افتحلي|وريني|اعرض)\s+(?:ال)?رف\s+([^\s]+)/);
+      if (shm) {
+        const want = U.norm(shm[1]);
+        const code = Object.keys(shfMap()).find(k => U.norm(k) === want) || '';
+        if (code) { A.go('#/shelf/' + encodeURIComponent(code)); return { text: 'تمام يا كني، فتحتلك رف ' + code + '.' }; }
+      }
       if (openVerb || words.length <= 2) {
         for (const sc of SCREENS) if (sc[0].test(t)) { A.go(sc[1]); return { text: 'تمام يا كني، فتحتلك ' + sc[2] + '.' }; }
       }
@@ -2878,7 +3450,7 @@ ${REC.mode ? recBar() : inpBar()}
           if (mtx.trim()) answer = answer.replace(/\s+$/, '') + ' ' + mtx.trim();
         }
       } catch (x) { }
-      const badN = facts ? auditNumbers(answer, facts) : [];
+      const badN = facts ? auditNumbers(answer, facts, q) : [];
       if (badN.length) { const g = stripBad(answer, badN); answer = g.text; INVENTED = badN; }
       // سؤال توضيح من askUser بيتعرض زي ما هو (مفيش قص لسؤال واحد)
       answer = rr.ask ? String(answer || '').trim() : shapeAnswer(answer, q);
@@ -2974,7 +3546,7 @@ ${REC.mode ? recBar() : inpBar()}
       if (answer) {
         // v561: المسار الحتمي — نفس مراجعة الأرقام، ومن غير أي نداء
         try {
-          AUDIT = auditNumbers(answer, facts);
+          AUDIT = auditNumbers(answer, facts, q);
           AUDITN = auditNames(answer, facts);
           if (DOCPLAN && DOCPLAN.no) AUDIT = AUDIT.filter(x => String(x) !== String(DOCPLAN.no));
         } catch (x) { AUDIT = []; AUDITN = []; }
@@ -3007,7 +3579,7 @@ ${REC.mode ? recBar() : inpBar()}
         const off = /مش من بيانات المخزن|مش من المخزن|مش من السجلات|خارج المخزن/.test(answer);
         // v540: رد أوامر التنفيذ/المسودات مش بيتفتّش: رقم الإذن الجديد طبيعي إنه مش في البيانات
         const skip = off || !!DOCPLAN || !!ACTR || !facts;
-        AUDIT = skip ? [] : (INVENTED.length ? INVENTED : auditNumbers(answer, facts));
+        AUDIT = skip ? [] : (INVENTED.length ? INVENTED : auditNumbers(answer, facts, q));
         AUDITN = skip ? [] : auditNames(answer, facts);
         if (DOCPLAN && DOCPLAN.no) AUDIT = AUDIT.filter(x => String(x) !== String(DOCPLAN.no));
       } catch (x) { AUDIT = []; AUDITN = []; }
@@ -3259,5 +3831,7 @@ ${REC.mode ? recBar() : inpBar()}
     }
   };
   M._snapshot = snapshot;   // للاختبار
+  M._tool = toolOut;        // للاختبار: استدعاء أداة بالاسم
+  M._tools = TOOLNAMES;
 })();
 

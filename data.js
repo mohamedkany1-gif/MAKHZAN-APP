@@ -1295,9 +1295,15 @@
           try { t = await r.text(); } catch (e) { }
           let msg = t;
           try { const j = JSON.parse(t); msg = j.message || j.error || t; } catch (e) { }
+          const low = String(msg || '').toLowerCase();
+          // v592: «Object not found» معناها الملف مش موجود أصلًا = الحذف حصل.
+          // كانت بتطلع رسالة «الحذف اترفض» والملف ممسوح فعلًا.
+          if (r.status === 404 || /not found|does not exist/.test(low)) {
+            why = '';
+            break;
+          }
           why = r.status + ' — ' + String(msg || '').slice(0, 160);
-          // 404 = الملف مش في البكت ده، بنجرب التاني
-          if (r.status === 404) continue;
+          if (r.status === 400 && /bucket/i.test(low)) continue;
           break;
         }
         // اتقبل: نتأكد إن الملف راح فعلاً
@@ -1307,6 +1313,16 @@
           still = !!(v && v.ok);
         } catch (e) { still = false; }
         if (still) { why = 'السيرفر قال تمام والملف لسه موجود'; break; }
+        // (المسار العادي: الملف راح)
+        try { await KV.put('pb2:' + name, null); } catch (e) { }
+        try { localStorage.removeItem('ph:' + name); } catch (e) { }
+        try { delete urlCache[name]; } catch (e) { }
+        try { delete OBJURL[name]; } catch (e) { }
+        try { await DB.clearPhotoRefs(name); } catch (e) { }
+        return true;
+      }
+      if (!why) {
+        // الملف مش موجود على السيرفر خلاص — ننضّف الكاش ونعتبرها نجحت
         try { await KV.put('pb2:' + name, null); } catch (e) { }
         try { localStorage.removeItem('ph:' + name); } catch (e) { }
         try { delete urlCache[name]; } catch (e) { }
@@ -1315,7 +1331,7 @@
         return true;
       }
       try { console.warn('delFile', name, why); } catch (e) { }
-      try { if (window.APP && window.APP.toast) window.APP.toast('الحذف اترفض: ' + (why || 'سبب غير معروف'), 9000); } catch (e) { }
+      try { if (window.APP && window.APP.toast) window.APP.toast('الحذف اترفض: ' + why, 9000); } catch (e) { }
       return false;
     } catch (x) { return false; }
   };
