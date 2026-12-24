@@ -2922,9 +2922,7 @@ ${dev ? '' : '<div class=lgl><span onclick="A.forgot()">كلم مدير المخ
   // السيرفر مختلف عن الشغال، بنخلي الـSW يحدّث ملفاته وبنعمل reload مرة واحدة.
   const UPD_K = 'sg_upd_try';
   function checkBuild() {
-    // v550: لو محاولة التحديث السابقة نجحت (النسخة الشغالة = اللي اتسجلت) بنمسح العلامة ونكمل فحص عادي،
-    // بدل ما نرجع ونقفل الفحص للأبد — ده كان بيخلي التطبيق يوقف عند أول نسخة وصلها.
-    try { if ((localStorage.getItem(UPD_K) || '') === window.APP_VER) localStorage.removeItem(UPD_K); } catch (x) { }
+    try { if ((localStorage.getItem(UPD_K) || '') === window.APP_VER) return; } catch (x) { }
     const go = async () => {
       let txt = '';
       // v501: مفيش فحص بناء والجهاز أوفلاين/الشبكة ميتة، ومهلة ٣ ثواني بدل ما الطلب يقعد في الطابور
