@@ -318,7 +318,24 @@ const scanOne = async (v, full) => {
   };
   // شاشة «إذن بالسريال» بتقرا الاسم والبارت من لقطة الفريم، فبنحتفظ بيها قبل ما نسلّم الكود
   // v561: قراءة الملصق محتاجة السطر الصغير (زي «Hydraulic») — الصورة بتتبعت بدقة أعلى (2000px / 0.92)
-  const snap = v => { try { const c = grab(CV2, v, 0, 0, 1, 1, 2000); if (c) window.__snFrame = c.toDataURL('image/jpeg', 0.92); } catch (e) { } };
+  // v576: فريم الكاميرا 1920px بس، والكلمة الصغيرة زي «Hydraulic» كانت بتضيع.
+  // بناخد صورة كاملة من الحساس (ImageCapture) لو الجهاز بيدعمها، وإلا الفريم زي الأول.
+  const toUrl = b => new Promise(res => { try { const fr = new FileReader(); fr.onload = () => res(String(fr.result || '')); fr.onerror = () => res(''); fr.readAsDataURL(b); } catch (e) { res(''); } });
+  const snap = async v => {
+    try {
+      const tr = stream && stream.getVideoTracks ? stream.getVideoTracks()[0] : null;
+      if (tr && window.ImageCapture) {
+        const blob = await new ImageCapture(tr).takePhoto();
+        if (blob) {
+          let out = blob;
+          try { if (window.U && U.resizeImage) out = await U.resizeImage(blob, 2400, 0.92); } catch (e) { }
+          const u = await toUrl(out);
+          if (u) { window.__snFrame = u; return; }
+        }
+      }
+    } catch (e) { }
+    try { const c = grab(CV2, v, 0, 0, 1, 1, 2000); if (c) window.__snFrame = c.toDataURL('image/jpeg', 0.92); } catch (e) { }
+  };
   const got = txt => {
     const now = Date.now();
     if (txt === lastTxt && now - lastAt < 1600) return;
@@ -333,7 +350,14 @@ const scanOne = async (v, full) => {
       if (fn % 3 === 0) {
         const full = fn % 12 === 0;
         busy = true;
-        scanOne(v, full).then(r => { busy = false; const t = bestCode(r); if (t) { if (typeof window.__snBack === 'function') snap(v); got(t); } }).catch(() => { busy = false; });
+        scanOne(v, full).then(async r => {
+          const t = bestCode(r);
+          if (t) {
+            if (typeof window.__snBack === 'function') { try { await snap(v); } catch (e) { } }
+            busy = false; got(t); return;
+          }
+          busy = false;
+        }).catch(() => { busy = false; });
       }
     }
     raf = requestAnimationFrame(tick);

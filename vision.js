@@ -140,16 +140,18 @@
   const capWords = t => String(t || '').trim().split(/\s+/).slice(0, MAXW).join(' ');
   const pickFromLines = lines => {
     const arr = (Array.isArray(lines) ? lines : []).map(x => String(x == null ? '' : x).replace(/\s+/g, ' ').trim()).filter(Boolean);
-    const keep = []; const brands = new Set(); let words = 0;
+    const keep = []; const brands = new Set(); let words = 0; let parts = 0;
     for (const ln of arr) {
       const u = ln.toUpperCase().trim();
       if (NOISE_LINE.test(ln)) continue;
-      if (PART_RX.test(u) && /\d/.test(u)) { if (keep.length) break; else continue; }   // البارت = نهاية المنتج
+      // v577: سطر البارت كان بيوقف جمع الاسم، فاي كلمة اسم مطبوعة بعده كانت بتضيع.
+      if (PART_RX.test(u) && /\d/.test(u)) { if (parts++ > 0) break; continue; }
       if (QTY_RX.test(u)) continue;
       if (!/[A-Za-z\u0600-\u06FF]/.test(ln)) continue;
       const toks = u.split(/\s+/);
       const brandTok = toks.find(t => BRANDS_RX.test(t));
-      if (brandTok && brands.has(brandTok)) break;                 // علامة تجارية اتكررت = صنف تاني
+      // v577: سطر فيه البراند لوحده (لوجو) مش معناه منتج تاني
+      if (brandTok && brands.has(brandTok) && toks.length > 1) break;
       if (brandTok) brands.add(brandTok);
       const add = toks.slice(0, Math.max(1, MAXW - words));
       keep.push(add.join(' ')); words += add.length;
@@ -217,7 +219,7 @@
     const _meta = { at: new Date().toISOString(), model: V.model(), prompt: LP, imgLen: b64.length, text: '', err: '' };
     let r;
     try {
-      r = await gpost(extra => ({ contents: [{ parts: [{ text: LP }, { inline_data: { mime_type: 'image/jpeg', data: b64 } }] }], generationConfig: Object.assign({ temperature: 0, maxOutputTokens: 400, responseMimeType: 'application/json' }, extra || {}) }));
+      r = await gpost(extra => ({ contents: [{ parts: [{ text: LP }, { inline_data: { mime_type: 'image/jpeg', data: b64 } }] }], generationConfig: Object.assign({ temperature: 0, maxOutputTokens: 900, responseMimeType: 'application/json' }, extra || {}) }));
     } catch (e) {
       _meta.err = String((e && e.message) || e); V.rawSave(_meta); throw e;
     }

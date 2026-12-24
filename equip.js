@@ -654,7 +654,8 @@
     Q._more = shown.length > PG ? { list: shown, n: PG, card: card1 } : null;
     try { const vis = shown.slice(0, PG).map(x => x.sec); setTimeout(() => { try { secImgs(vis); } catch (e) { } }, 400); } catch (e) { }
     // أوفلاين والصفوف مش موجودة في الكاش؟ نسيب آخر قايمة معروضة على الشاشة بدل ما نمسحها بقايمة فاضية
-    if (!shown.length && PAINTED && (Q.offline || (window.DB && DB.offline && DB.offline()))) { Q._more = null; return; }
+    // v577: كان بيرجع قبل Q.progressive() فالقايمة القديمة تقف عند 20 كارت في وضع الاوفلاين
+    if (!shown.length && PAINTED && (Q.offline || (window.DB && DB.offline && DB.offline()))) { try { Q.progressive(); } catch (e) { } return; }
     const body = shown.length
       ? shown.slice(0, PG).map(card1).join('')
       : `<div class=card style="grid-column:1/-1"><div class=sm style="margin-bottom:8px">${MQ ? 'مفيش نتيجة. جرّب كلمة أقصر.' : (secName ? e(secName) + ' فاضي لسه.' : 'لسه مفيش معدات.')} ضيف أول معدة هنا.</div></div>`;
@@ -701,8 +702,19 @@
   // progressive render: the first 20 cards at once, the rest as the user scrolls
   Q.progressive = () => {
     if (Q._io) { try { Q._io.disconnect(); } catch (x) { } Q._io = null; }
-    const st = Q._more, sent = document.getElementById('eqsent'), g = document.getElementById('eql');
-    if (!st || !sent || !g) return;
+    if (Q._sc) { try { window.removeEventListener('scroll', Q._sc); } catch (x) { } Q._sc = null; }
+    const st0 = Q._more, g0 = document.getElementById('eql');
+    if (!st0 || !g0) return;
+    // v575: السنتينل مش بيكون موجود دايما وقت النداء (الصفحة بتترسم أو بترجع من الكاش)،
+    // وكانت القايمة بتقف عند 20 كارت ومتنزلش. بنحاول تاني، وبنحط احتياطي على السكرول.
+    let tries = 0;
+    const arm = () => {
+      const sent = document.getElementById('eqsent');
+      if (!sent) { if (++tries <= 30) { try { requestAnimationFrame(arm); } catch (e) { setTimeout(arm, 30); } } return; }
+      hook(sent);
+    };
+    const hook = sent => {
+      const st = st0, g = g0;
     const fill = () => {
       if (Q._more !== st || !g.isConnected) return;
       const end = Math.min(st.n + 20, st.list.length);
@@ -714,9 +726,20 @@
       // في الصفحة تتحرك تحت صباع المستخدم وهو بينزل — ده كان سبب الهزة
       if (st.n >= st.list.length) { sent.remove(); if (Q._io) { Q._io.disconnect(); Q._io = null; } }
     };
+    // احتياطي: لو السنتينل ما اترصدش لاي سبب، السكرول نفسه بيكمل
+    Q._sc = () => {
+      try {
+        if (Q._more !== st || st.n >= st.list.length) return;
+        const r = sent.getBoundingClientRect();
+        if (r.top < (window.innerHeight || 800) + 900) fill();
+      } catch (e) { }
+    };
+    try { window.addEventListener('scroll', Q._sc, { passive: true }); } catch (e) { }
     if (!('IntersectionObserver' in window)) { while (st.n < st.list.length) fill(); return; }
     Q._io = new IntersectionObserver(en => { if (en.some(x => x.isIntersecting)) fill(); }, { rootMargin: '600px 0px' });
     Q._io.observe(sent);
+    };
+    arm();
   };
 
   A.eqS = v => {

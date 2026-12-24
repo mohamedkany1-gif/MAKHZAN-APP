@@ -1,5 +1,5 @@
 (function () {
-  window.APP_VER = 'v574';
+  window.APP_VER = 'v577';
   const e = U.e, app = document.getElementById('app');
   const S = { items: [], ids: [], docs: [], lines: [], settings: {}, F: null, filter: 'all', q: '', iq: '', itype: '', sq: '', tplOpen: false };
   const A = window.A = window.A || {};
@@ -2148,7 +2148,13 @@ ${qtyRow(l, i)}
       if (!SNS.newF) return;
       const inc = dedupeName(v); if (!inc) return;
       const cur = String(SNS.newF.name || '').trim();
-      if (cur && (cur === inc || cur.indexOf(inc) >= 0)) return;      // نفسه أو جزء منه: متلمسوش
+      // v577: الشاشة بتقرا اكتر من مرة، والقراءة الاقصر كانت بتمسح الاسم الكامل
+      // («CAT OIL FILTER» بتمسح «CAT HYDRAULIC OIL FILTER»). متكتبش فوق الاسم الا لو الجديد مش اقل كلمات.
+      if (cur) {
+        const wc = v => String(v || '').split(/\s+/).filter(Boolean).length;
+        if (cur === inc || cur.indexOf(inc) >= 0) return;
+        if (wc(inc) < wc(cur)) return;
+      }
       if (NAME_TOUCH && cur) {                                        // مكتوب بإيده: اقتراح بس
         try { toast('الملصق قرا اسم تاني: ' + inc, 8000, 'استبدل', () => { SNS.newF.name = inc; NAME_TOUCH = false; try { snPage(); } catch (x) { } }); } catch (x) { }
         return;
