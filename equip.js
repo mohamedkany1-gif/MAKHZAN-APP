@@ -268,7 +268,7 @@
         : `<span class="stb out">خرج</span> <span class=sm>الرصيد ${q.net}</span>`)
       : '<span class="stb none">مفيش رصيد مسجل</span>';
 
-    return `<div class=eqc onclick="A.go('#/equip/${r.id}')">${(r.gallery && r.gallery.length > 1 ? r.gallery.length : PH(r).length) > 1 ? `<span class=eqgc>${(r.gallery && r.gallery.length > 1 ? r.gallery.length : PH(r).length)} صور</span>` : ''}${img(r, 1, true)}<b>${e(r.name_ar)}${r.name_en ? ` - <bdi dir=ltr style="color:#6b7790;font-weight:600;font-size:13px;display:inline-block;max-width:100%">${e(r.name_en)}</bdi>` : ''}</b>${typeLn(r)}<p>${e(r.function_text || '')}</p><div style="margin-top:6px">${b}</div><button class="btn sm" style="margin:8px 0 0;width:100%" onclick="event.stopPropagation();A.eqMoveId('${r.id}')">${q.moved ? '+ استلام كمية' : '+ سجّل الكمية'}</button></div>`;
+    return `<div class=eqc onclick="A.go('#/equip/${r.id}')">${(r.gallery && r.gallery.length > 1 ? r.gallery.length : PH(r).length) > 1 ? `<span class=eqgc>${(r.gallery && r.gallery.length > 1 ? r.gallery.length : PH(r).length)} صور</span>` : ''}${img(r, 1, true)}<b>${e(r.name_ar)}${r.name_en ? ` - <bdi dir=ltr style="color:#6b7790;font-weight:600;font-size:13px;display:inline-block;max-width:100%">${e(r.name_en)}</bdi>` : ''}</b>${typeLn(r)}${String(r.shelf||'').trim() ? `<div style="font-size:12px;color:#6b7790;margin-top:2px">الرف: <bdi dir=ltr>${e(String(r.shelf).trim())}</bdi></div>` : ''}<p>${e(r.function_text || '')}</p><div style="margin-top:6px">${b}</div><button class="btn sm" style="margin:8px 0 0;width:100%" onclick="event.stopPropagation();A.eqMoveId('${r.id}')">${q.moved ? '+ استلام كمية' : '+ سجّل الكمية'}</button></div>`;
   };
 
   let SEC = '', MQ = '';

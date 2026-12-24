@@ -493,6 +493,50 @@
     'ورديه': 'shift',
     'وردية': 'shift'
   };
+  // v623: تصحيح أخطاء الكتابة — كني بيكتب بسرعة بأخطاء، والمساعد لازم يفهمه مش يتلكك
+  const TYPO = {
+    'عابز': 'عايز', 'عاوز': 'عايز', 'بعنل': 'بعمل', 'بعملة': 'بعمل', 'اعنل': 'اعمل', 'اصنع': 'اعمل',
+    'مابفتحش': 'مش بيفتح', 'مفتحش': 'مفتحش', 'بفهمش': 'مش فاهم', 'بيهن': 'بيفهم', 'بيفهن': 'بيفهم',
+    'ازاى': 'ازاي', 'ازاي': 'ازاي', 'اية': 'ايه', 'اي': 'ايه', 'كامن': 'كام', 'فنى': 'فين',
+    'الرف': 'الرف', 'الرصيد': 'الرصيد', 'صنف': 'صنف', 'صنفين': 'صنفين', 'اذن': 'إذن', 'ادن': 'إذن',
+    'عده': 'عهدة', 'عهد': 'عهدة', 'جرد': 'جرد', 'مرتحع': 'مرتجع', 'مرتجع': 'مرتجع',
+    'صمم': 'صمام', 'صامم': 'صمام', 'فلنشة': 'فلانشة', 'فلانشه': 'فلانشة', 'مضخا': 'مضخة', 'مضخه': 'مضخة',
+    'فلتره': 'فلتر', 'فلاتر': 'فلاتر', 'مواسر': 'مواسير', 'مواسير': 'مواسير', 'خروطم': 'خرطوم'
+  };
+  function lev1(a, b) {
+    if (Math.abs(a.length - b.length) > 1) return false;
+    let i = 0, j = 0, d = 0;
+    while (i < a.length && j < b.length) {
+      if (a[i] === b[j]) { i++; j++; continue; }
+      if (++d > 1) return false;
+      if (a.length > b.length) i++;
+      else if (a.length < b.length) j++;
+      else { i++; j++; }
+    }
+    return d + (a.length - i) + (b.length - j) <= 1;
+  }
+  let FIXKEYS = null;
+  function fixKeys() {
+    if (FIXKEYS) return FIXKEYS;
+    FIXKEYS = [];
+    try { Object.keys(AREN).forEach(k => { if (k.length >= 4) FIXKEYS.push(k); }); } catch (x) { }
+    return FIXKEYS;
+  }
+  function fixText(q) {
+    try {
+      // كلمة كلمة: مرادف مباشر، وإلا أقرب مصطلح بفرق حرف واحد. مفيش استبدال جوه الكلمة.
+      return String(q || '').split(/(\s+)/).map(tok => {
+        const w = tok.trim();
+        if (!w || w.length < 3) return tok;
+        if (TYPO[w] && TYPO[w] !== w) return TYPO[w];
+        if (AREN[w]) return w;
+        if (!/[\u0600-\u06FF]/.test(w)) return tok;
+        for (const k of fixKeys()) if (lev1(w, k)) return k;
+        return tok;
+      }).join('');
+    } catch (x) { return String(q || ''); }
+  }
+
   function arEn(toks) {
     const out = toks.slice(), G = glossAll();
     for (const t of toks) {
@@ -1556,6 +1600,8 @@
     '      الأنواع: delivery (صرف مخزن) · entry (دخول) · return (مرتجع) · custody (عهدة) · site (تسليم موقع) · disassembly (طلب فك) · maintenance (صيانة/تصنيع) · wo (أمر شغل) · pr (طلب شراء) · extwh (مخزن خارجي — بنوده من معدات الموقع بس، فلازم موقع).',
     '  appAction{command}  تنفيذ أمر في التطبيق: فتح شاشة · صرف/استلام في الخارجي · ضيف/شيل بند في إذن مفتوح.',
     '  askUser{question}  تسأل محمد سؤال واحد واضح لما محتاج توضيح، بدل ما تخمّن.',
+    '  openItem{q}  تفتح كارت الصنف على طول في الشاشة (لما كني يقول «افتح» أو «وريني» كارت صنف).',
+    '  editItem{q,field,value}  تعدّل خانة في كارت الصنف نفسه: name_ar · name_en · descr · function_text · explanation · shelf · parts · part_no. بتحفظ فعلاً في قاعدة البيانات وترجّع القديم والجديد.',
     '  learn{ar,en}  تسجّل اللي كني علّمك إياه (اسم عربي = اسم إنجليزي، أو معنى مصطلح) في دفتر التعلّم، وبيتستخدم في البحث بعد كده.',
     '',
     'قواعد لازم تلتزم بيها:',
@@ -1566,6 +1612,8 @@
     '- رقم الإذن بيتقري بأي شكل: 588 · «588» · 0588 · 588.0 · «5 88» · «5-88» — دوّر قبل ما تقول مش موجود.',
     '- لو أكتر من إذن بنفس الرقم، اعرضهم في سطرين وقول إن الرقم متكرر.',
     '- كني بيكتب غلط أحيانًا (vavle بدل valve) — اعتمد على المرشحين اللي رجعتهم الأداة، مش على الإملاء.',
+    '- لو كني قال «افتح» أو «وريني» كارت صنف: استخدم openItem — الكارت بيظهر في الشات وهو يدوس عليه. ممنوع تفتح الشاشة بنفسك.',
+    '- لو كني طلب تعديل في كارت صنف (اسم، وصف، رف، وظيفة…): استخدم editItem ونفّذ على طول. ممنوع تقول «مش متاح من هنا» — ده متاح.',
     '- لو كني علّمك حاجة (اسم صنف، ترجمة، مرادف، اختصار بيستخدمه في الشغل): نادى learn في نفس الرد عشان تفتكرها بعد كده. ده اللي بيخليك تتعلم كل يوم.',
     '- قبل ما تقول «مش لاقي»: استخدم learn لو كني قالك الاسم الصح، وابحث تاني بالاسم اللي قاله.',
     '',
@@ -1605,13 +1653,14 @@
   const TOOL_MAX = 6;          // أقصى عدد لفات أدوات قبل ما الرد يبقى إجباري (بيوقف على طول أول ما يرجع answer)
   const TOOLNAMES = ['totals', 'searchItems', 'itemStats', 'sites', 'extItem', 'doc', 'openDoc', 'docs', 'ops', 'serial', 'lowStock', 'recentDocs', 'topBalance', 'jard', 'custody',
     'equipFind', 'equipGet', 'shelfList', 'shelfGet', 'docLines', 'itemDocs', 'siteDocs', 'extSite', 'extMoves', 'movements', 'settingsInfo',
-    'buildPermit', 'appAction', 'askUser', 'learn'];
+    'buildPermit', 'appAction', 'askUser', 'learn', 'editItem', 'openItem'];
 
   /* ================= أداة إنشاء الإذن (buildPermit) ================= */
   // الموديل بيقول الأصناف والكميات، والكود هو اللي بيدور عليها في الكتالوج:
   // صنف واحد واضح = اتحدد · أكتر من مطابق = اختيارات للموديل يسأل بيها · مفيش = ناقص.
   // ولما كل حاجة تتحدد، الكود بيجهز سلة الإذن ويفتح الشاشة — الحفظ بضغطة محمد، مفيش حفظ تلقائي.
   let PERMIT = null, PENDDOC = null, PERMIT_TOUCHED = false, PENDOPEN = null;
+  let OPENITEM = null;   // v622: كارت صنف بيتعرض في الشات بدل ما الشاشة تتفتح لوحدها
   const PERMIT_TTL = 10 * 60 * 1000;   // مسودة نصف مكتملة بتتقفل لو الكلام اتقطع أكتر من ١٠ دقايق
 
   function permitLine(l) {
@@ -2599,10 +2648,68 @@
     return out;
   }
 
+  // v621: «افتح/وريني كارت X» = يفتح على طول، مش كارت محتاج ضغطة تانية
+  function toolOpenItem(a, q0) {
+    const qq = String(a.q || a.item || a.name || '').trim() || stripGen(q0);
+    const mt = matchCatalog(qq, 3);
+    if (!mt.length) return { ok: false, note: 'مش لاقي صنف بالاسم ده. قولي اسمه زي ما هو في المخزن.' };
+    if (mt.length > 1 && mt[0].sc < mt[1].sc + 3) {
+      return { ok: false, clarify: 'أكتر من صنف يشبه الاسم — أنهي واحد؟', options: mt.slice(0, 3).map(x => x.c.name) };
+    }
+    const c = mt[0].c, st = statsOf(c.row);
+    // v622: مش بيفتح الشاشة — بيحط كارت في الشات، وكني يدوس عليه يوصله
+    try { OPENITEM = { kind: c.kind, id: c.id, name: c.name, net: st ? st.net : 0, moved: !!(st && st.moved) }; } catch (x) { }
+    return { ok: true, card: c.name, balance: st ? st.net : null, shelf: String(c.row.shelf || ''), note: 'الكارت تحت في الشات — قول له يدوس عليه يفتح.' };
+  }
+
+  async function toolEditItem(a, q0) {
+        // v620: تعديل بيانات كارت الصنف من الشات — بنفس دالة الحفظ بتاعة شاشة التعديل
+        const fld = String(a.field || a.f || '').trim();
+        const val = String(a.value != null ? a.value : (a.v != null ? a.v : '')).trim();
+        const MAP = {
+          'name_ar': 'name_ar', 'عربي': 'name_ar', 'الاسم': 'name_ar', 'الاسم بالعربي': 'name_ar',
+          'name_en': 'name_en', 'انجليزي': 'name_en', 'إنجليزي': 'name_en', 'الاسم بالانجليزي': 'name_en',
+          'descr': 'descr', 'وصف': 'descr', 'الوصف': 'descr', 'description': 'descr',
+          'function_text': 'function_text', 'الوظيفة': 'function_text', 'وظيفة': 'function_text',
+          'explanation': 'explanation', 'الشرح': 'explanation', 'شرح': 'explanation',
+          'shelf': '_shelf', 'الرف': '_shelf', 'رف': '_shelf', 'المكان': '_shelf',
+          'parts': 'parts', 'الأجزاء': 'parts', 'الاجزاء': 'parts',
+          'part_no': 'part_no', 'pn': 'part_no', 'البارت': 'part_no', 'بارت نمبر': 'part_no'
+        };
+        const col = MAP[fld] || MAP[U.norm(fld)];
+        if (!col) return { ok: false, err: 'مش فاهم الخانة اللي عايز تعدلها. الخانات المتاحة: الاسم بالعربي · الاسم بالإنجليزي · الوصف · الوظيفة · الشرح · الرف · الأجزاء · البارت نمبر' };
+        if (!val) return { ok: false, err: 'محتاج القيمة الجديدة' };
+        const qq = String(a.q || a.item || a.name || '').trim() || q0;
+        const mt = matchCatalog(qq, 3);
+        if (!mt.length) return { ok: false, note: 'مش لاقي الصنف «' + qq + '». قولي اسمه زي ما هو في المخزن.' };
+        if (mt.length > 1 && mt[0].sc < mt[1].sc + 3) {
+          return { ok: false, clarify: 'أكتر من صنف يشبه الاسم. أنهي واحد؟', options: mt.slice(0, 3).map(x => x.c.name) };
+        }
+        const row = mt[0].c.row;
+        if (String(row.id).startsWith('seed-')) return { ok: false, note: 'الصنف ده من الكتالوج الجاهز ومش بيتحفظ في مخزنك.' };
+        const before = String(col === '_shelf' ? (row.shelf || '') : (row[col] || ''));
+        try {
+          A.go('#/equip/' + row.id + '/edit');
+          // نستنى الشاشة تفتح فعلاً (مش وقت ثابت) — على تليفونه البطيء ٤٥٠ مللي مش مضمونة
+          for (let i = 0; i < 30; i++) {
+            await new Promise(r => setTimeout(r, 120));
+            if (typeof window.EQF === 'function' && /\/edit/.test(location.hash || '') && window.__EQF_READY !== false) break;
+          }
+          if (typeof window.EQF !== 'function') throw new Error('الشاشة مفتحتش');
+          window.EQF(col, val);
+          await A.eqSave();
+          try { M.nav('#/equip/' + row.id); } catch (x) { }
+          return { ok: true, item: row.name_ar || row.name_en || '', field: col, from: before, to: val };
+        } catch (e) {
+          return { ok: false, err: 'الحفظ ما تمش: ' + String((e && e.message) || e) };
+        }
+  }
+
   function toolOut(name, args, q0) {
     const a = args || {};
     const q = String(a.q || a.query || a.name || a.item || a.no || a.doc || a.serial || '').trim();
     switch (name) {
+      case 'openItem': return toolOpenItem(a, q);
       case 'totals': {
         const s = St(), ES = extSites();
         return {
@@ -2907,7 +3014,7 @@
         const name = String(o.tool).trim();
         if (force) break;
         let res;
-        try { res = TOOLNAMES.indexOf(name) >= 0 ? toolOut(name, o.args, q) : { err: 'أداة مش موجودة: ' + name, tools: TOOLNAMES }; }
+        try { res = name === 'editItem' ? await toolEditItem(o.args || {}, q) : (TOOLNAMES.indexOf(name) >= 0 ? toolOut(name, o.args, q) : { err: 'أداة مش موجودة: ' + name, tools: TOOLNAMES }); }
         catch (x) { res = { err: 'الأداة وقعت: ' + String((x && x.message) || x) }; }
         facts.push('[' + name + '] ' + JSON.stringify(res));
         continue;
@@ -2937,6 +3044,34 @@
     if (o2 && typeof o2.answer === 'string' && o2.answer.trim()) txt = o2.answer.trim();
     if (!txt || txt.charAt(0) === '{') txt = 'مقدرتش أطلع رد واضح للسؤال ده. جرّب تسأله بطريقة تانية.';
     return { answer: txt, facts: facts.join('\n'), calls: calls, tools: facts.length, ms: Date.now() - t0, raw: true };
+  }
+
+  /* ===== v624: مراجعة ذاتية — المساعد بيراجع رده بنفسه بعد ما يظهر، ويصلّح ويتعلم ===== */
+  let REVIEW_ON = true;
+  M.reviewOn = () => REVIEW_ON;
+  M.reviewSet = v => { REVIEW_ON = !!v; };
+  async function selfReview(q, ans, facts) {
+    if (!REVIEW_ON || !ans || String(ans).length < 14) return;
+    if (/^(تمام|تحت أمرك|معلش|أيوه|لأ)/.test(String(ans).trim())) return;
+    try {
+      const sys = 'انت بتراجع رد مساعد مخزن قبل ما صاحبه يعتمد عليه. عندك السؤال، والرد، ونتائج الأدوات اللي الرد اتبنى عليها.'
+        + '\nلو الرد صح ومظبوط وبيجاوب السؤال: اكتب كلمة OK وبس.'
+        + '\nلو فيه غلط (معلومة غلط، رقم مش في النتائج، مش بيجاوب السؤال، أو بيعتذر عن حاجة المفروض تتعمل): اكتب الرد الصح كامل في سطر واحد، مصري طبيعي، من غير أي مقدمات ولا كلمة تصحيح.';
+      const usr = 'سؤال كني: ' + q + '\n\nالرد اللي اتقال: ' + ans + (facts ? '\n\nنتائج الأدوات:\n' + facts : '');
+      const r = String(await askModel(sys, usr) || '').trim();
+      if (!r || /^OK\b/i.test(r) || r.length < 6) return;
+      // الرد فيه غلط: نضيف تصحيح ظاهر، ونسجّله في التصحيحات عشان المرة الجاية
+      const fix = r.replace(/^["'«»\s]+|["'«»\s]+$/g, '').slice(0, 600);
+      if (!fix || fix === String(ans).trim()) return;
+      MSG.push({ r: 'a', t: 'صحّحت نفسي: ' + fix, ts: nowTime(), self: true });
+      saveMsgs();
+      try {
+        const a = M.fixes(); a.push({ q: String(q).slice(0, 200), t: fix.slice(0, 400), at: new Date().toISOString(), self: 1 });
+        while (a.length > 20) a.shift();
+        localStorage.setItem(LFIX, JSON.stringify(a));
+      } catch (x) { }
+      if (flOpen() || document.querySelector('.mzai') || /^#\/ai/.test(location.hash || '')) M.chatPage();
+    } catch (x) { }
   }
 
   /* ================= النداء ================= */
@@ -3784,6 +3919,7 @@
 
   M.ask = async function (q) {
     q = prepQ(q) || q;   // v542: كلامه العامي بيتظبط قبل أي فهم
+    try { q = fixText(q); } catch (x) { }   // v623: تصحيح أخطاء الكتابة
     // v543: «تسليم» لوحدها بعد سؤال نوع الإذن — بنسأل أنهي تسليم بدل ما نخمّن
     const ambDoc = docClarAmbiguous(q);
     if (ambDoc) {
@@ -3971,6 +4107,7 @@
     BUSY = false;
     let list = null;
     try { if (isLowQ(q) && !err) list = lowList(8); } catch (x) { list = null; }
+    try { if (OPENITEM && !err) { list = [OPENITEM]; OPENITEM = null; } } catch (x) { }
     if (!err && !rep) {
       try {
         const ms = matchSites(q);
@@ -3987,6 +4124,7 @@
     MSG.push({ r: 'a', t: answer, ts: nowTime(), src: src, rep: rep, list: list, err: err, warn: (err ? [] : AUDIT), warnN: (err ? [] : AUDITN), doc: DOCPLAN_CARD, clar: isDocClar(answer) });
     saveMsgs();
     try { if (!err) ltmMaybe(); } catch (x) { }
+    try { if (!err && !DOCPLAN) selfReview(q, answer, facts).catch(() => { }); } catch (x) { }
     // «اعمل إذن» = نفّذ: شاشة الإذن بتفتح على طول ومتعبّية باللي الكود عرفه. الحفظ لسه بضغطته.
     if (DOCPLAN) {
       LASTDOC = DOCPLAN;
