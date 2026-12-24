@@ -1296,6 +1296,7 @@
     'لو الكلام ناقص فعلًا اسأل سؤال واحد واضح. لو بيتكلم في موضوع عام جاوبه من معرفتك.',
     'الطول على قد السؤال. ممنوع «بالتأكيد» و«بناءً على البيانات» و«يسعدني» و«لا تتردد».',
     'ممنوع تقول إنك نفّذت إجراء جوه التطبيق. وممنوع تذكر أي رقم عن المخزن من غير أداة — لو محتاج رقم قول «خليني أشوف البيانات».',
+    'ممنوع توعد: ممنوع «ثواني أفتحلك» أو «حالا» أو «هعملك» — يا إما تنفّذ بالأداة في نفس الرد، يا إما تقول بصراحة إنك مش قادر تفتح الشاشة دي.',
     'اكتب كلام عادي بس. ممنوع JSON في الدردشة.'
   ].join('\n');
 
@@ -2530,7 +2531,9 @@
       const shortFollow = toks.length <= 3 && (wasAsked || /^(فين|وكمان|وده|ودي|ده|دي|التاني|التانية|رصيده|مكانه|سرياله|ليه|امتى|ازاي|مين)$/.test(first))
         && (!!lastTopic() || wasAsked);
       const shortYes = yesWords.test(first) && toks.length <= 2 && wasAsked;
-      if (!create && !whQ(q) && !shortFollow && !shortYes) {
+      // v603: أفعال أمر قصيرة («افتح»، «وريني»، «كمّل») عمرها ما تكون دردشة عادية
+      const impVerb = toks.length <= 2 && /^(افتح|افتحه|افتحي|اقفل|اقفله|روح|وريني|ورينى|كمّل|كمل|اعمل|اعملي|ضيف|امسح|صرف|استلم|سجل|احفظ|نفّذ|نفذ)$/.test(first);
+      if (!create && !whQ(q) && !shortFollow && !shortYes && !impVerb) {
         const answer = await askModel(CHAT_SYS, q);
         const clean = String(answer || '').trim();
         if (clean) return { answer: clean, facts: '', calls: 1, tools: 0, ms: Date.now() - t0 };
@@ -3855,7 +3858,12 @@
   // زرار صغير فوق أي شاشة → بانل نص الشاشة → شاشة كاملة.
   // بيتسحب لأي مكان، وأي ضغطة برّه بترجّعه زرار في نفس مكانه، والرسايل بتفضل زي ما هي.
   const FLK = 'mz_ai_float';
-  const FL = { on: false, mode: 'bubble', last: 'panel', bx: null, by: null, px: null, py: null, drag: null, scroll: 0 };
+  // v601: الزرار مش بيظهر من نفسه في كل الصفحات. بيظهر بس بعد ما كني يفتح المساعد من «حسابي»،
+  // وبعدها بيفضل معاه وهو بيتنقل في التطبيق.
+  const FLA = 'mz_ai_on';
+  const flOn = () => { try { return localStorage.getItem(FLA) === '1'; } catch (x) { return false; } };
+  const flSetOn = v => { try { v ? localStorage.setItem(FLA, '1') : localStorage.removeItem(FLA); } catch (x) { } };
+  const FL = { on: flOn(), mode: 'bubble', last: 'panel', bx: null, by: null, px: null, py: null, drag: null, scroll: 0 };
   let FL_BACK = '#/home';
   const flOpen = () => !!(FL.on && FL.mode !== 'bubble');
   const FI = {
@@ -3868,6 +3876,10 @@
 #mzf>*{pointer-events:auto}
 #mzf .mzf-fab{position:absolute;width:54px;height:54px;border-radius:50%;background:#0F1B2D;color:#F59E0B;display:flex;align-items:center;justify-content:center;box-shadow:0 12px 28px rgba(15,27,45,.32);touch-action:none;-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none;cursor:pointer}
 #mzf .mzf-fab svg{width:25px;height:25px}
+#mzf .mzf-trash{position:fixed;left:50%;transform:translateX(-50%) scale(.6);bottom:96px;width:64px;height:64px;border-radius:50%;background:#FEE2E2;border:2px dashed #DC2626;color:#DC2626;display:none;align-items:center;justify-content:center;box-shadow:0 10px 24px rgba(220,38,38,.25);transition:transform .12s ease,background .12s ease;z-index:10001}
+#mzf .mzf-trash svg{width:26px;height:26px}
+#mzf .mzf-trash.on{display:flex;transform:translateX(-50%) scale(1)}
+#mzf .mzf-trash.hot{background:#DC2626;color:#fff;transform:translateX(-50%) scale(1.12)}
 #mzf .mzf-panel{position:absolute;width:calc(100% - 20px);max-width:420px;height:54vh;min-height:300px;max-height:calc(100vh - 110px);background:#FAF6EC;border:1px solid #EFE7D5;border-radius:22px;overflow:hidden;display:flex;flex-direction:column;box-shadow:0 -16px 44px rgba(15,27,45,.26),0 2px 8px rgba(15,27,45,.08);touch-action:none}
 #mzf .mzf-hd{flex:none;display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid rgba(15,27,45,.07);background:#FAF6EC;touch-action:none;cursor:grab;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
 #mzf .mzf-logo{width:34px;height:34px;border-radius:11px;background:#0F1B2D;display:flex;align-items:center;justify-content:center;flex:none;color:#F59E0B}
@@ -3937,6 +3949,30 @@
     const p = flClamp(x, y, w, h);
     el.style.left = p[0] + 'px'; el.style.top = p[1] + 'px';
   }
+  // v602: الكيبورد. لما يفتح، الشاشة بتقصر والبانل كان بيفضل في مكانه القديم
+  // فيطلع لفوق ويسيب فراغ بينه وبين الكيبورد. هنا بنحسب مكانه من ارتفاع الشاشة الظاهر.
+  (function flKbWatch() {
+    try {
+      const vv = window.visualViewport; if (!vv) return;
+      const re = () => {
+        try {
+          if (!FL.on || FL.mode === 'bubble') return;
+          const el = document.getElementById('mzf-panel'); if (!el) return;
+          const top0 = vv.offsetTop || 0, vh = vv.height || window.innerHeight;
+          if (FL.mode === 'full') { el.style.top = Math.round(top0) + 'px'; el.style.height = Math.round(vh) + 'px'; return; }
+          const h = el.offsetHeight || Math.round(window.innerHeight * 0.54);
+          const kb = Math.max(0, Math.round((window.innerHeight || 0) - vh - top0));
+          const y = kb > 40 ? Math.max(6, Math.round(top0 + vh - h - 6)) : Math.round((window.innerHeight - flNavH() - 10 - h));
+          const w = el.offsetWidth || Math.min(420, window.innerWidth - 20);
+          const p = flClamp(Math.round((window.innerWidth - w) / 2), y, w, h);
+          el.style.left = p[0] + 'px'; el.style.top = p[1] + 'px';
+        } catch (x) { }
+      };
+      vv.addEventListener('resize', re); vv.addEventListener('scroll', re);
+      document.addEventListener('focusin', () => setTimeout(re, 60), true);
+      document.addEventListener('focusout', () => setTimeout(re, 120), true);
+    } catch (x) { }
+  })();
   function flShell() {
     flCss();
     let r = document.getElementById('mzf');
@@ -3945,8 +3981,35 @@
       (document.body || document.documentElement).appendChild(r);
       flBind(r);
     }
+    if (!document.getElementById('mzf-trash')) {
+      const t = document.createElement('div');
+      t.id = 'mzf-trash'; t.className = 'mzf-trash';
+      t.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16"/><path d="M9 7V5h6v2"/><path d="M6 7l1 13h10l1-13"/><path d="M10 11v5M14 11v5"/></svg>';
+      (document.body || document.documentElement).appendChild(t);
+    }
     return r;
   }
+  // v604: سلة زي فيسبوك — تسحب الزرار عليها وتسيبه يشيله خالص
+  function flTrashShow(on) {
+    const t = document.getElementById('mzf-trash'); if (!t) return;
+    t.classList.toggle('on', !!on);
+    if (!on) t.classList.remove('hot');
+  }
+  function flOverTrash(x, y) {
+    const t = document.getElementById('mzf-trash');
+    if (!t || !t.classList.contains('on')) return false;
+    const r = t.getBoundingClientRect();
+    const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+    return Math.hypot(x - cx, y - cy) < Math.max(r.width, r.height) * 0.75;
+  }
+  function flKill() {
+    try { flSetOn(false); } catch (x) { }
+    FL.on = false; FL.mode = 'bubble'; FL.px = null; FL.py = null;
+    try { flSave(); } catch (x) { }
+    flTrashShow(false);
+    const r = document.getElementById('mzf'); if (r) r.remove();
+  }
+  M.flKill = flKill;
   function flBind(r) {
     if (!r || r.__mzfb) return; r.__mzfb = 1;
     r.addEventListener('pointerdown', function (ev) {
@@ -3959,26 +4022,34 @@
       if (!el) return;
       const rc = el.getBoundingClientRect();
       FL.drag = { kind: kind, el: el, x0: ev.clientX, y0: ev.clientY, bx: rc.left, by: rc.top, moved: false, x: rc.left, y: rc.top };
+      if (kind === 'fab') flTrashShow(true);
       try { t.setPointerCapture(ev.pointerId); } catch (x) { }
       ev.preventDefault();
     }, { passive: false });
     r.addEventListener('pointermove', function (ev) {
       const d = FL.drag; if (!d) return;
+      d.lastX = ev.clientX; d.lastY = ev.clientY;
       const dx = ev.clientX - d.x0, dy = ev.clientY - d.y0;
       if (!d.moved && (Math.abs(dx) + Math.abs(dy)) < 8) return;
       d.moved = true;
       const p = flClamp(d.bx + dx, d.by + dy, d.el.offsetWidth || 54, d.el.offsetHeight || 54);
       d.x = p[0]; d.y = p[1];
       d.el.style.left = p[0] + 'px'; d.el.style.top = p[1] + 'px';
+      if (d.kind === 'fab') {
+        const t = document.getElementById('mzf-trash');
+        if (t) t.classList.toggle('hot', flOverTrash(ev.clientX, ev.clientY));
+      }
     });
     r.addEventListener('pointerup', function () {
       const d = FL.drag; FL.drag = null; if (!d) return;
       if (d.kind === 'fab') {
+        if (d.moved && flOverTrash(d.lastX || d.x, d.lastY || d.y)) { flKill(); return; }
+        flTrashShow(false);
         if (d.moved) { FL.bx = d.x; FL.by = d.y; flSave(); }
         else M.flOpen();
       } else if (d.moved) { FL.px = d.x; FL.py = d.y; flSave(); }
     });
-    r.addEventListener('pointercancel', function () { FL.drag = null; });
+    r.addEventListener('pointercancel', function () { FL.drag = null; flTrashShow(false); });
   }
   function flBubble() {
     const r = flShell();
@@ -4013,6 +4084,7 @@
     }
   }
   M.flOpen = function (mode) {
+    try { flSetOn(true); } catch (x) { }
     const want = (mode === 'full' || mode === 'panel') ? mode : (FL.last === 'full' ? 'full' : 'panel');
     FL.on = true; FL.mode = want; FL.last = want;
     flSave();
@@ -4061,7 +4133,8 @@
       const login = !!document.querySelector('.lks');
       const r = document.getElementById('mzf');
       if (login) { if (r) { r.remove(); FL.on = false; FL.mode = 'bubble'; } return; }
-      if (!FL.on) { FL.on = true; flBubble(); return; }
+      // v601: مش بنفرض الزرار — لو مش مفتوح من «حسابي» مفيش زرار خالص
+      if (!FL.on) { if (r) r.remove(); return; }
       if (!r) { if (FL.mode === 'bubble') flBubble(); else flSafeChat(); }
     } catch (x) { }
   }, 1500);
