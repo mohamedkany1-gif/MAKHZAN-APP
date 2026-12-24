@@ -328,7 +328,7 @@
       const site = nameOf(r && r.site);
       if (!site) continue;
       const o = m.get(site) || { site: site, code: '', count: 0, qty: 0 };
-      o.count++; o.qty += (U.num(r.qty) || 0);
+      o.count++; o.qty += extQty(r);
       m.set(site, o);
     }
     const order = reg.map(l => l.ar);
@@ -354,15 +354,36 @@
     }
     return out;
   }
+  // v555: أعمدة المخزن الخارجي الحقيقية (من الكود): ext_items.qty_sheet · ext_moves.moved_on/name/item_id
+  // وحركة الخارجي ملهاش عمود «موقع» — الموقع بييجي من المعدة نفسها (item_id).
+  function extQty(r) {
+    if (!r) return 0;
+    if (r.qty_sheet !== undefined && r.qty_sheet !== null && r.qty_sheet !== '') return nz(U.num(r.qty_sheet) || 0);
+    if (r.qty !== undefined && r.qty !== null && r.qty !== '') return nz(U.num(r.qty) || 0);
+    return 0;
+  }
+  function extSiteOf(m, byId) {
+    const own = String((m && (m.site || m.from_site || m.to_site)) || '').trim();
+    if (own) return own;
+    const it = byId.get(String((m && m.item_id) || ''));
+    return it ? String(it.site || '').trim() : '';
+  }
+  function siteNameOf(x) { const t = String(x || '').trim(); const l = (U.EXWH_LOCS || []).find(z => z.code === t); return l ? l.ar : t; }
   function siteItems(site, lim) {
     const E = extRaw();
-    return (E.items || []).filter(r => String((r && r.site) || '').trim() === site).slice(0, lim || 40)
-      .map(r => ({ name: String(r.name_ar || r.name_en || r.name || '—'), sn: String(r.serial || ''), model: String(r.model || ''), qty: nz(U.num(r.qty) || 0), cat: String(r.category || '') }));
+    return (E.items || []).filter(r => siteNameOf(r && r.site) === site).slice(0, lim || 40)
+      .map(r => ({ name: String(r.name_ar || r.name_en || r.name || '—'), sn: String(r.serial || ''), model: String(r.model || ''), qty: extQty(r), cat: String(r.category || '') }));
   }
   function siteMoves(site, lim) {
-    const E = extRaw();
-    return (E.moves || []).filter(m => String((m && (m.site || m.from_site || '')) || '').trim() === site).slice(0, lim || 10)
-      .map(m => ({ t: String(m.type || ''), d: String(m.date || m.created_at || '').slice(0, 10), q: nz(U.num(m.qty) || 0), n: String(m.name_ar || m.name_en || m.name || '') }));
+    const E = extRaw(), byId = new Map((E.items || []).map(r => [String(r.id), r]));
+    return (E.moves || []).filter(m => siteNameOf(extSiteOf(m, byId)) === site)
+      .slice()
+      .sort((x, y) => String((y.moved_on || y.date || '')).localeCompare(String((x.moved_on || x.date || ''))))
+      .slice(0, lim || 10)
+      .map(m => {
+        const t = String(m.type || ''), d = String(m.moved_on || m.date || m.created_at || '').slice(0, 10);
+        return { dir: t === 'delivery' ? 'خروج' : 'دخول', date: d, qty: nz(U.num(m.qty) || 0), name: String(m.name || m.name_ar || m.name_en || ''), t: t, d: d, q: nz(U.num(m.qty) || 0), n: String(m.name || m.name_ar || m.name_en || '') };
+      });
   }
 
   /* ================= بيانات تُحسب قبل السؤال ================= */
@@ -1216,11 +1237,19 @@
     '  lowStock{}  الأصناف اللي رصيدها صفر أو أقل.',
     '  recentDocs{n}  آخر الأذون.',
     '  topBalance{n}  أعلى الأصناف رصيدًا.',
+    '  extItem{q,site}  صنف في المخزن الخارجي (بالاسم أو السيريال) وحركاته.',
+    '  docs{type?,period?}  الأذون: عدد كل نوع وآخر إذن لكل نوع · period: today|month|all.',
+    '  ops{period?}  العمليات: أذون اليوم/الشهر، الداخل والخارج بالكميات، وآخر العمليات.',
+    '  jard{}  الجرد: الفرق بين رصيد النظام والجرد، والأصناف اللي رصيدها سالب.',
     '  buildPermit{type,site,lines:[{name,qty,serial}]}  يجهز إذن: الكود بيدور على كل صنف في الكتالوج.',
     '      بيرجع resolved (اتحدد) · open (بنود محتاجة توضيح: options فيها الاختيارات، أو missing) · need.',
     '      لو رجع ok:false: اسأل سؤال واحد قصير من اللي رجع (أنهي مقاس/أنهي صنف/إذن إيه) ومتخمنش بنفسك.',
     '      لو رجع ok:true: الشاشة اتفتحت بالبنود — قول له يراجعها ويحفظ بنفسه. ممنوع تقول إن الإذن اتحفظ.',
-    'أداة واحدة في اللفة، وبعد نتيجتها تقرر: أداة تانية ولا الرد.',
+    '      الأنواع: delivery (صرف مخزن) · entry (دخول) · return (مرتجع) · custody (عهدة) · site (تسليم موقع) · disassembly (طلب فك) · maintenance (صيانة/تصنيع) · wo (أمر شغل) · pr (طلب شراء) · extwh (مخزن خارجي — بنوده من معدات الموقع بس، فلازم موقع).',
+    '  appAction{command}  تنفيذ أمر في التطبيق: فتح شاشة · صرف/استلام في الخارجي · ضيف/شيل بند في إذن مفتوح.',
+    '  askUser{question}  تسأل محمد سؤال واحد واضح لما محتاج توضيح، بدل ما تخمّن.',
+    '',
+    'الترتيب والاختيار بتوعك انت: أداة في اللفة، وبعد نتيجتها تقرر — أداة تانية ولا رد. لحد ٦ لفات، وأول ما تبقى جاهز رد بـ {"answer"}. متسألش نفس السؤال مرتين ومتكررش أداة نتيجتها معاك.',
     '',
     'قواعد الرد:',
     '1) الطول: اللي السؤال محتاجه. سؤال بسيط = سطر أو اتنين، تفصيل = لحد ١٢ سطر. مفيش قالب ثابت ومفيش رد من قالب.',
@@ -1243,8 +1272,8 @@
   ].join('\n');
 
   /* ================= أدوات المساعد (الموديل بيطلب، الكود بينفذ) ================= */
-  const TOOL_MAX = 3;          // أقصى عدد لفات أدوات قبل ما الرد يبقى إجباري
-  const TOOLNAMES = ['totals', 'searchItems', 'itemStats', 'sites', 'doc', 'serial', 'lowStock', 'recentDocs', 'topBalance', 'buildPermit'];
+  const TOOL_MAX = 6;          // أقصى عدد لفات أدوات قبل ما الرد يبقى إجباري (بيوقف على طول أول ما يرجع answer)
+  const TOOLNAMES = ['totals', 'searchItems', 'itemStats', 'sites', 'extItem', 'doc', 'docs', 'ops', 'serial', 'lowStock', 'recentDocs', 'topBalance', 'jard', 'buildPermit', 'appAction', 'askUser'];
 
   /* ================= أداة إنشاء الإذن (buildPermit) ================= */
   // الموديل بيقول الأصناف والكميات، والكود هو اللي بيدور عليها في الكتالوج:
@@ -1293,6 +1322,167 @@
     };
   }
 
+  /* ================= أدوات: الخارجي · الأذون · العمليات · الجرد ================= */
+  const DOCKEYS = () => Object.keys(U.DOC_TYPES || {});
+  const shortDate = d => String(d || '').slice(0, 10);
+  function todayStr2() { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+  function extHay(r) { return U.norm([r && r.name_ar, r && r.name_en, r && r.serial, r && r.model, r && r.job_no, r && r.category, r && r.descr].filter(Boolean).join(' ')); }
+
+  // صنف في المخزن الخارجي (باسمه/سيرياله/موديله) + حركاته
+  function toolExtItem(a, q) {
+    const E = extRaw(), its = E.items || [], mvs = E.moves || [];
+    const qq = String(a.q || a.name || a.serial || q || '').trim();
+    const siteIn = String(a.site || '').trim();
+    const site = siteIn ? (((matchSites(siteIn)[0] || {}).site) || siteIn) : (((matchSites(qq)[0] || {}).site) || '');
+    const code = site ? (((U.EXWH_LOCS || []).find(l => l.ar === site) || {}).code || '') : '';
+    const pool = its.filter(r => { const s0 = String(r.site || '').trim(); return !site || s0 === site || (code && s0 === code); });
+    const nq = U.norm(qq);
+    const toks = nq.split(/\s+/).filter(t => t.length > 1);
+    let hits = [];
+    if (nq) {
+      hits = pool.map(r => { const h = extHay(r); let sc = 0; toks.forEach(t => { if (h.indexOf(t) >= 0) sc++; }); if (h.indexOf(nq) >= 0) sc += 3; return { r: r, sc: sc }; })
+        .filter(x => x.sc >= Math.max(1, toks.length)).sort((x, y) => y.sc - x.sc).slice(0, 8);
+    }
+    let list = (nq ? hits.map(x => x.r) : pool).slice(0, 10);
+    let fuzzy = false;
+    // مفيش مطابقة خالص (غلطة إملائية زي «جاسكت» بدل «جاسكيت»): بنرجّع أقرب المعدات
+    if (nq && !list.length) {
+      const tri = t => { const o = new Set(); const v = ' ' + t + ' '; for (let i = 0; i + 3 <= v.length; i++) o.add(v.slice(i, i + 3)); return o; };
+      const a1 = tri(nq);
+      const cand = pool.map(r => { const b = tri(extHay(r)); let n = 0; a1.forEach(x => { if (b.has(x)) n++; }); return { r: r, sim: a1.size ? n / a1.size : 0 }; })
+        .filter(x => x.sim >= 0.3).sort((x, y) => y.sim - x.sim).slice(0, 5).map(x => x.r);
+      if (cand.length) { list = cand; fuzzy = true; }
+    }
+    const byId = new Map(its.map(r => [String(r.id), r]));
+    const out = {
+      found: list.length, site: site, total_in_site: pool.length, total_in_ext: its.length,
+      fuzzy: fuzzy, note: fuzzy ? 'مفيش مطابقة بالاسم ده — دي أقرب معدات' : '',
+      items: list.map(r => ({ name: String(r.name_ar || r.name_en || ''), serial: String(r.serial || ''), model: String(r.model || ''), site: String(r.site || ''), qty: extQty(r), job_no: String(r.job_no || ''), category: String(r.category || '') }))
+    };
+    if (nq && list.length) {
+      const ids = new Set(list.map(r => String(r.id)));
+      out.moves = mvs.filter(m => ids.has(String(m.item_id)))
+        .sort((x, y) => String((y.moved_on || y.date || '')).localeCompare(String((x.moved_on || x.date || ''))))
+        .slice(0, 8)
+        .map(m => ({ date: shortDate(m.moved_on || m.date), dir: String(m.type) === 'delivery' ? 'خروج' : 'دخول', qty: nz(U.num(m.qty) || 0), name: String(m.name || (byId.get(String(m.item_id)) || {}).name_ar || '') }));
+    }
+    return out;
+  }
+
+  // الأذون: عدد كل نوع + آخر إذن لكل نوع + أذون اليوم/الشهر/موقع
+  function toolDocs(a, q) {
+    const s = St(), docs = (s.docs || []).filter(d => d && !d.deleted);
+    const txt = U.norm(String(a.type || '') + ' ' + String(q || ''));
+    const period = (a.period === 'today' || /النهارده|النهاردة|اليوم|today/.test(txt)) ? 'today'
+      : (a.period === 'all' ? 'all' : (/الشهر|month/.test(txt) ? 'month' : 'all'));
+    const t0 = todayStr2(), ym = t0.slice(0, 7);
+    const inP = d => period === 'today' ? shortDate(d.doc_date) === t0 : period === 'month' ? shortDate(d.doc_date).slice(0, 7) === ym : true;
+    const ms = matchSites(q || '');
+    const site = ms.length ? ms[0].site : (String(a.site || '').trim() ? (((matchSites(String(a.site))[0] || {}).site) || String(a.site).trim()) : '');
+    const rows = docs.filter(d => inP(d) && (!site || String(d.site || '').trim() === site));
+    const by = new Map();
+    for (const d of rows) {
+      const k = String(d.doc_type || '').split('.')[0];
+      const o = by.get(k) || { type_ar: AR(k), key: k, count: 0, last_no: '', last_date: '' };
+      o.count++;
+      const dt = shortDate(d.doc_date);
+      if (dt >= String(o.last_date || '')) { o.last_no = String(d.doc_no || ''); o.last_date = dt; }
+      by.set(k, o);
+    }
+    const linesOf = id => (s.lines || []).filter(l => l.document_id === id && !l.struck);
+    const sorted = rows.slice().sort((x, y) => shortDate(y.doc_date).localeCompare(shortDate(x.doc_date)) || (parseInt(y.doc_no) || 0) - (parseInt(x.doc_no) || 0));
+    return {
+      period: period, period_ar: period === 'today' ? 'النهاردة' : period === 'month' ? 'الشهر ده' : 'كل الأذون',
+      site: site, total: rows.length, types_count: DOCKEYS().length,
+      by_type: DOCKEYS().map(k => by.get(k) || { type_ar: AR(k), key: k, count: 0, last_no: '', last_date: '' }),
+      last_docs: sorted.slice(0, 8).map(d => ({ no: String(d.doc_no || ''), type: AR(d.doc_type), date: shortDate(d.doc_date), site: String(d.site || ''), customer: String(d.customer || ''), lines: linesOf(d.id).length }))
+    };
+  }
+
+  // العمليات: أذون اليوم/الشهر، الداخل والخارج بالكميات، وآخر العمليات
+  function toolOps(a, q) {
+    const s = St(), docs = (s.docs || []).filter(d => d && !d.deleted), lines = s.lines || [];
+    const txt = U.norm(String(q || ''));
+    const period = (a.period === 'today' || /النهارده|النهاردة|اليوم|today/.test(txt)) ? 'today' : 'month';
+    const t0 = todayStr2(), ym = t0.slice(0, 7);
+    const inP = d => period === 'today' ? shortDate(d.doc_date) === t0 : shortDate(d.doc_date).slice(0, 7) === ym;
+    const rows = docs.filter(inP);
+    let qin = 0, qout = 0, nin = 0, nout = 0;
+    const byType = new Map();
+    for (const d of rows) {
+      const k = dirOf(String(d.doc_type || '').split('.')[0]);
+      const qs = lines.filter(l => l.document_id === d.id && !l.struck).reduce((a2, l) => a2 + (U.num(l.qty) || 0), 0);
+      if (k === 'in') { qin += qs; nin++; } else if (k === 'out') { qout += qs; nout++; }
+      const key = String(d.doc_type || '').split('.')[0];
+      const o = byType.get(key) || { type_ar: AR(key), count: 0 };
+      o.count++; byType.set(key, o);
+    }
+    const sorted = rows.slice().sort((x, y) => shortDate(y.doc_date).localeCompare(shortDate(x.doc_date)) || (parseInt(y.doc_no) || 0) - (parseInt(x.doc_no) || 0));
+    return {
+      period: period, period_ar: period === 'today' ? 'النهاردة' : 'الشهر ده',
+      docs: rows.length, in_docs: nin, out_docs: nout, qty_in: nz(qin), qty_out: nz(qout),
+      by_type: [...byType.values()],
+      last: sorted.slice(0, 8).map(d => {
+        const ls = lines.filter(l => l.document_id === d.id && !l.struck);
+        return { no: String(d.doc_no || ''), type: AR(d.doc_type), date: shortDate(d.doc_date), who: String(d.site || d.customer || d.receiver || ''), lines: ls.length, qty: nz(ls.reduce((a2, l) => a2 + (U.num(l.qty) || 0), 0)), first: String((ls[0] || {}).description || '') };
+      })
+    };
+  }
+
+  // الجرد السنوي: نفس حسابات شاشة الجرد (settings.jard[year].counts مقابل رصيد الحركات)
+  function toolJard() {
+    const s = St(), year = String(new Date().getFullYear());
+    const set = (s.settings || {}).jard || {};
+    const counts = ((set[year] || {}).counts) || {};
+    const src = (s.equip && s.equip.length) ? (s.equip || []).filter(i => i && !i.deleted_at) : (s.items || []).filter(i => i && !i.deleted_at);
+    const rows = [];
+    for (const i of src) {
+      let sys = null;
+      try {
+        const X = window.Extras;
+        if (X && X.keyOf && X.balance) sys = nz(X.balance(X.keyOf(i, X.relatedItems ? X.relatedItems(i) : [])).net);
+      } catch (x) { sys = null; }
+      if (sys === null) { const st = statsOf(i); sys = st ? st.net : 0; }
+      const c = counts[i.id], act = (c === undefined || c === null || c === '') ? null : (U.num(c) || 0);
+      rows.push({ name: eqName(i), sys: sys, act: act, diff: act === null ? null : nz(act - sys) });
+    }
+    const counted = rows.filter(r => r.act !== null);
+    const diffs = counted.filter(r => r.diff !== 0).sort((x, y) => Math.abs(y.diff) - Math.abs(x.diff));
+    const neg = rows.filter(r => r.sys < 0).sort((x, y) => x.sys - y.sys);
+    return {
+      year: year, years_with_data: Object.keys(set).filter(y => ((set[y] || {}).counts && Object.keys((set[y] || {}).counts).length) || y === year),
+      total_items: rows.length, counted: counted.length, not_counted: rows.length - counted.length,
+      diff_count: diffs.length, diffs: diffs.slice(0, 20),
+      negatives_count: neg.length, negatives: neg.slice(0, 15).map(r => ({ name: r.name, balance: r.sys }))
+    };
+  }
+
+  // مطابقة بنود الإذن الخارجي: من معدات الموقع بس (ext_items)
+  function extPermitResolve(l, site) {
+    const E = extRaw(), its = E.items || [];
+    const pool = its.filter(r => siteNameOf(r.site) === site);
+    if (!pool.length) return { status: 'missing', asked: l.name || l.serial, note: 'مفيش معدات في الموقع ده' };
+    if (l.serial) {
+      const t = squash(l.serial);
+      const hit = pool.filter(r => squash(r.serial || '') === t);
+      if (hit.length === 1) return { status: 'ok', name: String(hit[0].name_ar || hit[0].name_en || ''), serial: String(hit[0].serial || '') };
+      if (hit.length > 1) return { status: 'choose', asked: l.name || l.serial, why: 'أكتر من معدة بنفس السيريال', options: hit.slice(0, 5).map(r => ({ name: String(r.name_ar || r.name_en || ''), serial: String(r.serial || ''), qty: extQty(r) })) };
+    }
+    const nq = U.norm([l.name, l.size, l.pn].filter(Boolean).join(' '));
+    if (!nq) return { status: 'missing', asked: '', note: 'مفيش اسم معدة' };
+    const toks = nq.split(/\s+/).filter(t => t.length > 1);
+    const scored = pool.map(r => {
+      const h = extHay(r);
+      let sc = 0; toks.forEach(t => { if (h.indexOf(t) >= 0) sc++; });
+      if (h.indexOf(nq) >= 0) sc += 3;
+      return { r: r, sc: sc };
+    }).filter(x => x.sc >= Math.max(1, toks.length)).sort((x, y) => y.sc - x.sc);
+    if (!scored.length) return { status: 'missing', asked: l.name, note: 'مفيش معدة بالاسم ده في ' + site };
+    const top = scored[0].sc, best = scored.filter(x => x.sc === top);
+    if (best.length === 1) return { status: 'ok', name: String(best[0].r.name_ar || best[0].r.name_en || ''), serial: String(best[0].r.serial || '') };
+    return { status: 'choose', asked: l.name, why: 'أكتر من معدة مطابقة', options: best.slice(0, 5).map(x => ({ name: String(x.r.name_ar || x.r.name_en || ''), serial: String(x.r.serial || ''), qty: extQty(x.r) })) };
+  }
+
   function toolBuildPermit(a, q) {
     PERMIT_TOUCHED = true;
     const args = a || {};
@@ -1315,11 +1505,13 @@
         return a && key && a !== key && a.indexOf(key) < 0 && key.indexOf(a) < 0;
       });
       if (!(l.qty > 0)) { PERMIT.open.push({ asked: l.name || l.serial, status: 'qty', note: 'الكمية مش محددة' }); continue; }
-      const r = permitResolve(l);
+      const isExt = PERMIT.type === 'extwh';
+      if (isExt && !PERMIT.site) { PERMIT.open.push({ asked: l.name || l.serial, status: 'site', note: 'أنهي موقع؟' }); continue; }
+      const r = isExt ? extPermitResolve(l, PERMIT.site) : permitResolve(l);
       if (r.status === 'ok') {
         const ex = PERMIT.lines.find(x => U.norm(x.name) === U.norm(r.name));
         if (ex) ex.qty = l.qty;
-        else PERMIT.lines.push({ name: r.name, description: r.name, sn: l.serial || '', pn: r.pn || '', qty: l.qty });
+        else PERMIT.lines.push({ name: r.name, description: r.name, sn: r.serial || l.serial || '', pn: r.pn || '', qty: l.qty });
       } else {
         PERMIT.open.push({ asked: l.name || l.serial, status: r.status, why: r.why || r.note || '', options: r.options || [], options_count: (r.options || []).length });
       }
@@ -1404,15 +1596,37 @@
         };
       }
       case 'sites': {
-        const ES = extSites();
+        const ES = extSites(), E = extRaw();
+        const byId = new Map((E.items || []).map(r => [String(r.id), r]));
+        const lowBy = new Map(), lastBy = new Map();
+        for (const r of (E.items || [])) { const s0 = siteNameOf(r.site); if (!s0) continue; if (extQty(r) <= 0) lowBy.set(s0, (lowBy.get(s0) || 0) + 1); }
+        for (const m of (E.moves || [])) { const s0 = siteNameOf(extSiteOf(m, byId)); if (!s0) continue; const d = shortDate(m.moved_on || m.date); if (!lastBy.get(s0) || d > lastBy.get(s0)) lastBy.set(s0, d); }
         const out = {
-          total_sites: ES.list.length, total_items: (ES.items || []).length, total_moves: (ES.moves || []).length,
-          sites: ES.list.map(x => ({ site: x.site, code: x.code || '', count: x.count, qty: nz(x.qty) }))
+          total_sites: ES.list.length, total_items: (E.items || []).length, total_moves: (E.moves || []).length,
+          total_qty: nz(ES.list.reduce((a2, x) => a2 + x.qty, 0)),
+          sites: ES.list.map(x => ({ site: x.site, code: x.code || '', count: x.count, qty: nz(x.qty), low: lowBy.get(x.site) || 0, last_move: lastBy.get(x.site) || '' }))
         };
         const ms = q ? matchSites(q) : [];
-        if (ms.length) out.asked = ms.map(x => ({ site: x.site, count: x.count, qty: nz(x.qty), items: siteItems(x.site, 20), moves: siteMoves(x.site, 8) }));
+        if (ms.length) out.asked = ms.map(x => {
+          const its = siteItems(x.site, 40);
+          return {
+            site: x.site, count: x.count, qty: nz(x.qty),
+            low: its.filter(y => y.qty <= 0).length,
+            low_items: its.filter(y => y.qty <= 0).slice(0, 10),
+            items: its.slice(0, 20),
+            moves: siteMoves(x.site, 8)
+          };
+        });
         return out;
       }
+      case 'extItem':
+        return toolExtItem(a, q0);
+      case 'docs':
+        return toolDocs(a, q0);
+      case 'ops':
+        return toolOps(a, q0);
+      case 'jard':
+        return toolJard();
       case 'doc': {
         const s = St();
         const no = String(a.no || '').trim() || docNoInQ(q) || ((String(q || '').match(/\d{2,6}/) || [])[0] || '');
@@ -1465,6 +1679,18 @@
       }
       case 'buildPermit':
         return toolBuildPermit(a, q0);
+      case 'appAction': {
+        // أوامر التطبيق (فتح شاشة · صرف/استلام في الخارجي · بند في إذن مفتوح) — نفس دوال الشاشات
+        const cmd = String(a.command || a.text || a.q || '').trim();
+        if (!cmd) return { ok: false, err: 'محتاج command: الأمر زي ما محمد قاله' };
+        let r = null;
+        try { r = act(cmd); } catch (x) { r = null; }
+        return r && r.text ? { ok: true, done: r.text } : { ok: false, note: 'الأمر ده مش من أوامر التطبيق المعروفة' };
+      }
+      case 'askUser': {
+        const qq = String(a.question || a.q || '').trim();
+        return { asked: qq, note: 'السؤال ده بيتعرض لمحمد زي ما هو' };
+      }
       default:
         return { err: 'أداة مش معروفة: ' + name, tools: TOOLNAMES };
     }
@@ -1500,6 +1726,11 @@
       const o = jsonOf(raw);
       if (o && typeof o.answer === 'string' && o.answer.trim()) {
         return { answer: o.answer.trim(), facts: facts.join('\n'), calls: calls, tools: facts.length, ms: Date.now() - t0 };
+      }
+      // سؤال توضيح من الموديل: بيتعرض لمحمد زي ما هو وبس
+      if (o && o.tool === 'askUser') {
+        const qq = String((o.args || {}).question || (o.args || {}).q || '').trim();
+        if (qq) return { answer: qq, facts: facts.join('\n'), calls: calls, tools: facts.length, ms: Date.now() - t0, ask: true };
       }
       if (o && o.tool) {
         const name = String(o.tool).trim();
@@ -1637,7 +1868,7 @@
   function convCtx() {
     try {
       const a = MSG.filter(m => m && m.t && !m.err && !m.brief && !m.wait);
-      const tail = a.slice(-5, -1).slice(-4);      // آخر ٤ قبل السؤال الحالي
+      const tail = a.slice(-9, -1).slice(-8);      // آخر ٨ قبل السؤال الحالي (كان ٤)
       return tail.map(m => (m.r === 'u' ? 'كني: ' : 'انت: ') + String(m.t).replace(/\s+/g, ' ').slice(0, 260)).join('\n');
     } catch (x) { return ''; }
   }
@@ -2334,7 +2565,8 @@ ${REC.mode ? recBar() : inpBar()}
       } catch (x) { }
       const badN = auditNumbers(answer, facts);
       if (badN.length) { const g = stripBad(answer, badN); answer = g.text; INVENTED = badN; }
-      answer = shapeAnswer(answer, q);
+      // سؤال توضيح من askUser بيتعرض زي ما هو (مفيش قص لسؤال واحد)
+      answer = rr.ask ? String(answer || '').trim() : shapeAnswer(answer, q);
       if (PENDDOC) { DOCPLAN = PENDDOC; PENDDOC = null; }
       return rr;
     };
@@ -2349,62 +2581,22 @@ ${REC.mode ? recBar() : inpBar()}
             plural(ES0.list.length, 'موقع', 'مواقع') + ' · ' +
             plural((s.docs || []).length, 'إذن', 'أذون') + ' · ' + nowTime();
       if (!M.hasKey()) throw new Error('مفيش مفتاح ' + M.provName() + ' على الجهاز. حطه من الإعدادات.');
-      // ٢أ-٠) «انت اعملها» / «لا عايز تعمل بنفسك» = نفّذ انت: بنفتح الإذن ونعبّيه، مش نرد بصلاحيات
-      if (!docIntent(q) && doItIntent(q)) {
-        let d = LASTDOC;
-        if (!d) {
-          const lt = lastTopic();
-          const t0 = (lt && lt.kind === 'doc') ? lt.type : (docTypeFromQ(q) || 'entry');
-          const ms0 = matchSites(q), site0 = ms0.length ? ms0[0].site : '';
-          d = {
-            type: t0, typeAr: (U.DOC_TYPES[t0] || {}).ar || t0, site: site0,
-            loc: site0 ? (((U.EXWH_LOCS || []).find(l => l.ar === site0) || {}).code || '') : '',
-            customer: site0, lines: [], no: docNoInQ(q)
-          };
-        }
-        DOCPLAN = d;
-        answer = (d.lines && d.lines.length)
-          ? 'تمام يا كني، ' + d.typeAr + (d.site ? ' على ' + d.site : '') + ' جاهز ومتعبّي (' + plural(d.lines.length, 'بند', 'بنود') + '). راجعه واحفظ.'
-          : 'فتحتلك ' + d.typeAr + ' — قولي الأصناف والكميات.';
+      else {
+      // v556: مفيش أي مسار بيتحدد قبل الموديل. كل سؤال/طلب بيروح للحلقة،
+      // والموديل هو اللي يختار الأداة والترتيب وعدد اللفات (لحد ٦)، ويقفل على أول answer.
+      // القيود الوحيدة: الأرقام من نتائج الأدوات (auditNumbers) ومفيش حفظ بدون تأكيد.
+      try {
+        await runLoop(false);
+      } catch (e0) {
+        // الموديل أو الشبكة وقعوا: بنرجع لمسارات الكود القديمة عشان ما نسيبهوش واقف
+        let fb = '';
+        try { if (fillDraft(q)) { DOCPLAN = FILLRES.doc; fb = FILLRES.text; } } catch (x) { }
+        try { const a1 = act(q); if (!fb && a1 && a1.text) fb = a1.text; } catch (x) { }
+        if (!fb) { try { if (docIntent(q)) { const pl = await planDoc(q, facts0()); fb = pl.text || (pl.doc && pl.doc.text) || ''; if (pl.ok && pl.doc) DOCPLAN = pl.doc; } } catch (x) { } }
+        if (!fb) { try { fb = codeAnswer(q) || ''; } catch (x) { } }
+        if (!fb) throw e0;
+        answer = fb;
       }
-      // ٢أ-١) الإذن مفتوح فاضي وكلامه قصير فيه صنف/كمية = بنكمل الإذن نفسه
-      else if (fillDraft(q)) {
-        DOCPLAN = FILLRES.doc; answer = FILLRES.text;
-      }
-      // ٢ب) أوامر التنفيذ العامة: شاشات، استلام/صرف خارجي، تعديل بيانات، بنود الإذن، فتح كارت
-      else if ((ACTR = act(q))) {
-        answer = ACTR.text;
-      }
-      // ٢أ) أمر إنشاء إذن؟ بنجهز مسودة — من غير أي حفظ تلقائي
-      // v555: طلب إنشاء فيه أكتر من صنف أو غموض — الموديل بيستخدم buildPermit ويسأل عند اللزوم.
-      // لو الموديل ما استخدمش الأداة، بنرجع للكود المباشر (planDoc) زي الأول بالظبط.
-      else if (docIntent(q) && !serialsInQ(q).length && docNeedsTalk(q)) {
-        await runLoop(true);
-        if (!DOCPLAN && !PERMIT_TOUCHED) {
-          const plan = await planDoc(q, facts0());
-          if (!plan.ok) { answer = plan.text; }
-          else { answer = plan.text || (plan.doc && plan.doc.text) || ''; DOCPLAN = plan.doc; }
-        }
-      }
-      else if (docIntent(q)) {
-        // إذن بسريال أو صنف واحد واضح: الكود بيعمله لوحده من غير أي نداء للموديل (زي الأول)
-        const plan = await planDoc(q, facts0());
-        if (!plan.ok) { answer = plan.text; }
-        else {
-          answer = plan.text || (plan.doc && plan.doc.text) || '';
-          DOCPLAN = plan.doc;
-        }
-      } else if (codeAnswer(q)) {
-        // v548: الأسئلة المباشرة بتتجاوب من الكود نفسه — أسرع ومفيش اختراع
-        answer = codeAnswer(q);
-      } else if (gibberish(q)) {
-        // v542: كلام مش مفهوم — بنقول له كده، ممنوع نألّف رد
-        answer = 'مش واضح قصدك من الكلمة دي، تقصد إيه؟';
-      } else {
-      // ٢ب) كل سؤال تاني بيروح للموديل — مفيش أي رد جاهز من الكود.
-      // v555: حلقة أدوات — الموديل بيطلب البيانات بأدوات، والكود هو اللي بيجيبها ويحسبها.
-      // snapshot الكامل مبقى مش بيتحسب قبل السؤال: البيانات بتيجي على قد السؤال.
-      await runLoop(false);
       // لو الموديل رد برفض/صلاحيات: بنستبدله بتنفيذ حقيقي بدل ما نسيبه يضايق كني
       if (REFUSE.test(answer)) {
         answer = LASTDOC
