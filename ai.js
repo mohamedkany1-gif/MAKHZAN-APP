@@ -483,7 +483,7 @@
     MSG.unshift(bm);
     BRIEF.fresh = true;
     saveMsgs();
-    if (document.querySelector('.mzai') || /^#\/ai/.test(location.hash || '')) M.chatPage();
+    if (flOpen() || document.querySelector('.mzai') || /^#\/ai/.test(location.hash || '')) M.chatPage();
     // الصياغة (اختيارية): محتاجة نت + مفتاح، ولو أي رقم جاي مش من الأرقام بنرجع للأرقام لوحدها
     try {
       if (M.hasKey() && !M.offline()) {
@@ -495,7 +495,7 @@
           bm.t = s0; bm.phrased = true;
           BRIEF.fresh = true;
           saveMsgs();
-          if (document.querySelector('.mzai') || /^#\/ai/.test(location.hash || '')) M.chatPage();
+          if (flOpen() || document.querySelector('.mzai') || /^#\/ai/.test(location.hash || '')) M.chatPage();
         }
       }
     } catch (x) { }
@@ -509,7 +509,7 @@
       MSG.push({ r: 'a', t: B.t, ts: nowTime(), brief: true, bd: fdate(B.d), src: 'بريف محفوظ · ' + String(B.at || '') + ' · قراءة بس — مفيش أي إجراء' });
       saveMsgs(); M.chatPage(); return;
     }
-    M.briefGen(true).then(() => { if (document.querySelector('.mzai')) M.chatPage(); }).catch(() => { });
+    M.briefGen(true).then(() => { if (flOpen() || document.querySelector('.mzai')) M.chatPage(); }).catch(() => { });
   };
 
   // آخر موضوع اتكلم فيه في الشات — عشان كلمة قصيرة زي «فين» تتفهم من سياقها مش بسؤال
@@ -2724,7 +2724,7 @@
   function convCtx() {
     try {
       const a = MSG.filter(m => m && m.t && !m.err && !m.brief && !m.wait);
-      const tail = a.slice(-51, -1).slice(-50);      // v599: آخر ٥٠ رسالة قبل السؤال الحالي
+      const tail = a.slice(-51, -1).slice(-50);      // v600: آخر ٥٠ رسالة قبل السؤال الحالي
       return tail.map(m => (m.r === 'u' ? 'كني: ' : 'انت: ') + String(m.t).replace(/\s+/g, ' ').slice(0, 700)).join('\n');
     } catch (x) { return ''; }
   }
@@ -2751,7 +2751,7 @@
   /* ================= الحالة والمحادثة ================= */
   let MSG = loadMsgs();
   function loadMsgs() { try { const a = JSON.parse(localStorage.getItem(LS.chat) || '[]'); return Array.isArray(a) ? a.slice(-300) : []; } catch (x) { return []; } }
-  function saveMsgs() { try { localStorage.setItem(LS.chat, JSON.stringify(MSG.slice(-24))); } catch (x) { } }
+  function saveMsgs() { try { localStorage.setItem(LS.chat, JSON.stringify(MSG.slice(-300))); } catch (x) { } }
   let BUSY = false, ERRTXT = '';
   let LASTDOC = null;   // اخر اذن جهزه المساعد — «انت اعملها» بيرجع يفتحه
 
@@ -2887,22 +2887,27 @@
   };
 
   /* ================= صف «حسابي» ================= */
-  M.acctRow = () => (css(), `<div class="mzai-row" onclick="A.go('#/ai')">
+  M.acctRow = () => (css(), `<div class="mzai-row" onclick="MZAI.flOpen('full')">
 <span class="mzai-ic">${IC.spark}</span>
 <span class="mzai-tx"><span class="mzai-t">MAKHZAN AI<em class="mzai-new">جديد</em></span><span class="mzai-s">اسال عن رصيد أو حركة، أو اطلب تقرير</span></span>
 <span class="mzai-ch">${IC.chev}</span></div>`);
   // الكارت ده موجود عشان الصف يترسم في حسابي (A.acctPage بيجمع الكروت بمفتاح الكلمة)
-  M.settingsCard = () => (css(), `<div class=card><b>MAKHZAN AI</b><div class=sm style="margin:6px 0">مساعد بيقرا بيانات مخزنك ويجاوب بالأرقام.</div><button class="btn sm" onclick="A.go('#/ai')">افتح MAKHZAN AI</button></div>`);
+  M.settingsCard = () => (css(), `<div class=card><b>MAKHZAN AI</b><div class=sm style="margin:6px 0">مساعد بيقرا بيانات مخزنك ويجاوب بالأرقام.</div><button class="btn sm" onclick="MZAI.flOpen('full')">افتح MAKHZAN AI</button></div>`);
 
   /* ================= الشاشة ================= */
   M.go = function (h) {
     css();
     try {
       if (h && h[1] === 'settings') return M.settingsPage();
-      return M.chatPage();
+      // v597: مفيش صفحة مساعد تاخد الشاشة — بنفتح العائم فوق الشاشة اللي هو واقف عليها
+      M.flOpen('full');
+      const back = (FL_BACK && !/^#\/ai/.test(FL_BACK)) ? FL_BACK : '#/home';
+      try { history.replaceState(null, '', location.pathname + location.search + back); } catch (x) { }
+      try { window.APP && APP.route && APP.route(); } catch (x) { }
+      return;
     } catch (x) {
       // أي عطل في الرسم بيطلع رسالة عربي، مش خطأ إنجليزي على شاشته
-      return window.APP.setPage('<div class=top><h1>MAKHZAN AI</h1></div><div class=card><b>الشاشة ما فتحتش</b><div class=sm style="margin:6px 0 10px">حصلت مشكلة وأنا بقرا بيانات المخزن. جرّب تاني، ولو كررت ابعتلي صورة الشاشة.</div><button class="btn sm" onclick="A.go(\'#/ai\')">جرّب تاني</button></div>', 'settings');
+      return window.APP.setPage('<div class=top><h1>MAKHZAN AI</h1></div><div class=card><b>الشاشة ما فتحتش</b><div class=sm style="margin:6px 0 10px">حصلت مشكلة وأنا بقرا بيانات المخزن. جرّب تاني، ولو كررت ابعتلي صورة الشاشة.</div><button class="btn sm" onclick="MZAI.flOpen(\'full\')">جرّب تاني</button></div>', 'settings');
     }
   };
 
@@ -3005,19 +3010,18 @@
     MSG.forEach((m, i) => { body += msgHtml(m, i); });
     if (BUSY) body += `<div class="mzai-a"><span class="mzai-av">${IC.spark}</span><div class="mzai-bub"><div class="mzai-wait"><span class="mzai-dot"></span><span class="mzai-dot"></span><span class="mzai-dot"></span><span>بيدور في المخزن…</span></div></div></div>`;
 
-    const html = `<div class="mzai">
-<div class="mzai-hd"><div class="mzai-logo">${IC.spark}</div>
+    // v597: نفس المحتوى بيترسم في مكانين — الشاشة القديمة (لو اتفتحت بالرابط) أو البانل العائم
+    const mzHd = `<div class="mzai-hd"><div class="mzai-logo">${IC.spark}</div>
 <div class="mzai-tt"><h1>MAKHZAN AI</h1><span><i class="mzai-on${M.offline() ? ' off' : ''}"></i>${M.offline() ? 'مفيش نت دلوقتي' : 'مساعد المخزن · متصل'}</span></div>
-<button class="mzai-gear" onclick="A.go('#/ai/settings')" aria-label="إعدادات">${IC.gear}</button></div>
-<div class="mzai-msgs" id="mzai-msgs">${body}</div>
-${REC.mode ? recBar() : inpBar()}
-</div>`;
+<button class="mzai-gear" onclick="A.go('#/ai/settings')" aria-label="إعدادات">${IC.gear}</button></div>`;
+    const mzBar = REC.mode ? recBar() : inpBar();
+    const html = `<div class="mzai">${mzHd}<div class="mzai-msgs" id="mzai-msgs">${body}</div>${mzBar}</div>`;
     // الكتابة مش بتضيع مع أي إعادة رسم: بناخد النص والتركيز قبل الرسم ونرجّعهم بعده
     const oldInp = document.getElementById('mzq');
     const hadFocus = !!(oldInp && document.activeElement === oldInp);
     const draft = oldInp ? oldInp.value : (M._draft || '');
     M._draft = draft;
-    window.APP.setPage(html, 'settings');
+    if (flOpen()) M.flMount(body, mzBar); else window.APP.setPage(html, 'settings');
     const ni = document.getElementById('mzq');
     if (ni) {
       if (draft) ni.value = draft;
@@ -3030,7 +3034,7 @@ ${REC.mode ? recBar() : inpBar()}
       M._ensuring = true;
       ensureData().then(() => {
         M._ensuring = false;
-        if (document.querySelector('.mzai')) M.chatPage();
+        if (flOpen() || document.querySelector('.mzai')) M.chatPage();
       }).catch(() => { M._ensuring = false; });
     }
   };
@@ -3657,7 +3661,7 @@ ${REC.mode ? recBar() : inpBar()}
       }
       if (opened) return;
     }
-    if (document.querySelector('.mzai') || /^#\/ai/.test(location.hash || '')) M.chatPage();
+    if (flOpen() || document.querySelector('.mzai') || /^#\/ai/.test(location.hash || '')) M.chatPage();
   };
 
   /* ================= الاختبار الذاتي (Evals) ================= */
@@ -3846,5 +3850,221 @@ ${REC.mode ? recBar() : inpBar()}
   M._snapshot = snapshot;   // للاختبار
   M._tool = toolOut;        // للاختبار: استدعاء أداة بالاسم
   M._tools = TOOLNAMES;
+
+  /* ================= v597: المساعد العائم (زرار · بانل · شاشة كاملة) ================= */
+  // زرار صغير فوق أي شاشة → بانل نص الشاشة → شاشة كاملة.
+  // بيتسحب لأي مكان، وأي ضغطة برّه بترجّعه زرار في نفس مكانه، والرسايل بتفضل زي ما هي.
+  const FLK = 'mz_ai_float';
+  const FL = { on: false, mode: 'bubble', last: 'panel', bx: null, by: null, px: null, py: null, drag: null, scroll: 0 };
+  let FL_BACK = '#/home';
+  const flOpen = () => !!(FL.on && FL.mode !== 'bubble');
+  const FI = {
+    x: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+    exp: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4H4v5"/><path d="M15 4h5v5"/><path d="M15 20h5v-5"/><path d="M9 20H4v-5"/></svg>',
+    col: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h5V4"/><path d="M20 9h-5V4"/><path d="M20 15h-5v5"/><path d="M4 15h5v5"/></svg>'
+  };
+  const FL_CSS = `
+#mzf{position:fixed;inset:0;z-index:9999;pointer-events:none;direction:rtl;font-family:'Cairo','Noto Sans Arabic',Tahoma,sans-serif}
+#mzf>*{pointer-events:auto}
+#mzf .mzf-fab{position:absolute;width:54px;height:54px;border-radius:50%;background:#0F1B2D;color:#F59E0B;display:flex;align-items:center;justify-content:center;box-shadow:0 12px 28px rgba(15,27,45,.32);touch-action:none;-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none;cursor:pointer}
+#mzf .mzf-fab svg{width:25px;height:25px}
+#mzf .mzf-panel{position:absolute;width:calc(100% - 20px);max-width:420px;height:54vh;min-height:300px;max-height:calc(100vh - 110px);background:#FAF6EC;border:1px solid #EFE7D5;border-radius:22px;overflow:hidden;display:flex;flex-direction:column;box-shadow:0 -16px 44px rgba(15,27,45,.26),0 2px 8px rgba(15,27,45,.08);touch-action:none}
+#mzf .mzf-hd{flex:none;display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid rgba(15,27,45,.07);background:#FAF6EC;touch-action:none;cursor:grab;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+#mzf .mzf-logo{width:34px;height:34px;border-radius:11px;background:#0F1B2D;display:flex;align-items:center;justify-content:center;flex:none;color:#F59E0B}
+#mzf .mzf-logo svg{width:18px;height:18px}
+#mzf .mzf-tt{flex:1;min-width:0}
+#mzf .mzf-tt h1{margin:0;font-size:14.5px;font-weight:800;color:#0F1B2D;line-height:1.2;letter-spacing:.2px}
+#mzf .mzf-tt span{display:flex;align-items:center;gap:5px;font-size:10.5px;font-weight:600;color:#6B7790;margin-top:2px}
+#mzf .mzf-btn{flex:none;width:32px;height:32px;border:1px solid #EFE7D5;background:#fff;border-radius:10px;color:#0F1B2D;display:flex;align-items:center;justify-content:center;padding:0;font-family:inherit}
+#mzf .mzf-btn.x{border-radius:50%}
+#mzf .mzf-btn svg{width:16px;height:16px}
+#mzf .mzai-msgs{padding:12px 12px 4px}
+#mzf .mzai-inp{margin:4px 12px 12px}
+#mzf.full .mzf-panel{left:0!important;top:0!important;width:100%!important;max-width:100%!important;height:100%!important;max-height:none!important;min-height:0;border-radius:0;border:0}
+#mzf.full .mzf-hd{padding-top:calc(10px + var(--sbh,0px));cursor:default}
+#mzf.full .mzai-msgs{padding:14px 16px 6px}
+#mzf.full .mzai-inp{margin:4px 16px calc(12px + var(--nbh,0px))}
+`;
+
+  (function flLoad() {
+    try {
+      const o = JSON.parse(localStorage.getItem(FLK) || '{}') || {};
+      if (o.last === 'full') FL.last = 'full';
+      ['bx', 'by', 'px', 'py'].forEach(k => { if (typeof o[k] === 'number' && isFinite(o[k])) FL[k] = o[k]; });
+    } catch (x) { }
+  })();
+  function flSave() {
+    try { localStorage.setItem(FLK, JSON.stringify({ bx: FL.bx, by: FL.by, px: FL.px, py: FL.py, last: FL.last })); } catch (x) { }
+  }
+  function flCss() {
+    if (document.getElementById('mzf-css')) return;
+    try {
+      const st = document.createElement('style'); st.id = 'mzf-css'; st.textContent = FL_CSS;
+      (document.head || document.documentElement).appendChild(st);
+    } catch (x) { }
+  }
+  function flNavH() {
+    let v = 64;
+    try {
+      const c = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--navh'));
+      if (isFinite(c) && c > 0) v = c;
+    } catch (x) { }
+    return v;
+  }
+  function flClamp(x, y, w, h) {
+    const W = window.innerWidth, H = window.innerHeight;
+    const mx = Math.max(6, W - w - 6), my = Math.max(6, H - h - 6);
+    return [Math.max(6, Math.min(mx, x)), Math.max(6, Math.min(my, y))];
+  }
+  function flPlaceFab() {
+    const el = document.getElementById('mzf-fab'); if (!el) return;
+    let x = FL.bx, y = FL.by;
+    // نفس مكان الصورة اللي وافق عليها: على الشمال، وفوق زرار «+» بـ10px
+    if (typeof x !== 'number' || typeof y !== 'number') { x = 16; y = window.innerHeight - flNavH() - 14 - 54 - 10 - 54; }
+    const p = flClamp(x, y, 54, 54);
+    el.style.left = p[0] + 'px'; el.style.top = p[1] + 'px';
+  }
+  function flPlacePanel() {
+    const el = document.getElementById('mzf-panel'); if (!el) return;
+    if (FL.mode === 'full') { el.style.left = ''; el.style.top = ''; return; }
+    const w = el.offsetWidth || Math.min(420, window.innerWidth - 20);
+    const h = el.offsetHeight || Math.round(window.innerHeight * 0.54);
+    let x = FL.px, y = FL.py;
+    if (typeof x !== 'number' || typeof y !== 'number') {
+      x = Math.round((window.innerWidth - w) / 2);
+      y = window.innerHeight - flNavH() - 10 - h;
+    }
+    const p = flClamp(x, y, w, h);
+    el.style.left = p[0] + 'px'; el.style.top = p[1] + 'px';
+  }
+  function flShell() {
+    flCss();
+    let r = document.getElementById('mzf');
+    if (!r) {
+      r = document.createElement('div'); r.id = 'mzf';
+      (document.body || document.documentElement).appendChild(r);
+      flBind(r);
+    }
+    return r;
+  }
+  function flBind(r) {
+    if (!r || r.__mzfb) return; r.__mzfb = 1;
+    r.addEventListener('pointerdown', function (ev) {
+      // الأزرار جوّه الهيدر (تكبير/إغلاق) ليها ضغطتها العادية — مش بنسحب منها
+      if (ev.target && ev.target.closest && ev.target.closest('.mzf-btn')) return;
+      const t = ev.target && ev.target.closest ? ev.target.closest('[data-drag]') : null;
+      if (!t) return;
+      const kind = t.getAttribute('data-drag');
+      const el = kind === 'fab' ? document.getElementById('mzf-fab') : document.getElementById('mzf-panel');
+      if (!el) return;
+      const rc = el.getBoundingClientRect();
+      FL.drag = { kind: kind, el: el, x0: ev.clientX, y0: ev.clientY, bx: rc.left, by: rc.top, moved: false, x: rc.left, y: rc.top };
+      try { t.setPointerCapture(ev.pointerId); } catch (x) { }
+      ev.preventDefault();
+    }, { passive: false });
+    r.addEventListener('pointermove', function (ev) {
+      const d = FL.drag; if (!d) return;
+      const dx = ev.clientX - d.x0, dy = ev.clientY - d.y0;
+      if (!d.moved && (Math.abs(dx) + Math.abs(dy)) < 8) return;
+      d.moved = true;
+      const p = flClamp(d.bx + dx, d.by + dy, d.el.offsetWidth || 54, d.el.offsetHeight || 54);
+      d.x = p[0]; d.y = p[1];
+      d.el.style.left = p[0] + 'px'; d.el.style.top = p[1] + 'px';
+    });
+    r.addEventListener('pointerup', function () {
+      const d = FL.drag; FL.drag = null; if (!d) return;
+      if (d.kind === 'fab') {
+        if (d.moved) { FL.bx = d.x; FL.by = d.y; flSave(); }
+        else M.flOpen();
+      } else if (d.moved) { FL.px = d.x; FL.py = d.y; flSave(); }
+    });
+    r.addEventListener('pointercancel', function () { FL.drag = null; });
+  }
+  function flBubble() {
+    const r = flShell();
+    r.className = 'mzf';
+    r.innerHTML = '<div class="mzf-fab" id="mzf-fab" data-drag="fab" role="button" aria-label="MAKHZAN AI">' + IC.spark + '</div>';
+    flPlaceFab();
+  }
+  M.flMount = function (body, bar) {
+    const r = flShell();
+    const full = FL.mode === 'full';
+    r.className = 'mzf' + (full ? ' full' : '');
+    r.innerHTML = '<div class="mzf-panel" id="mzf-panel">'
+      + '<div class="mzf-hd"' + (full ? '' : ' data-drag="panel"') + '>'
+      + '<div class="mzf-logo">' + IC.spark + '</div>'
+      + '<div class="mzf-tt"><h1>MAKHZAN AI</h1><span><i class="mzai-on' + (M.offline() ? ' off' : '') + '"></i>' + (M.offline() ? 'مفيش نت دلوقتي' : 'مساعد المخزن · متصل') + '</span></div>'
+      + '<button class="mzf-btn" onclick="MZAI.flSize()" aria-label="' + (full ? 'صغّر' : 'كبّر') + '">' + (full ? FI.col : FI.exp) + '</button>'
+      + '<button class="mzf-btn x" onclick="MZAI.flMin()" aria-label="إغلاق">' + FI.x + '</button>'
+      + '</div>'
+      + '<div class="mzai-msgs" id="mzai-msgs">' + body + '</div>'
+      + bar
+      + '</div>';
+    flPlacePanel();
+  };
+  // فتح المساعد: mode = 'panel' أو 'full'، ومن غير وضع بيفتح بنفس الحجم اللي اتقفل عليه
+  function flSafeChat() {
+    try { M.chatPage(); }
+    catch (x) {
+      // أي عطل في رسم الشات ما يخليش الزرار يقع: بانل فاضي برسالة عربي
+      try {
+        M.flMount('<div class="mzai-a"><span class="mzai-av">' + IC.spark + '</span><div class="mzai-bub"><p>الشاشة ما فتحتش. جرّب تاني.</p></div></div>', (typeof inpBar === 'function' ? inpBar() : ''));
+      } catch (y) { }
+    }
+  }
+  M.flOpen = function (mode) {
+    const want = (mode === 'full' || mode === 'panel') ? mode : (FL.last === 'full' ? 'full' : 'panel');
+    FL.on = true; FL.mode = want; FL.last = want;
+    flSave();
+    flSafeChat();
+  };
+  // تصغير لأصغر حاجة: زرار في نفس مكانه — الرسايل بتفضل زي ما هي
+  M.flMin = function () {
+    if (!FL.on) return;
+    const box = document.getElementById('mzai-msgs');
+    if (box) FL.scroll = box.scrollTop;
+    FL.mode = 'bubble';
+    FL.on = true;
+    flBubble();
+  };
+  // تبديل الحجم: بانل ↔ شاشة كاملة
+  M.flSize = function () {
+    if (!FL.on) return;
+    const box = document.getElementById('mzai-msgs');
+    if (box) FL.scroll = box.scrollTop;
+    FL.mode = FL.mode === 'full' ? 'panel' : 'full';
+    FL.last = FL.mode;
+    flSave();
+    flSafeChat();
+  };
+  // أي ضغطة برّه البانل وهو مفتوح → يرجع زرار في مكانه (والشات زي ما هو)
+  document.addEventListener('pointerdown', function (ev) {
+    if (!flOpen()) return;
+    if (FL.mode === 'full') return;
+    const r = document.getElementById('mzf');
+    if (r && r.contains(ev.target)) return;
+    M.flMin();
+  }, true);
+  // أي انتقال لشاشة تانية وهو مفتوح → يرجع زرار، والشات ميتصفرش
+  window.addEventListener('hashchange', function () {
+    const h = location.hash || '#/home';
+    if (!/^#\/ai/.test(h)) FL_BACK = h;
+    if (flOpen()) M.flMin();
+  });
+  window.addEventListener('resize', function () {
+    if (!FL.on) return;
+    if (FL.mode === 'bubble') flPlaceFab(); else flPlacePanel();
+  });
+  // حراسة: الزرار موجود طول ما هو داخل، ومش بيظهر على شاشة الدخول
+  setInterval(function () {
+    try {
+      const login = !!document.querySelector('.lks');
+      const r = document.getElementById('mzf');
+      if (login) { if (r) { r.remove(); FL.on = false; FL.mode = 'bubble'; } return; }
+      if (!FL.on) { FL.on = true; flBubble(); return; }
+      if (!r) { if (FL.mode === 'bubble') flBubble(); else flSafeChat(); }
+    } catch (x) { }
+  }, 1500);
+
 })();
 
