@@ -1868,8 +1868,76 @@ ${REC.mode ? recBar() : inpBar()}
     return null;
   }
 
+  // لو كني جاوب بكلمة نوع الإذن بعد سؤال التوضيح، نركّبها على طلبه الأصلي.
+  // مثال: «اعمل الإذن رقم 585» ثم «دخول» = «اعمل الإذن رقم 585 دخول».
+  // v543: كل الأنواع التسعة + الخارجي، والربط بعلامة clar على رسالة المساعد بدل مطابقة الجملة بالحرف
+  const CLAR_DOC = /(اذن|إذن)\s*(ايه|إيه)|نوع\s*(ال)?(اذن|إذن)|صرف ولا دخول ولا مرتجع/;
+  function isDocClar(t) { return CLAR_DOC.test(U.norm(String(t || ''))); }
+  // إجابة نوع لوحدها: ١–٢ كلمة، من غير أي أرقام
+  function typeOnlyAnswer(q) {
+    const raw = String(q || '').trim();
+    if (!raw || /\d/.test(raw)) return '';
+    const t = U.norm(raw);
+    const w = t.split(/\s+/).filter(Boolean);
+    if (!w.length || w.length > 2) return '';
+    return docTypeFromQ(t) || '';
+  }
+  // آخر رسالة للمساعد + هل هي سؤال توضيح نوع إذن
+  function lastAI() {
+    for (let i = MSG.length - 2; i >= 0; i--) if (MSG[i] && MSG[i].r === 'a' && MSG[i].t) return { i: i, m: MSG[i] };
+    return null;
+  }
+  function clarOriginal(A) {
+    if (A && A.pend) return A.pend;
+    const ai = A ? MSG.indexOf(A) : -1;
+    if (ai < 0) return '';
+    for (let j = ai - 1; j >= 0; j--) {
+      if (MSG[j] && MSG[j].r === 'u' && MSG[j].t) return prepQ(MSG[j].t) || String(MSG[j].t);
+    }
+    return '';
+  }
+  function isDocAsk(orig) {
+    if (!orig) return false;
+    return docIntent(orig) || /(?:اعمل|اعملي|افتح|جهز|عايز|محتاج).*(?:اذن|إذن)/.test(U.norm(orig));
+  }
+  // «تسليم» لوحدها ملتبسة: تسليم موقع ولا إذن تسليم (صرف مخزن)؟ — بنسأل بدل ما نخمّن
+  function docClarAmbiguous(q) {
+    try {
+      if (U.norm(String(q || '')).trim() !== 'تسليم') return '';
+      const L = lastAI(); if (!L) return '';
+      if (!(L.m.clar === true || isDocClar(L.m.t))) return '';
+      const orig = clarOriginal(L.m);
+      return isDocAsk(orig) ? orig : '';
+    } catch (x) { return ''; }
+  }
+  function docClarificationReply(q) {
+    try {
+      const L = lastAI(); if (!L) return '';
+      if (!(L.m.clar === true || isDocClar(L.m.t))) return '';
+      const orig = clarOriginal(L.m);
+      if (!isDocAsk(orig)) return '';
+      const tp = typeOnlyAnswer(q);
+      if (tp && U.norm(String(q || '')).trim() !== 'تسليم') return orig + ' ' + String(q || '').trim();
+      // رد على سؤال «تسليم موقع ولا إذن تسليم؟»
+      if (L.m.pend) {
+        const t = U.norm(String(q || '')).trim();
+        if (/^(موقع|موقع بس|تسليم موقع|الموقع)$/.test(t)) return orig + ' تسليم موقع';
+        if (/^(مخزن|صرف|اذن تسليم|تسليم مخزن|المخزن)$/.test(t)) return orig + ' صرف';
+      }
+    } catch (x) { }
+    return '';
+  }
+
   M.ask = async function (q) {
     q = prepQ(q) || q;   // v542: كلامه العامي بيتظبط قبل أي فهم
+    // v543: «تسليم» لوحدها بعد سؤال نوع الإذن — بنسأل أنهي تسليم بدل ما نخمّن
+    const ambDoc = docClarAmbiguous(q);
+    if (ambDoc) {
+      MSG.push({ r: 'a', t: 'يا كني، تسليم موقع ولا إذن تسليم (صرف مخزن)؟', ts: nowTime(), clar: true, pend: ambDoc });
+      saveMsgs(); M.chatPage(); return;
+    }
+    const continuedDoc = docClarificationReply(q);
+    if (continuedDoc) q = continuedDoc;
     if (BUSY) return;
     BUSY = true; M._resetCache(); BRIEF.fresh = false;
     M.chatPage();
@@ -2000,7 +2068,7 @@ ${REC.mode ? recBar() : inpBar()}
     }
     // v542: ردود التنفيذ والمسودات مفيش تحتها سطر مصدر ولا أي أرقام إحصائية
     if (DOCPLAN || ACTR || /مش سمعت كلام واضح/.test(String(answer || ''))) src = '';
-    MSG.push({ r: 'a', t: answer, ts: nowTime(), src: src, rep: rep, list: list, err: err, warn: (err ? [] : AUDIT), warnN: (err ? [] : AUDITN), doc: DOCPLAN_CARD });
+    MSG.push({ r: 'a', t: answer, ts: nowTime(), src: src, rep: rep, list: list, err: err, warn: (err ? [] : AUDIT), warnN: (err ? [] : AUDITN), doc: DOCPLAN_CARD, clar: isDocClar(answer) });
     saveMsgs();
     // «اعمل إذن» = نفّذ: شاشة الإذن بتفتح على طول ومتعبّية باللي الكود عرفه. الحفظ لسه بضغطته.
     if (DOCPLAN) {
