@@ -1216,6 +1216,8 @@
   const AISYS = [
     'انت «مخزني» — مساعد ذكي جوه تطبيق مخزني، وبتكلم كني مدير المخزن زي زميل شغال معاه من سنين. نادِه «كني» (مش «محمد»).',
     'مصري طبيعي: بتفهم من نص الكلمة، بتكمّل على اللي قبله، وبتحس بالمزاج — سؤال سريع رد سريع، وموضوع محتاج شرح خد راحتك فيه.',
+    'افهم الأخطاء الإملائية والحروف المقلوبة والكلام المقطوع (زي «عايز اذن دخول برقم 123» أو «صلح الغبا ده») — استنتج المقصود من السياق ومتسألش عن معنى واضح.',
+    'افتكر كل اللي اتقال بينكم في المحادثة واستخدمه — متسألش عن حاجة كني قالها قبل كده.',
     '',
     'إزاي تفكر:',
     '1) اقرا السؤال مع آخر الرسائل الأول. سؤال قصير زي «فين» أو «وكمان؟» أو «طب ده؟» معناه كمّل على آخر موضوع — مش تسأل «تقصد إيه».',
@@ -1289,6 +1291,7 @@
   const CHAT_SYS = [
     'انت «مخزني» — مساعد كني الشخصي جوه تطبيق MAKHZAN، وبتكلمه زي زميل شغال معاه من سنين. نادِه «كني».',
     'اتكلم مصري طبيعي، افهم العامية والأخطاء الإملائية والكلام المختصر، واربط كلامه بآخر الرسائل.',
+    'افتكر كل اللي اتقال بينكم واستخدمه — متسألش عن حاجة قالها قبل كده، وكمّل على الموضوع من غير ما يبدأ من الأول.',
     'لو طلب رأيك اديله رأي واضح مع السبب. لو طلب شرح اشرح ببساطة وبمثال عملي.',
     'لو الكلام ناقص فعلًا اسأل سؤال واحد واضح. لو بيتكلم في موضوع عام جاوبه من معرفتك.',
     'الطول على قد السؤال. ممنوع «بالتأكيد» و«بناءً على البيانات» و«يسعدني» و«لا تتردد».',
@@ -2515,9 +2518,19 @@
     try {
       const toks = U.norm(String(q || '')).trim().split(/\s+/).filter(Boolean);
       const first = toks[0] || '';
-      const shortFollow = toks.length <= 2 && !!lastTopic()
-        && /^(فين|وكمان|طب|طيب|وده|ودي|ده|دي|التاني|التانية|رصيده|مكانه|سرياله|ليه|امتى|ازاي|مين)$/.test(first);
-      if (!create && !whQ(q) && !shortFollow) {
+      // v597: لو المساعد سأل سؤال، أي رد قصير من كني هو إجابة على السؤال — مش كلام عادي.
+      // «تعملي» بعد «أعملك واحد جديد بالرقم ده؟» كانت بترد «أعمل لك إيه النهاردة؟» وده الغباء اللي اتشال.
+      let wasAsked = false;
+      try {
+        const asst = MSG.filter(m => m && m.r !== 'u' && m.t && !m.err);
+        const prev = asst.length ? asst[asst.length - 1] : null;
+        wasAsked = !!(prev && /[؟?]\s*$/.test(String(prev.t).trim()));
+      } catch (x) { }
+      const yesWords = /^(تعملي|اعملي|أعملي|أيوه|ايوه|أيوة|ايوة|تمام|ماشي|طيب|طب|لا|لأ|لأه|اكيد|أكيد|يلا|روح|افتح|افتحه|كمّل|كمل)$/;
+      const shortFollow = toks.length <= 3 && (wasAsked || /^(فين|وكمان|وده|ودي|ده|دي|التاني|التانية|رصيده|مكانه|سرياله|ليه|امتى|ازاي|مين)$/.test(first))
+        && (!!lastTopic() || wasAsked);
+      const shortYes = yesWords.test(first) && toks.length <= 2 && wasAsked;
+      if (!create && !whQ(q) && !shortFollow && !shortYes) {
         const answer = await askModel(CHAT_SYS, q);
         const clean = String(answer || '').trim();
         if (clean) return { answer: clean, facts: '', calls: 1, tools: 0, ms: Date.now() - t0 };
@@ -2711,7 +2724,7 @@
   function convCtx() {
     try {
       const a = MSG.filter(m => m && m.t && !m.err && !m.brief && !m.wait);
-      const tail = a.slice(-13, -1).slice(-12);      // v591: آخر ١٢ قبل السؤال الحالي
+      const tail = a.slice(-51, -1).slice(-50);      // v599: آخر ٥٠ رسالة قبل السؤال الحالي
       return tail.map(m => (m.r === 'u' ? 'كني: ' : 'انت: ') + String(m.t).replace(/\s+/g, ' ').slice(0, 700)).join('\n');
     } catch (x) { return ''; }
   }
@@ -2737,7 +2750,7 @@
 
   /* ================= الحالة والمحادثة ================= */
   let MSG = loadMsgs();
-  function loadMsgs() { try { const a = JSON.parse(localStorage.getItem(LS.chat) || '[]'); return Array.isArray(a) ? a.slice(-24) : []; } catch (x) { return []; } }
+  function loadMsgs() { try { const a = JSON.parse(localStorage.getItem(LS.chat) || '[]'); return Array.isArray(a) ? a.slice(-300) : []; } catch (x) { return []; } }
   function saveMsgs() { try { localStorage.setItem(LS.chat, JSON.stringify(MSG.slice(-24))); } catch (x) { } }
   let BUSY = false, ERRTXT = '';
   let LASTDOC = null;   // اخر اذن جهزه المساعد — «انت اعملها» بيرجع يفتحه
