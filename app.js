@@ -1,5 +1,5 @@
 (function () {
-  window.APP_VER = 'v565';
+  window.APP_VER = 'v570';
   const e = U.e, app = document.getElementById('app');
   const S = { items: [], ids: [], docs: [], lines: [], settings: {}, F: null, filter: 'all', q: '', iq: '', itype: '', sq: '', tplOpen: false };
   const A = window.A = window.A || {};
@@ -1958,6 +1958,7 @@ ${qtyRow(l, i)}
         <input id=snpn value="${e(SNS.newF.pn)}" oninput="A.snNF('pn',this.value)" dir=ltr style="width:100%;padding:13px;border:1px solid var(--line);border-radius:12px;background:var(--bg2);color:var(--tx);font-family:inherit;font-size:15px;margin-top:6px;text-align:left">
         ${SNS.reading ? '' : '<label class="btn sec" style="margin:12px 0 0;display:flex;align-items:center;justify-content:center;cursor:pointer;position:relative;overflow:hidden">صوّر الملصق واملا الخانات<input type=file accept="image/*" capture="environment" onchange="A.snLabelPhoto(this)" style="position:absolute;inset:0;opacity:0;cursor:pointer"></label>'}
         <div style="display:flex;gap:8px;margin-top:12px"><button class=btn style="margin:0;flex:1" onclick="A.snNewSave()">احفظ وضيف للسلة</button><button class="btn sec" style="margin:0;flex:1" onclick="A.snNewCancel()">إلغاء</button></div>
+        ${(window.Vision && Vision.rawGet && Vision.rawGet()) ? '<div style="text-align:center;margin-top:10px"><span class=sm style="text-decoration:underline;cursor:pointer;font-size:11px;color:#6B7790" onclick="A.snCopyRaw()">انسخ آخر رد القراءة</span></div>' : ''}
       </div></div>` : ''}
       <div style="padding:10px 14px 0">${card}${cart}</div>
       <div style="padding:10px 14px 0"><div class=card style="padding:10px 12px"><label style="font-size:12px;font-weight:800">الفورم</label><select onchange="A.snTypeSel(this.value)" style="width:100%;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--bg2);color:var(--tx);font-family:inherit;font-size:14px;font-weight:700;margin-top:6px">${opts}</select>
@@ -2226,6 +2227,23 @@ ${qtyRow(l, i)}
     } catch (x) { toast('مقدرتش أقرا الملصق — اكتب الخانات بنفسك'); }
     SNS.reading = false; try { snPage(); } catch (y) { }
   });
+  // v563: تشخيص — ينسخ آخر رد خام من موديل القراءة (مع طول الصورة وأول البرومبت أو رسالة الخطأ)
+  A.snCopyRaw = () => {
+    let t = '';
+    try { t = (window.Vision && Vision.rawText) ? Vision.rawText() : 'مفيش قراءة محفوظة'; } catch (x) { t = 'مفيش قراءة محفوظة'; }
+    const done = () => { try { toast('اتنسخ — ابعته في الشات', 4000); } catch (x) { } };
+    const fallback = () => {
+      try {
+        const ta = document.createElement('textarea'); ta.value = t;
+        ta.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0';
+        document.body.appendChild(ta); ta.focus(); ta.select();
+        document.execCommand('copy'); ta.remove(); done();
+      } catch (x) { try { toast('مقدرتش أنسخ — افتح الكونسول واكتب __rawRead()', 7000); } catch (y) { } }
+    };
+    try { if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(t).then(done).catch(fallback); return; } } catch (x) { }
+    fallback();
+  };
+  try { window.__rawRead = () => (window.Vision && Vision.rawText ? Vision.rawText() : ''); } catch (x) { }
   A.snNewCancel = () => { SNS.newF = null; snPage(); };
   A.snNF = (k, v) => { if (SNS.newF) SNS.newF[k] = v; if (k === 'name') NAME_TOUCH = true; };
   A.snNewSave = () => guard(async () => {
@@ -2737,22 +2755,28 @@ ${qtyRow(l, i)}
   const printItem = l => {
     try {
       if (!l) return null;
-      const eq = S.equip || [], it = S.items || [];
-      if (l.item_id) { const r = eq.find(x => x && x.id === l.item_id) || it.find(x => x && x.id === l.item_id); if (r) return r; }
+      // v569: الأصناف الخارجية كانت مش داخلة البحث خالص — فبند من المخزن الخارجي بيطبع عربي.
+      const eq = S.equip || [], it = S.items || [], ex = (window.Extras && Extras.extItems) ? (Extras.extItems() || []) : [];
+      if (l.item_id) { const r = eq.find(x => x && x.id === l.item_id) || it.find(x => x && x.id === l.item_id) || ex.find(x => x && x.id === l.item_id); if (r) return r; }
       const codes = [l.pn, l.sn, (String(l.description || '').match(/(?:MN|PN)\s*:?\s*([A-Za-z0-9][A-Za-z0-9\-\/\.]{2,})/i) || [])[1]]
         .filter(Boolean).map(x => U.norm(x));
       if (codes.length) {
         const hit = eq.find(x => x && codes.some(c => U.norm(x.part_no) === c || U.norm(x.serial) === c))
-          || it.find(x => x && codes.some(c => U.norm(x.part_no) === c));
+          || it.find(x => x && codes.some(c => U.norm(x.part_no) === c))
+          || ex.find(x => x && codes.some(c => U.norm(x.part_no) === c || U.norm(x.serial) === c));
         if (hit) return hit;
         const row = (S.ids || []).find(z => z && z.value && codes.indexOf(U.norm(z.value)) >= 0);
-        if (row) { const r = eq.find(x => x && x.id === row.item_id) || it.find(x => x && x.id === row.item_id); if (r) return r; }
+        if (row) { const r = eq.find(x => x && x.id === row.item_id) || it.find(x => x && x.id === row.item_id) || ex.find(x => x && x.id === row.item_id); if (r) return r; }
       }
       const n = U.norm(l.description || '');
       if (n && n.length >= 3) {
-        const exact = eq.find(x => x && (U.norm(x.name_ar) === n || U.norm(x.name_en) === n)) || it.find(x => x && U.norm(x.name) === n);
+        // v569: المطابقة بالاسم كانت بتشوف name_ar/name_en بس — descr وdescription كانوا خارجها.
+        const nmOf = x => [U.norm(x.name_ar), U.norm(x.name_en), U.norm(x.name), U.norm(x.descr), U.norm(x.description)];
+        const exact = eq.find(x => x && (U.norm(x.name_ar) === n || U.norm(x.name_en) === n)) || it.find(x => x && U.norm(x.name) === n)
+          || ex.find(x => x && nmOf(x).some(v => v && v === n));
         if (exact) return exact;
-        const part = eq.find(x => { const a = U.norm(x.name_ar), b = U.norm(x.name_en); return (a.length >= 3 && (a.indexOf(n) >= 0 || n.indexOf(a) >= 0)) || (b.length >= 3 && b.indexOf(n) >= 0); });
+        const part = eq.find(x => { const a = U.norm(x.name_ar), b = U.norm(x.name_en); return (a.length >= 3 && (a.indexOf(n) >= 0 || n.indexOf(a) >= 0)) || (b.length >= 3 && b.indexOf(n) >= 0); })
+          || ex.find(x => nmOf(x).some(v => v && v.length >= 3 && (v.indexOf(n) >= 0 || n.indexOf(v) >= 0)));
         if (part) return part;
       }
       return null;

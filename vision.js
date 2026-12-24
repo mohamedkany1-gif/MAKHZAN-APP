@@ -108,6 +108,53 @@
   const PART_RX = /^[A-Z0-9]{2,}(?:[-\/][A-Z0-9]{2,})+$/;
   const NOISE_LINE = /genuine parts|powerpart|copyright|all rights reserved|www\.|https?:|hologram|made in|origin|tel[.:]|phone|@/i;
   const dedupeWords = t => { const w = String(t || '').split(/\s+/).filter(Boolean); const o = []; for (let i = 0; i < w.length; i++) if (!o.length || o[o.length - 1].toUpperCase() !== w[i].toUpperCase()) o.push(w[i]); return o.join(' '); };
+  // v569: الاسم الإنجليزي كان بيطلع مكرر («CAT OIL FILTER CAT OIL FILTER CAT FL»).
+  const cutRepeats = t => {
+    const w = String(t || '').split(/\s+/).filter(Boolean);
+    if (w.length < 3) return w.join(' ');
+    for (let j = 1; j < w.length; j++) {
+      if (w[j].toUpperCase() !== w[0].toUpperCase()) continue;
+      let k = 0;
+      while (j + k < w.length && w[k].toUpperCase() === w[j + k].toUpperCase()) k++;
+      if (k >= 2 || j + k === w.length) return w.slice(0, j).join(' ');
+    }
+    return w.join(' ');
+  };
+  // v562: صنف واحد بس. لو الكادر فيه أكتر من علبة، الموديل بيرجّع اسمين ورا بعض —
+  // بناخد أول بلوك متصل (من أول سطر لحد أول بارت أو علامة تجارية تانية)، وبحد أقصى ٦ كلمات.
+  const BRANDS_RX = /^(CAT|CATERPILLAR|PERKINS|CUMMINS|DONALDSON|CTP|FLEETGUARD|BOSCH|KSB|SCHNEIDER|GATES|SKF)$/;
+  const MAXW = 6;
+  const capWords = t => String(t || '').trim().split(/\s+/).slice(0, MAXW).join(' ');
+  const pickFromLines = lines => {
+    const arr = (Array.isArray(lines) ? lines : []).map(x => String(x == null ? '' : x).replace(/\s+/g, ' ').trim()).filter(Boolean);
+    const keep = []; const brands = new Set(); let words = 0;
+    for (const ln of arr) {
+      const u = ln.toUpperCase().trim();
+      if (NOISE_LINE.test(ln)) continue;
+      if (PART_RX.test(u) && /\d/.test(u)) { if (keep.length) break; else continue; }   // البارت = نهاية المنتج
+      if (QTY_RX.test(u)) continue;
+      if (!/[A-Za-z\u0600-\u06FF]/.test(ln)) continue;
+      const toks = u.split(/\s+/);
+      const brandTok = toks.find(t => BRANDS_RX.test(t));
+      if (brandTok && brands.has(brandTok)) break;                 // علامة تجارية اتكررت = صنف تاني
+      if (brandTok) brands.add(brandTok);
+      const add = toks.slice(0, Math.max(1, MAXW - words));
+      keep.push(add.join(' ')); words += add.length;
+      if (words >= MAXW) break;
+    }
+    return capWords(dedupeWords(cutRepeats(keep.join(' '))));
+  };
+  // مفيش سطور؟ نقص الاسم نفسه عند أول علامة تجارية متكررة
+  const pickFromName = n => {
+    const w = String(n || '').split(/\s+/).filter(Boolean); const out = []; const brands = new Set();
+    for (const t of w) {
+      const U = t.toUpperCase().replace(/[^A-Z]/g, '');
+      if (BRANDS_RX.test(U)) { if (brands.has(U)) break; brands.add(U); }
+      out.push(t);
+      if (out.length >= MAXW) break;
+    }
+    return capWords(dedupeWords(cutRepeats(out.join(' '))));
+  };
   V.nameFromLines = function (lines, modelName, partNo) {
     const arr = (Array.isArray(lines) ? lines : []).map(x => String(x == null ? '' : x).replace(/\s+/g, ' ').trim()).filter(Boolean);
     const pn = String(partNo || '').replace(/\s+/g, '').toUpperCase();
@@ -121,11 +168,10 @@
       if (!/[A-Za-z\u0600-\u06FF]/.test(ln)) continue;             // أرقام أو رموز بس
       keep.push(u);
     }
-    const built = dedupeWords(keep.join(' ').replace(/\s+/g, ' ').trim());
-    const mn = dedupeWords(String(modelName || '').replace(/\s+/g, ' ').trim());
-    if (!built) return mn;
-    if (mn && mn.length > built.length && built.indexOf(mn) < 0) return mn;
-    return built;
+    const one = pickFromLines(arr);                                   // صنف واحد من السطور
+    const mn = String(modelName || '').replace(/\s+/g, ' ').trim();
+    if (one) return one;
+    return pickFromName(mn);
   };
   // بارت نمبر مكتوب لوحده على العلبة (زي 1R-0773) لو الموديل ما رجّعهوش
   V.partFromLines = function (lines) {
@@ -133,13 +179,40 @@
     for (const ln of arr) { const u = ln.toUpperCase(); if (PART_RX.test(u) && /\d/.test(u) && !QTY_RX.test(u)) return ln.trim(); }
     return '';
   };
+  // v563: تشخيص — آخر رد خام من الموديل بيتحفظ زي ما هو (قبل أي معالجة) عشان نصلح على الحقيقة
+  V.lastRaw = null;
+  const RAWK = 'sg_lastread';
+  V.rawSave = function (o) {
+    try { V.lastRaw = o; localStorage.setItem(RAWK, JSON.stringify(o)); } catch (x) { }
+  };
+  V.rawGet = function () {
+    try { if (V.lastRaw) return V.lastRaw; const v = localStorage.getItem(RAWK); return v ? JSON.parse(v) : null; } catch (x) { return V.lastRaw; }
+  };
+  V.rawText = function () {
+    const o = V.rawGet();
+    if (!o) return 'مفيش قراءة محفوظة لسه. اقرا ملصق الأول.';
+    return 'MAKHZAN label read · ' + (o.at || '') + '\n'
+      + 'model: ' + (o.model || '') + '\n'
+      + 'image bytes (base64 chars): ' + (o.imgLen || 0) + '\n'
+      + 'prompt head: ' + String(o.prompt || '').slice(0, 200) + '\n'
+      + (o.err ? ('ERROR: ' + o.err + '\n') : '')
+      + 'RAW RESPONSE:\n' + String(o.text || '');
+  };
   V.readLabel = async function (dataUrl) {
-    if (!V.keyOk()) throw new Error(V.keyErr());
+    if (!V.keyOk()) { V.rawSave({ at: new Date().toISOString(), err: 'no key', model: V.model(), prompt: LP, imgLen: 0, text: '' }); throw new Error(V.keyErr()); }
     const b64 = String(dataUrl).split(',')[1];
-    const r = await gpost(extra => ({ contents: [{ parts: [{ text: LP }, { inline_data: { mime_type: 'image/jpeg', data: b64 } }] }], generationConfig: Object.assign({ temperature: 0, maxOutputTokens: 400, responseMimeType: 'application/json' }, extra || {}) }));
-    if (!r.ok) throw new Error('القراءة فشلت (' + r.status + ')');
+    const _meta = { at: new Date().toISOString(), model: V.model(), prompt: LP, imgLen: b64.length, text: '', err: '' };
+    let r;
+    try {
+      r = await gpost(extra => ({ contents: [{ parts: [{ text: LP }, { inline_data: { mime_type: 'image/jpeg', data: b64 } }] }], generationConfig: Object.assign({ temperature: 0, maxOutputTokens: 400, responseMimeType: 'application/json' }, extra || {}) }));
+    } catch (e) {
+      _meta.err = String((e && e.message) || e); V.rawSave(_meta); throw e;
+    }
+    if (!r.ok) { _meta.err = 'HTTP ' + r.status; try { _meta.text = String(await r.clone().text()).slice(0, 4000); } catch (x) { } V.rawSave(_meta); throw new Error('القراءة فشلت (' + r.status + ')'); }
     const j = await r.json();
     const t = (((j.candidates || [])[0] || {}).content || {}).parts;
+    try { _meta.text = t && t[0] ? String(t[0].text || '') : JSON.stringify(j).slice(0, 4000); } catch (x) { _meta.text = ''; }
+    V.rawSave(_meta);
     if (!t || !t[0]) throw new Error('الرد فاضي');
     let o; try { o = JSON.parse(String(t[0].text).replace(/^```json|```$/g, '').trim()); } catch (x) { throw new Error('الرد مش مفهوم'); }
     const g = k => String((o && o[k]) || '').replace(/\s+/g, ' ').trim();

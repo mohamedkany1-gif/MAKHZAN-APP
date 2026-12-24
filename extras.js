@@ -412,7 +412,10 @@ const scanOne = async (v, full) => {
     }
     // كود لوحده (باركود مصنّع): يتحط بارت، مش اسم
     if (!out.pn && rest.length === 1 && /\d/.test(rest[0]) && rest[0].length >= 4) { out.pn = rest[0]; rest.length = 0; }
-    out.name = rest.join(' ').replace(/\s+/g, ' ').trim();
+    // v563: البارت اللي اتطلّع ما يتكررش جوه الاسم (كان «HYDRAULIC OIL FILTER CAT 1R-0773»)
+    let keep = rest;
+    if (out.pn) { const P = QRn(out.pn); const f = rest.filter(x => QRn(x) !== P); if (f.length) keep = f; }
+    out.name = keep.join(' ').replace(/\s+/g, ' ').trim();
     return out;
   };
   const QRfind = q => {
@@ -421,7 +424,8 @@ const scanOne = async (v, full) => {
     const P = QRn(q && q.pn);
     // «اسم» فيه نقطتين أو سلاش أو طويل أوي مش اسم صنف (لينك أو إعدادات) — مش بندوّر بيه
     const rawN = String((q && q.name) || '');
-    const N = (/[:;=]|\/\//.test(rawN) || rawN.length > 40) ? '' : QRn(rawN);
+    // v569: شيلنا حد الـ40 حرف — الاسم الانجليزي الكامل على الملصق كان بيتجاهله تماما.
+    const N = (/[:;=]|\/\//.test(rawN) || /^https?:/i.test(rawN)) ? '' : QRn(rawN);
     // ١) رقم القطعة بالظبط — وكمان أي رقم مربوط بالصنف (باركود قديم أو رقم مصنّع)
     if (P) {
       (s.items || []).forEach(i => { if (QRn(i.part_no) === P) add('it', i); });
@@ -618,7 +622,7 @@ const bestCode = list => {
     // v434: بدل النص الخام، بنعرض اللي اتقرا مفكوك: الموقع (ZONE والرف) والاسم والبارت
     const q = QRparse(pick.code), loc = QRloc(q);
     // بنعرض التفصيل بس لما يكون شكل ملصق. كود لوحده أو لينك: نعرضه زي ما هو
-    const isLbl = !!loc || (!!q.name && q.name.length <= 40 && !/[:;=]|\/\//.test(q.name));
+    const isLbl = !!loc || (!!q.name && !/[:;=]|\/\//.test(q.name));
     const head = isLbl
       ? `<div class=sm>اللي اتقرا من الملصق</div><div class=fgrid style="margin:8px 0 10px">`
         + (loc ? `<div class=fb style="grid-column:1/-1"><small>الموقع</small><b dir=ltr>${e(loc)}</b></div>` : '')

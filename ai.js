@@ -1382,6 +1382,108 @@
     return m ? m[1] : '';
   }
 
+  /* ================= أوامر الإذن بالرقم: مسار حتمي قبل الحلقة ================= */
+  // استثناء مقصود من «متقيدهوش»: جملة فيها «إذن» + رقم = أمر واضح، مينفعش الموديل يفسّر
+  // الرقم كاسم صنف. بننفذها بالكود على طول، من غير أي نداء.
+  let PENDNO = { no: '', at: 0 };
+
+  function docCmd(q) {
+    const raw = String(q || '');
+    const t = U.norm(raw);
+    if (!t || !/اذن/.test(t)) return null;
+    const no = docNoFromText(raw);
+    if (!no) return null;
+    // أوامر البحث الصريحة (دور/ابحث/فين) مالهاش مسار حتمي: بتروح للحلقة عشان السلة والتكرار
+    if (/(دور|ابحث|بحث|فين|لاقي|هات|وريني|شوف)/.test(t)) return null;
+    const create = /(اعمل|اعملي|اعمله|اعملها|جهز|جهزي|جديد|طلع|سجل)/.test(t);
+    const type = docTypeFromQ(raw);
+    const year = yearFromText(raw) || '';
+    if (create) return { kind: 'create', no: no, type: type || '', year: year };
+    return { kind: 'open', no: no };   // «إذن دخول 500» / «افتح إذن رقم 500» = فتح
+  }
+
+  // بنود الأمر الحتمي (لو قال أصناف مع الرقم)
+  function docCmdLines(q) {
+    // «سنة 2025» / «590 سنة 2025»: السنة مش بند
+    let clean = String(q || '')
+      .replace(/[٠-٩]/g, d => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)))   // أرقام عربية → إنجليزي
+      .replace(/(?:ل)?(?:سنه|سنة|عام)\s*\d{4}/g, ' ')
+      .replace(/(?:^|\s)20\d{2}(?=\s|$)/g, ' ');
+    // كلمات النوع/الطلب مش بنود: «صرف فيه ٢ تشيك فالف» → «٢ تشيك فالف»
+    const no0 = docNoFromText(String(q || ''));
+    if (no0) clean = clean.replace(new RegExp('(^|\\s)' + no0 + '(?=\\s|$)'), ' ');
+    clean = ' ' + clean + ' ';
+    ['تسليم موقع', 'امر شغل', 'مخزن خارجي'].forEach(w => { clean = clean.split(new RegExp('\\s' + w + '\\s', 'g')).join(' '); });
+    ['اذن', 'الاذن', 'رقم', 'الرقم', 'صرف', 'دخول', 'استلام', 'ادخال', 'مرتجع', 'ارجاع', 'عهد', 'عهده', 'تسليم', 'فك', 'شراء', 'خارجي',
+      'فيه', 'في', 'من', 'على', 'علي', 'بس', 'كمان', 'اعمل', 'اعملي', 'اعمله', 'اعملها', 'جهز', 'جهزي', 'عايز', 'عاوز', 'محتاج', 'لي', 'جديد', 'ال'
+    ].forEach(w => { clean = clean.split(new RegExp('\\s' + w + '\\s', 'g')).join(' '); });
+    clean = clean.replace(/\s+/g, ' ').trim();
+    const parts = docItemParts(clean)
+      .map(p => String(p).replace(/(?:^|\s)(?:فيه|في|من|على|علي|بس|كمان)(?=\s|$)/g, ' ').replace(/\s+/g, ' ').trim())
+      .filter(p => p && !/^\d+$/.test(p))
+      // كلمة نوع الإذن لوحدها مش بند («دخول» / «صرف» / «مرتجع»)
+      .filter(p => !(docTypeFromQ(p) && !/\d/.test(p) && p.split(/\s+/).length <= 2));
+    return parts.map(p => {
+      const m = p.match(/^(\d{1,4})\s+(.+)$/);
+      const qy = m ? parseInt(m[1], 10) : (qtyInQ(String(q || ''), []) || 1);
+      return { name: m ? m[2] : p, qty: qy };
+    });
+  }
+
+  function docCmdReply(res) {
+    if (!res) return '';
+    // نتيجة openDoc (فتح إذن بالرقم): مفيش / في السلة / متكرر / موجود
+    if (res.docs) {
+      const d = (res.docs || [])[0] || {};
+      if (!res.found) return 'مفيش إذن رقم ' + res.asked + '. أعملك واحد جديد بالرقم ده؟';
+      if (res.in_trash) return 'إذن ' + (d.no || res.asked) + ' موجود بس في السلة، فتحتهولك.';
+      if ((res.docs || []).length > 1) return 'الرقم ' + res.asked + ' متكرر: ' + res.docs.map(x => x.type + ' يوم ' + x.date).join(' و') + ' — فتحت الأول.';
+      return 'إذن ' + (d.no || res.asked) + (d.type ? ' ' + d.type : '') + (d.date ? ' يوم ' + d.date : '') + ' — فتحتهولك.';
+    }
+    if (res.opened_existing) {
+      const d = res.doc || {};
+      return 'الرقم ' + res.doc_no + ' موجود بالفعل' + (d.in_trash ? ' في السلة' : '') + '، فتحتهولك.';
+    }
+    if (res.ok) {
+      const n = (res.draft || []).length;
+      return 'فتحتلك ' + (res.type_ar || 'إذن') + (res.doc_no ? ' رقم ' + res.doc_no : '') + (n ? ' فيه ' + n + ' بند' : '') + '. راجعها واحفظ.';
+    }
+    if (res.need === 'type') return 'إذن إيه؟ دخول ولا صرف ولا مرتجع؟' + (res.doc_no ? ' (رقم ' + res.doc_no + ')' : '');
+    // بند غامض: سؤال واحد من الاختيارات اللي رجعت من الكود، والرقم بيفضل مثبت
+    if (res.need === 'clarify') {
+      const o = (res.open || [])[0] || {};
+      const opts = (o.options || []).slice(0, 4).map(x => x.name).filter(Boolean);
+      const head = res.doc_no ? 'الرقم ' + res.doc_no + ' اتحدد. ' : '';
+      if (o.status === 'missing') return head + '«' + (o.asked || 'البند') + '» مش في الكتالوج.';
+      if (o.status === 'qty') return head + '«' + (o.asked || 'البند') + '» بكام؟';
+      return head + (o.asked ? '«' + o.asked + '»' : 'البند') + (opts.length ? ' فيه ' + opts.length + ': ' + opts.join(' / ') : '') + ' — تقصد أنهي واحد؟';
+    }
+    if (res.asked !== undefined && res.ok === false && res.found === 0) return 'مفيش إذن رقم ' + res.asked + '. أعملك واحد جديد بالرقم ده؟';
+    return '';
+  }
+
+  // v561: متابعة «إذن + رقم» بعد السؤال — «أيوه» أو نوع الإذن لوحده بيكمّلوا نفس الرقم
+  const YESRE = /^(ايوه|ايوة|اه|تمام|ماشي|طبعا|يلا|اكيد|موافق|نعم|اعمل|اعملي|انشئ|اعمله)$/;
+  // v561: رد على سؤال التوضيح («تشيك فالف 2 بوصة») بيكمّل نفس المسودة بالرقم اللي اتحدد
+  function pendItem(q) {
+    if (!PERMIT || (Date.now() - PERMIT.at) > PERMIT_TTL) return null;
+    if (!PERMIT.open || !PERMIT.open.length) return null;
+    const raw = String(q || '').trim();
+    if (!raw || raw.length > 60) return null;
+    const t = U.norm(raw);
+    if (/[?؟]/.test(raw) || /(ايه|كام|فين|ليه|ازاي|امتى|مين)/.test(t)) return null;
+    if (/اذن/.test(t)) return null;
+    return { text: raw, qty: (PERMIT.open[0] || {}).qty || 0 };
+  }
+  function pendGo(q) {
+    if (!PENDNO.no || (Date.now() - PENDNO.at) > 3 * 60 * 1000) return null;
+    const t = U.norm(String(q || '')).replace(/[.،!؟]/g, ' ').replace(/\s+/g, ' ').trim();
+    const ty = docTypeFromQ(q);
+    if (ty) return { no: PENDNO.no, type: ty };
+    if (YESRE.test(t)) return { no: PENDNO.no, type: '' };
+    return null;
+  }
+
   /* ================= أدوات: الخارجي · الأذون · العمليات · الجرد ================= */
   const DOCKEYS = () => Object.keys(U.DOC_TYPES || {});
   const shortDate = d => String(d || '').slice(0, 10);
@@ -1566,16 +1668,16 @@
         const a = U.norm(x.asked);
         return a && key && a !== key && a.indexOf(key) < 0 && key.indexOf(a) < 0;
       });
-      if (!(l.qty > 0)) { PERMIT.open.push({ asked: l.name || l.serial, status: 'qty', note: 'الكمية مش محددة' }); continue; }
+      if (!(l.qty > 0)) { PERMIT.open.push({ asked: l.name || l.serial, qty: 0, status: 'qty', note: 'الكمية مش محددة' }); continue; }
       const isExt = PERMIT.type === 'extwh';
-      if (isExt && !PERMIT.site) { PERMIT.open.push({ asked: l.name || l.serial, status: 'site', note: 'أنهي موقع؟' }); continue; }
+      if (isExt && !PERMIT.site) { PERMIT.open.push({ asked: l.name || l.serial, qty: l.qty, status: 'site', note: 'أنهي موقع؟' }); continue; }
       const r = isExt ? extPermitResolve(l, PERMIT.site) : permitResolve(l);
       if (r.status === 'ok') {
         const ex = PERMIT.lines.find(x => U.norm(x.name) === U.norm(r.name));
         if (ex) ex.qty = l.qty;
         else PERMIT.lines.push({ name: r.name, description: r.name, sn: r.serial || l.serial || '', pn: r.pn || '', qty: l.qty });
       } else {
-        PERMIT.open.push({ asked: l.name || l.serial, status: r.status, why: r.why || r.note || '', options: r.options || [], options_count: (r.options || []).length });
+        PERMIT.open.push({ asked: l.name || l.serial, qty: l.qty, status: r.status, why: r.why || r.note || '', options: r.options || [], options_count: (r.options || []).length });
       }
     }
     PERMIT.at = Date.now();
@@ -1586,17 +1688,10 @@
       open: PERMIT.open,
       counts: { resolved: PERMIT.lines.length, open: PERMIT.open.length }
     };
-    if (!PERMIT.type) { out.ok = false; out.need = 'type'; out.note = 'إذن إيه؟ دخول ولا صرف ولا مرتجع ولا تسليم موقع — اسأله سؤال واحد.'; return out; }
-    if (PERMIT.open.length) {
-      out.ok = false; out.need = 'clarify';
-      out.note = 'فيه بنود محتاجة توضيح: اعرض الاختيارات اللي في options واسأل سؤال واحد قصير. لو status=missing قول إنه مش في الكتالوج وما تخترعش صنف.';
-      return out;
-    }
-    // طلب إذن من غير بنود («اعمل إذن دخول رقم 588»): بنفتح الشاشة فاضية بالرقم، مش نسأله ونستنى
-    const noLines = !PERMIT.lines.length;
-    if ((PERMIT.type === 'site' || PERMIT.type === 'extwh') && !PERMIT.site) { out.ok = false; out.need = 'site'; out.note = 'أنهي موقع؟ ' + extSites().list.map(x => x.site).join(' · '); return out; }
     // رقم الإذن اللي قاله بنفسه: فريد على كل الأنواع (نفس قاعدة التطبيق) — مفيش فتح مسودة برقم مستخدم
-    const noIn = String(args.no || args.doc_no || '').trim() || docNoFromText(args.text || '') || docNoFromText(String(q || '')) || '';
+    let noIn = String(args.no || args.doc_no || '').trim() || docNoFromText(args.text || '') || docNoFromText(String(q || '')) || '';
+    // الرقم اللي اتسأل عليه قبل كده (كان طلب إذن برقم من غير نوع) — لو جوابه نوع بس
+    if (!noIn && PENDNO.no && (Date.now() - PENDNO.at) < 3 * 60 * 1000 && docTypeFromQ(String(q || ''))) { noIn = PENDNO.no; PENDNO = { no: '', at: 0 }; }
     const yrIn = String(args.year || '').trim() || yearFromText(args.text || '') || yearFromText(String(q || '')) || '';
     if (noIn) {
       const fnd = docFind(noIn);
@@ -1611,11 +1706,20 @@
         return out;
       }
       PERMIT.no = noIn;
-    } else PERMIT.no = '';
+    }
     if (yrIn) PERMIT.year = yrIn;
     out.doc_no = PERMIT.no || '';
     out.year = PERMIT.year || '';
     if (!PERMIT.no) out.note_no = 'مفيش رقم في كلامه — الرقم التلقائي بتاع الشاشة زي ما هو. متخترعش رقم.';
+    if (!PERMIT.type) { out.ok = false; out.need = 'type'; out.note = 'إذن إيه؟ دخول ولا صرف ولا مرتجع ولا تسليم موقع — اسأله سؤال واحد.'; return out; }
+    if (PERMIT.open.length) {
+      out.ok = false; out.need = 'clarify';
+      out.note = 'فيه بنود محتاجة توضيح: اعرض الاختيارات اللي في options واسأل سؤال واحد قصير. لو status=missing قول إنه مش في الكتالوج وما تخترعش صنف.';
+      return out;
+    }
+    // طلب إذن من غير بنود («اعمل إذن دخول رقم 588»): بنفتح الشاشة فاضية بالرقم، مش نسأله ونستنى
+    const noLines = !PERMIT.lines.length;
+    if ((PERMIT.type === 'site' || PERMIT.type === 'extwh') && !PERMIT.site) { out.ok = false; out.need = 'site'; out.note = 'أنهي موقع؟ ' + extSites().list.map(x => x.site).join(' · '); return out; }
     // كل البنود اتحددت → مسودة جاهزة للعرض (من غير أي حفظ)
     const loc = PERMIT.site ? (((U.EXWH_LOCS || []).find(l => l.ar === PERMIT.site) || {}).code || '') : '';
     PENDDOC = {
@@ -2010,13 +2114,13 @@
 .mzai-row .mzai-s{display:block;font-size:12.5px;color:#556070;margin-top:4px}
 .mzai-row .mzai-ch{color:#556070;display:flex}.mzai-row .mzai-ch svg{width:18px;height:18px}
 .mzai{position:fixed;inset:0;max-width:520px;margin:0 auto;background:#F3F5F8;display:flex;flex-direction:column;z-index:4;padding-bottom:calc(69px + var(--nbh,0px))}
-.mzai.mzkb{padding-bottom:var(--mzai-kb,0px)}
 .mzai-hd{flex:none;padding:calc(14px + var(--sbh,0px)) 18px 10px;display:flex;align-items:flex-start;gap:10px}
 .mzai-hd h1{font-size:23px;font-weight:800;color:#0F1B2D;line-height:1.2;letter-spacing:.2px}
 .mzai-hd p{font-size:12.5px;color:#556070;margin-top:3px}
 .mzai-gear{margin-inline-start:auto;flex:none;width:38px;height:38px;border:1px solid #E1E6EE;background:#fff;border-radius:12px;color:#0F1B2D;display:flex;align-items:center;justify-content:center}
 .mzai-gear svg{width:19px;height:19px}
-.mzai-msgs{flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:10px 15px 10px;display:flex;flex-direction:column;gap:10px;direction:ltr}
+.mzai-msgs{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:6px 15px 10px;display:flex;flex-direction:column;gap:10px;direction:ltr}
+.mzai-sp{flex:1 1 auto;min-height:0}
 .mzai-u{align-self:flex-end;direction:rtl;text-align:right;max-width:63%;background:#0F1B2D;color:#fff;border-radius:18px 18px 6px 18px;padding:12px 14px 8px;font-size:14.5px;line-height:1.6}
 .mzai-u .mzai-time{display:block;font-size:11px;color:#AEB9CC;margin-top:6px}
 .mzai-a{align-self:flex-start;direction:rtl;text-align:right;max-width:67%;background:#fff;border:1px solid #E1E6EE;border-radius:18px 18px 18px 6px;padding:13px 14px;box-shadow:0 1px 2px rgba(15,27,45,.05)}
@@ -2032,6 +2136,10 @@
 .mzai-dot{width:7px;height:7px;border-radius:50%;background:#F59E0B;animation:mzaiB 1s infinite}
 .mzai-dot:nth-child(2){animation-delay:.15s}.mzai-dot:nth-child(3){animation-delay:.3s}
 @keyframes mzaiB{0%,100%{opacity:.25;transform:translateY(0)}50%{opacity:1;transform:translateY(-2px)}}
+.mzai-chips{flex:none;display:flex;gap:8px;overflow-x:auto;padding:6px 15px 8px;scrollbar-width:none;direction:ltr}
+.mzai-chips::-webkit-scrollbar{display:none}
+.mzai-chip{flex:none;background:#fff;border:1px solid #E1E6EE;border-radius:999px;padding:9px 14px;font-size:12.5px;font-weight:600;color:#0F1B2D;font-family:inherit}
+.mzai-chip.mzai-bchip{background:#0F1B2D;color:#fff;border-color:#0F1B2D}
 .mzai-a .mzai-bt{display:inline-block;font-size:11px;font-weight:800;color:#0F1B2D;background:#EAF1FF;border:1px solid #D6E2F8;border-radius:999px;padding:4px 9px;margin-bottom:8px}
 .mzai-inp{flex:none;display:flex;align-items:center;gap:8px;margin:0 15px 12px;background:#fff;border:1px solid #E1E6EE;border-radius:18px;padding:0 14px 0 12px;height:68px;box-shadow:0 2px 8px rgba(15,27,45,.06)}
 .mzai-inp input{flex:1;border:0;background:none;font-size:14.5px;color:#0F1B2D;padding:8px 0;min-width:0}
@@ -2203,47 +2311,6 @@
 <div class="b"><button class="mzai-btn" onclick="A.go('${r.itemHref}')">كارت الصنف</button><button class="mzai-btn sec" onclick="A.go('#/report')">سجل الحركات</button></div></div>`;
   }
 
-  /* ================= الكيبورد: صندوق الكتابة يفضل فوقه والشات يتزح ================= */
-  // الكيبورد على أندرويد مش بيقصّر الصفحة: visualViewport هو اللي بيصغر، والشاشة الثابتة (position:fixed)
-  // بتفضل مكانها فالصندوق بيتغطى. بنقيس فرق الارتفاع ونقصّر الشاشة بمقداره.
-  const KB = { on: false, base: 0 };
-  function kbPx() {
-    try {
-      const vv = window.visualViewport;
-      if (vv) {
-        const ih = window.innerHeight || vv.height || 0;
-        const h = Math.round(ih - vv.height - (vv.offsetTop || 0));
-        return h > 80 ? h : 0;
-      }
-    } catch (x) { }
-    // من غير visualViewport: الكيبورد بيقصّر innerHeight نفسه
-    try {
-      const h = window.innerHeight || 0;
-      if (!KB.base || h > KB.base) KB.base = h;
-      const d = KB.base - h;
-      return d > 80 ? d : 0;
-    } catch (x) { return 0; }
-  }
-  function kbApply(scroll) {
-    const el = document.querySelector('.mzai');
-    if (!el) return;
-    const kb = kbPx();
-    el.style.setProperty('--mzai-kb', kb + 'px');
-    el.classList.toggle('mzkb', kb > 0);
-    // آخر رسالة تفضل باينة فوق الكيبورد
-    if (scroll && kb > 0) { const box = document.getElementById('mzai-msgs'); if (box) box.scrollTop = box.scrollHeight; }
-  }
-  function kbBind() {
-    if (KB.on) return; KB.on = true;
-    const vv = window.visualViewport;
-    const onResize = () => kbApply(true);
-    const onScroll = () => kbApply(false);
-    if (vv) { try { vv.addEventListener('resize', onResize); vv.addEventListener('scroll', onScroll); } catch (x) { } }
-    window.addEventListener('resize', onResize);          // fallback
-    document.addEventListener('focusin', ev => { if (ev.target && ev.target.id === 'mzq') setTimeout(() => kbApply(true), 250); });
-    document.addEventListener('focusout', ev => { if (ev.target && ev.target.id === 'mzq') setTimeout(() => kbApply(false), 120); });
-  }
-
   M.chatPage = function () {
     css();
     const s = St();
@@ -2254,12 +2321,18 @@
     if (M.offline()) body += `<div class="mzai-setup"><b>مفيش نت دلوقتي</b><p>MAKHZAN AI محتاج إنترنت وقت السؤال بس (الموديل سحابي). بيانات المخزن بتتقرا من على التليفون عادي، والشاشة هتشتغل أول ما النت يرجع.</p></div>`;
     if (!keyOk) body += `<div class="mzai-setup"><b>محتاج مفتاح ${prov} الأول</b><p>${M.prov() === 'openai' ? 'مفتاح OpenAI بيتحفظ على تليفونك لوحده، ومش بيدخل الكود ولا الريبو.' : 'Gemini مجاني وبيشتغل بنفس مفتاح «التعرف على الصور». حطه مرة واحدة على تليفونك.'}</p><button class="mzai-btn" onclick="A.go('#/ai/settings')">افتح الإعدادات وحط المفتاح</button></div>`;
     if (keyOk && !ready) body += `<div class="mzai-setup"><b>${LOADING ? 'بيحمّل بيانات المخزن…' : 'بيانات المخزن لسه ما وصلتش'}</b><p>${LOADING ? 'بقرا المخزن والمخازن الخارجية من التطبيق. استنى لحظة.' : 'مقدرتش أقرا بيانات المخزن. هحاول تاني لوحدي — أو اكتب سؤالك وأنا أستنى البيانات الأول.'}</p></div>`;
+    body += '<div class="mzai-sp"></div>';
     MSG.forEach((m, i) => { body += msgHtml(m, i); });
     if (BUSY) body += `<div class="mzai-a"><div class="mzai-wait"><span class="mzai-dot"></span><span class="mzai-dot"></span><span class="mzai-dot"></span><span>بيدور في بيانات المخزن…</span></div></div>`;
+
+    const chips = '<button class="mzai-chip mzai-bchip" onclick="MZAI.briefAgain()">بريف النهاردة</button>' +
+      ['إيه اللي ناقص ومحتاج طلب؟', 'كام واحد عندي من الصمام الفلاني؟', 'إيه حركة المخزن الشهر ده؟', 'مين واخد عهدة؟']
+      .map(c => `<button class="mzai-chip" onclick="MZAI.askQuick(this.textContent)">${e(c)}</button>`).join('');
 
     const html = `<div class="mzai">
 <div class="mzai-hd"><div><h1>MAKHZAN AI</h1><p>مساعد المخزن · ${e(prov)} · بيانات مخزنك</p></div><button class="mzai-gear" onclick="A.go('#/ai/settings')" aria-label="إعدادات">${IC.gear}</button></div>
 <div class="mzai-msgs" id="mzai-msgs">${body}</div>
+<div class="mzai-chips">${chips}</div>
 ${REC.mode ? recBar() : inpBar()}
 </div>`;
     // الكتابة مش بتضيع مع أي إعادة رسم: بناخد النص والتركيز قبل الرسم ونرجّعهم بعده
@@ -2273,8 +2346,6 @@ ${REC.mode ? recBar() : inpBar()}
       if (draft) ni.value = draft;
       if (hadFocus) { try { ni.focus({ preventScroll: true }); ni.setSelectionRange(ni.value.length, ni.value.length); } catch (x) { } }
     }
-    kbBind();
-    kbApply(false);
     const box = document.getElementById('mzai-msgs');
     if (box) box.scrollTop = BRIEF.fresh ? 0 : box.scrollHeight;
     // بريف النهاردة: أول فتح في يوم جديد — مرة واحدة بس، والأرقام من التطبيق
@@ -2732,7 +2803,67 @@ ${REC.mode ? recBar() : inpBar()}
             plural(ES0.list.length, 'موقع', 'مواقع') + ' · ' +
             plural((s.docs || []).length, 'إذن', 'أذون') + ' · ' + nowTime();
       if (!M.hasKey()) throw new Error('مفيش مفتاح ' + M.provName() + ' على الجهاز. حطه من الإعدادات.');
-      else {
+      // v561: متابعة السؤال — «أيوه» أو «دخول» بعد «إذن رقم 500» بيكمّلوا بنفس الرقم
+      else if (pendGo(q)) {
+        const pg = pendGo(q);
+        if (!pg.type) {
+          answer = 'إذن إيه؟ دخول ولا صرف ولا مرتجع؟ (رقم ' + pg.no + ')';
+          facts = JSON.stringify({ doc_no: pg.no, need: 'type' });
+          PENDNO = { no: pg.no, at: Date.now() };
+        } else {
+          let res = null;
+          try { M._lastCmd = { pend: pg, lines: docCmdLines(q) }; } catch (x) { }
+          try { res = toolBuildPermit({ type: pg.type, no: pg.no, lines: docCmdLines(q) }, q); } catch (x) { res = null; }
+          const rep = res ? docCmdReply(res) : '';
+          if (rep) {
+            answer = rep; facts = JSON.stringify(res);
+            if (PENDDOC) { DOCPLAN = PENDDOC; PENDDOC = null; }
+            if (PENDOPEN) { const op = PENDOPEN; PENDOPEN = null; try { A.go('#/doc/' + op.id); } catch (x) { } }
+          }
+        }
+      }
+      // v561: جواب سؤال التوضيح بعد أمر إذن برقم — بيكمّل نفس المسودة
+      else if (pendItem(q)) {
+        const pi = pendItem(q);
+        let res = null;
+        try { M._lastCmd = { pendItem: pi }; } catch (x) { }
+        try { res = toolBuildPermit({ lines: [{ name: pi.text, qty: pi.qty || 1 }] }, q); } catch (x) { res = null; }
+        const rep = res ? docCmdReply(res) : '';
+        if (rep) {
+          answer = rep; facts = JSON.stringify(res);
+          if (PENDDOC) { DOCPLAN = PENDDOC; PENDDOC = null; }
+          if (PENDOPEN) { const op = PENDOPEN; PENDOPEN = null; try { A.go('#/doc/' + op.id); } catch (x) { } }
+        }
+      }
+      // v561: أمر إذن برقم («اعمل/افتح إذن رقم 500») = تنفيذ حتمي بالكود، من غير أي نداء
+      else if (docCmd(q)) {
+        const dc = docCmd(q);
+        let res = null;
+        try {
+          try { M._lastCmd = { cmd: dc, lines: docCmdLines(q) }; } catch (x) { }
+          res = dc.kind === 'create'
+            ? toolBuildPermit({ type: dc.type || '', no: dc.no, year: dc.year || '', lines: docCmdLines(q) }, q)
+            : toolOut('openDoc', { no: dc.no }, q);
+        } catch (x) { res = null; }
+        const rep = res ? docCmdReply(res) : '';
+        if (rep) {
+          answer = rep; facts = JSON.stringify(res);
+          if (res.need === 'type') PENDNO = { no: dc.no, at: Date.now() };
+          if (dc.kind === 'open' && res && res.found === 0) PENDNO = { no: dc.no, at: Date.now() };
+          if (PENDDOC) { DOCPLAN = PENDDOC; PENDDOC = null; }
+          if (PENDOPEN) { const op = PENDOPEN; PENDOPEN = null; try { A.go('#/doc/' + op.id); } catch (x) { } }
+        }
+      }
+      if (answer) {
+        // v561: المسار الحتمي — نفس مراجعة الأرقام، ومن غير أي نداء
+        try {
+          AUDIT = auditNumbers(answer, facts);
+          AUDITN = auditNames(answer, facts);
+          if (DOCPLAN && DOCPLAN.no) AUDIT = AUDIT.filter(x => String(x) !== String(DOCPLAN.no));
+        } catch (x) { AUDIT = []; AUDITN = []; }
+        M._lastRun = { facts: facts, tools: 0, calls: 0 };
+      }
+      if (!answer && !DOCPLAN) {
       // v556: مفيش أي مسار بيتحدد قبل الموديل. كل سؤال/طلب بيروح للحلقة،
       // والموديل هو اللي يختار الأداة والترتيب وعدد اللفات (لحد ٦)، ويقفل على أول answer.
       // القيود الوحيدة: الأرقام من نتائج الأدوات (auditNumbers) ومفيش حفظ بدون تأكيد.

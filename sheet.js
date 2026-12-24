@@ -71,7 +71,8 @@
     let en = '';
     try {
       const r = resolve ? resolve(l) : null;
-      if (r) { en = String(r.name_en || '').trim(); if (!en && LAT.test(String(r.descr || ''))) en = String(r.descr || '').trim(); }
+      // v569: صفوف جدول items الاسم الإنجليزي فيها اسمه description مش name_en — كان بيطبع عربي.
+      if (r) { en = String(r.name_en || '').trim(); if (!en && LAT.test(String(r.descr || ''))) en = String(r.descr || '').trim(); if (!en && LAT.test(String(r.description || ''))) en = String(r.description || '').trim(); }
     } catch (x) { }
     if (en) return en;
     return d;                      // البند اللي فيه لاتيني أصلاً بيتطبع زي ما هو، والعربي برضه زي ما هو
