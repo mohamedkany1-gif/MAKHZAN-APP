@@ -4091,13 +4091,12 @@
     flSafeChat();
   };
   // تصغير لأصغر حاجة: زرار في نفس مكانه — الرسايل بتفضل زي ما هي
+  // v605: الإغلاق بيخفي المساعد خالص — مفيش زرار فاضل في الشاشات.
+  // يرجع بس لما كني يفتحه من «حسابي» تاني.
   M.flMin = function () {
-    if (!FL.on) return;
     const box = document.getElementById('mzai-msgs');
     if (box) FL.scroll = box.scrollTop;
-    FL.mode = 'bubble';
-    FL.on = true;
-    flBubble();
+    flKill();
   };
   // تبديل الحجم: بانل ↔ شاشة كاملة
   M.flSize = function () {
@@ -4115,13 +4114,13 @@
     if (FL.mode === 'full') return;
     const r = document.getElementById('mzf');
     if (r && r.contains(ev.target)) return;
-    M.flMin();
+    M.flMin();   // v605: يقفل خالص
   }, true);
   // أي انتقال لشاشة تانية وهو مفتوح → يرجع زرار، والشات ميتصفرش
   window.addEventListener('hashchange', function () {
     const h = location.hash || '#/home';
     if (!/^#\/ai/.test(h)) FL_BACK = h;
-    if (flOpen()) M.flMin();
+    // v605: التنقل مش بيقفل المساعد — بيفضل معاه زي ما هو
   });
   window.addEventListener('resize', function () {
     if (!FL.on) return;
@@ -4133,9 +4132,9 @@
       const login = !!document.querySelector('.lks');
       const r = document.getElementById('mzf');
       if (login) { if (r) { r.remove(); FL.on = false; FL.mode = 'bubble'; } return; }
-      // v601: مش بنفرض الزرار — لو مش مفتوح من «حسابي» مفيش زرار خالص
-      if (!FL.on) { if (r) r.remove(); return; }
-      if (!r) { if (FL.mode === 'bubble') flBubble(); else flSafeChat(); }
+      // v605: مفيش زرار عائم خالص. المساعد بيظهر بس لما يتفتح من «حسابي».
+      if (!FL.on || FL.mode === 'bubble') { if (r) r.remove(); return; }
+      if (!r) flSafeChat();
     } catch (x) { }
   }, 1500);
 
