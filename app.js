@@ -1,5 +1,5 @@
 (function () {
-  window.APP_VER = 'v553';
+  window.APP_VER = 'v557';
   const e = U.e, app = document.getElementById('app');
   const S = { items: [], ids: [], docs: [], lines: [], settings: {}, F: null, filter: 'all', q: '', iq: '', itype: '', sq: '', tplOpen: false };
   const A = window.A = window.A || {};
@@ -43,6 +43,28 @@
     window.NOIMG_URI = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="240" height="240"><rect width="240" height="240" fill="#eef1f6"/><text x="120" y="127" text-anchor="middle" font-family="system-ui,-apple-system,sans-serif" font-size="15" fill="#9aa6bb">لا توجد صورة</text></svg>');
   } catch (x) { }
   const STASHABLE = /^#\/(home|docs|items|search|settings|types|ext)(\/|$)/;
+  // ===== v554: طول قايمة «المخزن» ما يتغيرش وهي متشالة ومترجعة =====
+  // الكروت اللي بره الشاشة عليها content-visibility:auto، فارتفاعها بيتحسب تقديري (280px)
+  // لحد ما تترسم مرة. الارتفاع اللي اترسم بيتنسي لما القايمة تتشال من الصفحة وترجع تاني،
+  // فكل الكروت اللي بره الشاشة ترجع بارتفاع تقديري، القايمة تبقى أقصر من الأول بمئات البكسلات،
+  // والسكرول اللي بيتحط بعدها يبقى بعد آخر الصفحة فيقصّه المتصفح — والمستخدم يرجع لموضع مختلف شوية.
+  // الحل: قبل ما القايمة تتشال، بنثبّت لكل كارت ارتفاعه الحقيقي كتقدير احتياطي، فطولها يفضل زي ما هو.
+  const shelfPinHeights = () => {
+    try {
+      const cs = document.querySelectorAll('#eql .eqc, #il .big');
+      if (!cs.length) return;
+      // كل الكروت نفس الكلاس: الحشو والحدود بنقيسهم مرة واحدة (قراءة واحدة قبل أي كتابة، عشان مفيش إعادة رسم لكل كارت)
+      const g = getComputedStyle(cs[0]);
+      const pad = (parseFloat(g.paddingTop) || 0) + (parseFloat(g.paddingBottom) || 0) + (parseFloat(g.borderTopWidth) || 0) + (parseFloat(g.borderBottomWidth) || 0);
+      const hs = [];
+      for (let i = 0; i < cs.length; i++) hs.push(cs[i].dataset.cisp ? 0 : Math.round(cs[i].getBoundingClientRect().height - pad));
+      for (let i = 0; i < cs.length; i++) {
+        if (!(hs[i] > 0)) continue;
+        cs[i].style.containIntrinsicSize = 'auto ' + hs[i] + 'px';
+        cs[i].dataset.cisp = '1';
+      }
+    } catch (x) { }
+  };
   const NEED_EQ = /^(items|equip|jard|report|shelves|shapes|scan|pscan|sn|search|overdue)$/;
   // أي موديل تاني بيعدل بيانات (زي المعدات) بينادي ده عشان الشاشات المحفوظة تتلغي
   try { window.__bumpData = () => { __DV++; STASH.clear(); netDrop(); }; } catch (x) { }
@@ -50,6 +72,7 @@
     // مش بنحفظ الصفحة اللي احنا رايحينلها (إعادة رسم نفس الشاشة) عشان ما نرجعش لنسخة قديمة منها
     if (STASH_KEY === (location.hash || '#/home')) return;
     if (!STASH_KEY || !STASHABLE.test(STASH_KEY) || !app.firstChild) return;
+    if (STASH_KEY === '#/items') { try { shelfPinHeights(); } catch (x) { } }   // v554: طول القايمة يفضل زي ما هو
     const frag = document.createDocumentFragment(); const STASH_Y = (KEEP_Y[STASH_KEY] != null ? KEEP_Y[STASH_KEY] : (window.scrollY || 0));
     while (app.firstChild) frag.appendChild(app.firstChild);
     STASH.set(STASH_KEY, { dv: __DV, node: frag, y: STASH_Y });

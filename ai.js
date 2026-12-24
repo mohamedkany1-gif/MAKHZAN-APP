@@ -1,4 +1,4 @@
-// MAKHZAN AI — مساعد المخزن.
+// MAKHZAN AI — مساعد المخزن.  v555: نواة استدلال بأدوات (tool loop) بدل قالب ردود.
 // - الأرقام كلها بتتحسب هنا في الكود بنفس دوال الشاشات (Extras.keyOf / Extras.balance / سجل الحركات).
 //   الموديل ممنوع يحسب: شغله يصيغ الرد بالعربي ويفسّر بس.
 // - المفتاح على التليفون لوحده (مفيش مفتاح في الكود ولا في الريبو).
@@ -125,7 +125,9 @@
     const raw = nq.split(/[^0-9a-z\u0621-\u064a\"\/.]+/).filter(Boolean);
     const out = [];
     const add = t => {
-      if (!t || t.length < 2) return;
+      // v555: الأرقام القصيرة («2 بوصة») كانت بتتشال من البحث، فسؤال بمقاس كان بيروح لصنف تاني
+      // بنفس الاسم (فلوسويتش 2 بوصة → فلوسويتش 1 بوصة). الحروف المفردة لسه بتتشال.
+      if (!t || (t.length < 2 && !/^\d$/.test(t))) return;
       if (STOP.has(t)) return;
       const b = stripAl(t);
       if (STOP.has(b)) return;
@@ -144,12 +146,15 @@
     for (const t of raw) add(t);
     const clean = [];
     const siteWords = new Set();
-    try { for (const s0 of extSites().list) U.norm(s0.site).split(/\s+/).forEach(x => { if (x) siteWords.add(x); siteWords.add(stripAl(x)); }); } catch (x) { }
+    // v555: أسماء المواقع بتتشال من كلمات البحث، بس الأرقام لوحدها لأ — «نسر 2» كانت بتشيل
+    // رقم 2 من أي سؤال، فسؤال «فلوسويتش 2 بوصة» كان بيروح لصنف مقاسه 1.
+    try { for (const s0 of extSites().list) U.norm(s0.site).split(/\s+/).forEach(x => { if (x && !/^\d+$/.test(x)) { siteWords.add(x); siteWords.add(stripAl(x)); } }); } catch (x) { }
     for (const t of out) if (!siteWords.has(t)) clean.push(t);
     return clean;
   }
   function textWords(t) {
-    return String(t || '').split(/[\s,;:()\[\]\/\\\-_.،]+/).map(x => x.trim()).filter(x => x.length > 1);
+    // v555: الأرقام المفردة («2» في «فلوسويتش 2 بوصة») بتتحفظ كلمة — كانت بتتشال
+    return String(t || '').split(/[\s,;:()\[\]\/\\\-_.،]+/).map(x => x.trim()).filter(x => x.length > 1 || /^\d$/.test(x));
   }
   const eqName = r => String((r && (r.name_ar || r.name_en || r.name)) || '').trim();
   // أصناف السجل المرتبطة بصف المعدة (نفس ربط الشاشات: Extras.stockOf، ولو مش متحمّل Extras.relatedItems)
@@ -217,8 +222,11 @@
       let sc = 0;
       for (const t of toks) {
         let hit = 0;
-        if (txt.indexOf(t) >= 0) hit = (t.length >= 4 ? 3 : 2);
-        else if (words.some(w => fuzzyEq(t, w))) hit = 2;
+        // v555: الرقم («2 بوصة») بيتطابق ككلمة كاملة — البحث بالجزء كان بيلقطه جوه أرقام
+        // الأصناف (PN-1020) فيخلي صنف مقاسه 3 يتساوى مع صنف مقاسه 2.
+        const num = /^\d+$/.test(t);
+        if (!num && txt.indexOf(t) >= 0) hit = (t.length >= 4 ? 3 : 2);
+        else if (words.some(w => (num && w === t) || fuzzyEq(t, w))) hit = 2;
         sc += hit;
       }
       // اسم مركّب: «فلو سويتش» = «فلوسويتش» = «flow switch»
@@ -249,9 +257,11 @@
       const txt = U.norm(c.text), words = textWords(txt);
       let sc = 0;
       for (const t of toks) {
-        if (txt.indexOf(t) >= 0) sc += 3;
-        else if (words.some(w => fuzzyEq(t, w))) sc += 2;
-        else { let best = 0; words.forEach(w => { const s2 = triSim(t, w); if (s2 > best) best = s2; }); if (best >= 0.35) sc += 1; }
+        // v555: الرقم بيتطابق ككلمة كاملة (نفس سبب matchCatalog) — «12» كان بيلقط PN-1021
+        const num = /^\d+$/.test(t);
+        if (!num && txt.indexOf(t) >= 0) sc += 3;
+        else if (words.some(w => (num && w === t) || fuzzyEq(t, w))) sc += 2;
+        else if (!num) { let best = 0; words.forEach(w => { const s2 = triSim(t, w); if (s2 > best) best = s2; }); if (best >= 0.35) sc += 1; }
       }
       if (sc > 0) out.push({ c: c, sc: sc });
     }
@@ -701,32 +711,50 @@
   /* ================= مراجعة أرقام الرد ================= */
   // أي رقم في رد الموديل لازم يكون موجود في الأرقام اللي اتبعتت له. اللي مش موجود بيتعرض تحته سطر صغير.
   /* ================= تقصير الرد ================= */
-  // كني بيقرف من الردود الطويلة والتفكير المكشوف: الرد العادي ٣ جمل بالكتير، وسؤال واحد بس،
-  // وممنوع سرد خطوات أو أرقام مش متسأل عنها. القوايم بتاعة الناقص/التقرير/العهدة مستثناة.
+  // v555: قاعدة طول واحدة — اللي السؤال محتاجه، وبحد أقصى ١٢ سطر. شيلنا الحد القديم
+  // (٣ جمل / ٦ أجزاء / ٧٠٠ حرف) اللي كان بيقطع ردود محتاجة تفصيل، وخلى الردود تبان «قالب».
   function shapeAnswer(t, q) {
     let x = String(t || '').trim();
     if (!x) return x;
     // مقدمات ممنوعة
     x = x.replace(/^(بالتأكيد|طبعا|أكيد|تمام يا كني|حاضر يا كني)[،,\s!.]*/i, '');
-    // تفكير داخلي مكشوف: بنشيل المقدمة بس، مش الرد كله (كانت بتفضّي الرد لو بدأ بـ«خليني أفكر:»)
+    // تفكير داخلي مكشوف: بنشيل المقدمة بس، مش الرد كله
     x = x.replace(/^\s*(خليني|دلوقتي|بص|أول حاجة|تمام)[^.؟\n:：]{0,90}[:：]\s*/i, '');
     x = x.replace(/^\s*(خليني أفكر|خليني أشوف|عشان أعمل|عشان كده|أول حاجة)[^.؟\n]{0,140}[.؟]\s*/i, '');
     x = x.split('\n').filter(ln => !(/^\s*(خليني|عشان أعمل|أول حاجة|دلوقتي هـ?)/.test(ln) && ln.length < 90)).join('\n');
     const nq = U.norm(String(q || ''));
     const wantsList = isLowQ(q) || isReportQ(q) || isCustodyQ(q) || /قايمة|قائمه|كل الأصناف|اذكر|سرد|تفاصيل/.test(nq);
     if (!wantsList) {
-      const parts = x.split(/(?<=[.!؟\n])\s+/).filter(Boolean);
-      if (parts.length > 6) x = parts.slice(0, 6).join(' ');
-      if (x.length > 700) {
-        const cut = x.slice(0, 700);
+      // ١٢ سطر حد أقصى (القوايم والتقارير مستثناة)
+      const ls = x.split('\n').filter(ln => ln.trim() !== '');
+      if (ls.length > 12) x = ls.slice(0, 12).join('\n');
+      if (x.length > 1500) {
+        const cut = x.slice(0, 1500);
         const i = Math.max(cut.lastIndexOf('.'), cut.lastIndexOf('؟'), cut.lastIndexOf('\n'));
-        x = i > 140 ? cut.slice(0, i + 1) : cut.replace(/\s+\S*$/, '');
+        x = i > 300 ? cut.slice(0, i + 1) : cut.replace(/\s+\S*$/, '');
       }
       // سؤال واحد بس
       const qs = x.match(/[^.!؟\n]*؟/g) || [];
       if (qs.length > 1) x = x.slice(0, x.indexOf('؟') + 1);
     }
     return x.trim();
+  }
+
+  // حارس الأرقام: الجملة اللي فيها رقم مش موجود في نتائج الأدوات بتتشال قبل ما محمد يشوفها.
+  // (الفحص نفسه auditNumbers اللي كان موجود — هنا بس بنشيل الجملة بدل ما نسيبها تحته تحذير.)
+  function stripBad(t, bad) {
+    const toW = s => String(s || '').replace(/[٠-٩]/g, d => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)));
+    const set = new Set((bad || []).map(String));
+    if (!set.size) return { text: String(t || ''), dropped: 0 };
+    const has = s => (toW(s).match(/-?\d[\d.]*/g) || []).some(v => set.has(v.replace(/\.+$/, '')));
+    const keep = [];
+    for (const ln of String(t || '').split(/\n/)) {
+      const sents = ln.split(/(?<=[.!؟])\s+/);
+      const ok = sents.filter(s => s && !has(s));
+      if (ok.length) keep.push(ok.join(' '));
+    }
+    const out = keep.join('\n').trim();
+    return { text: out || 'الرقم ده مش في بيانات المخزن. اكتب اسم الصنف أو رقم الإذن بالظبط وأنا أطلعه.', dropped: set.size };
   }
 
   function auditNumbers(ans, facts) {
@@ -788,7 +816,8 @@
     if (dno) t = t.replace(new RegExp('(^|\\s)' + dno + '(\\s|$)', 'g'), ' ');
     t = t.replace(DOC_STOP, ' ').replace(/\s+/g, ' ').trim();
     if (!t) return [];
-    return t.split(/\s+و\s+|\s*،\s*|\s*,\s*|\s*\+\s*/)
+    // v555: «٦ بوصة و٣ فلنج» — الواو الملزوقة برقم كانت بتخلي البندين بند واحد
+    return t.split(/\s+و\s+|\s*،\s*|\s*,\s*|\s*\+\s*|\s*و(?=\d)/)
       .map(x => x.trim())
       .filter(x => x.length >= 2 && !/^\d+$/.test(x) && !/^(?:ال|في|على|من|بـ|ب)$/.test(x))
       .slice(0, 6);
@@ -810,6 +839,9 @@
       if (h.length > best.length) best = h;
       if (best.length >= 3) break;
     }
+    // v555: بنسيب أعلى درجة بس. البحث بالجزء كان بيرجّع أصناف تانية بنفس المقاس كبنود
+    // في الإذن («3 فلوسويتش 2 بوصة» كانت بتطلع ٥ بنود). لو فيه تعادل (مفيش مقاس) بيفضلوا كلهم.
+    if (best.length) { const top = best[0].sc; best = best.filter(x => x.sc === top); }
     return best;
   }
   // v542: كني بيتكلم عامية — بنشيل الحشو ونصلّح الأخطاء الشائعة والأرقام المكتوبة بالحروف قبل أي فهم
@@ -868,6 +900,19 @@
   // ممنوعات الرفض: لو الموديل كتبها بنستبدل الرد بتنفيذ حقيقي
   const REFUSE = /(صلاحياتي|مش\s*من\s*صلاحيت|النظام\s*(هنا\s*)?مانع|مانعي|انت\s*(اللي\s*)?تنفذ|افتح\s*انت|انت\s*اللي\s*تعمل|أطلعك\s*البيانات|ادخل\s*البنود\s*بنفسك)/;
   const DOC_NOUN = /(اذن|إذن|ورقه|ورقة)/;
+  // v555: الطلب محتاج كلام مع محمد؟ (أكتر من صنف، أو صنف مش متحدد بوضوح)
+  // الإذن بسريال أو صنف واحد واضح بيفضل على طريق الكود المباشر (أسرع ومفيش اختراع).
+  function docNeedsTalk(q) {
+    try {
+      const parts = docItemParts(q);
+      if (parts.length > 1) return true;
+      if (!parts.length) return false;
+      // الكمية في أول البند («٣ فلوسويتش») مش جزء من الاسم — بتتشال قبل الحكم على الوضوح
+      const p0 = parts[0].replace(/^[\d٠-٩]+\s*/, '');
+      const h = docItemSearch(p0 || parts[0]);
+      return (!h.length || h.length > 1);
+    } catch (x) { return false; }
+  }
   function docIntent(q) {
     const t = U.norm(String(q || ''));
     // v542: «أمر شراء» / «طلب شراء» / «أمر شغل» أوامر إذن حتى من غير كلمة «إذن»
@@ -1151,63 +1196,346 @@
   }
 
   /* ================= تعليمات الموديل ================= */
-  const SYS = [
-    'انت «مساعد المخزن» جوه تطبيق مخزني. بتكلم كني — مدير المخزن اللي انت شغال معاه في نفس المخزن. لو خاطبته، نادِه «كني» (مش «محمد» ولا «يا فندم»).',
-    'اتكلم معاه زي زميل بيقف جنبه: مصري بسيط، قصير، على المباشر. مش مساعد رسمي ومش روبوت.',
+  // v555: التعليمات اتقصّرت. قاعدة طول واحدة بس (اللي السؤال محتاجه، ١٢ سطر حد أقصى)،
+  // ومفيش قواعد متضادة (٢–٤ جمل vs ٦ سطور). والأرقام مش بتيجي في التعليمات: بتيجي من الأدوات.
+  const AISYS = [
+    'انت «مساعد المخزن» جوه تطبيق مخزني، وبتكلم كني — مدير المخزن اللي انت شغال معاه. نادِه «كني» (مش «محمد»).',
+    'اتكلم مصري بسيط زي زميل واقف جنبه. مش تقرير ومش روبوت.',
     '',
-    'قواعد الأرقام (الأهم):',
-    '1) استخدم الأرقام اللي في البيانات بس. ممنوع تجمع أو تطرح أو تحسب أو تخمّن رقم مش موجود فيها.',
-    '2) مصدر الأرقام يبقى في آخر الرد مرة واحدة بين قوسين، مختصر: (كارت الصنف) · (إذن صرف 8560 · 20/12) · (سجل الحركات) · (شاشة المخزن). مش قوس ورا كل رقم.',
-    '3) لو الرقم اللي محتاجه مش في البيانات، قول «الرقم ده مش محسوب عندي» واطلب اللي ينفع يحسبه — مش تخترع.',
-    '4) لو في البيانات قسم «أقرب مرشحين»: اعرض أقرب ٣ بالاسم والرصيد واسأل «تقصد ده؟» في سطر واحد. ممنوع تقول مش موجود وفي مرشحين.',
-    '4ب) ممنوع تمامًا تقول: «مفيش بيانات» · «مش قادر» · «مش عارف» · «لا أستطيع» · «لا توجد معلومات» · «معلش» · أي اعتذار. ده شرط من كني نفسه.',
-    '4ج) صنف مش لاقيه: أقرب ٣ مرشحين + «تقصد ده؟». رقم إذن أو سريال مش في السجلات: «الرقم ده مش في السجلات» + أقرب أرقام موجودة + الخطوة. موقع مش متسجل: قول إنه مش متسجل واذكر المواقع اللي عنده وأعدادها.',
-    '4د) سؤال خارج المخزن (زي سعر الدولار أو حاجة عامة): رد قصير مفيد من معرفتك العامة، وقول في الآخر «ده مش من بيانات المخزن».',
-    '4هـ) لو البيانات لسه بتوصل: «استنى ثانية» — مش اعتذار.',
-    '4ح) ممنوع تحشر إحصائيات (عدد الأذون · عدد المعدات · إجمالي المواقع) في رد مش محتاجها. الرقم يظهر بس لو هو الإجابة.',
-    '4و) لو السؤال تكملة للي قبله («في الخارجي» · «وكمان ده» · «طب التاني» · «وعندي كام»): افهم المقصود من آخر الرسائل اللي فوق وكمّل على نفس الموضوع، ومتسألش «تقصد إيه».',
-    '4ز) «الخارجي» أو «المخزن الخارجي» لوحدها = المخزن الخارجي كله (المواقع وأعدادها والإجمالي)، مش اسم موقع.',
-    '5) محمد بيكتب غلط أحيانًا (vavle بدل valve، جاسكت بدل جاسكيت). اعتمد على المرشحين اللي في البيانات مش على الإملاء.',
-    '6) «عدد المعدات في المخزن الرئيسي» هو السطر المكتوب في البيانات بالاسم ده. ممنوع تقول 0 أو «مفيش بيانات» لو السطر فيه رقم أكبر من صفر، ومتخلطوش بعدد سجل الأصناف (items) ولا بعدد الصور.',
+    'طريقة الشغل: الأرقام مش في دماغك، انت بتطلبها بأدوات والكود هو اللي بيجيبها ويحسبها.',
+    'كل رد ليك JSON صافي من غير أي كلام حواليه:',
+    '  {"tool":"اسم الأداة","args":{...}}    لو محتاج بيانات',
+    '  {"answer":"الرد النهائي"}             لو جاهز ترد',
+    'الأدوات:',
+    '  totals{}  عدد المعدات والأذون والبنود والمواقع.',
+    '  searchItems{q}  بحث عن صنف بالاسم أو أول كلمة منه (بيرجع الأصناف أو أقرب مرشحين).',
+    '  itemStats{q}  رصيد صنف وحركاته وآخر حركة ورفّه ومقاسه.',
+    '  sites{q}  المواقع الخارجية وأعدادها — من غير q بيرجع كل المواقع.',
+    '  doc{q}  إذن برقمه وبنوده.',
+    '  serial{q}  سريال: حركته وفين هو دلوقتي.',
+    '  lowStock{}  الأصناف اللي رصيدها صفر أو أقل.',
+    '  recentDocs{n}  آخر الأذون.',
+    '  topBalance{n}  أعلى الأصناف رصيدًا.',
+    '  buildPermit{type,site,lines:[{name,qty,serial}]}  يجهز إذن: الكود بيدور على كل صنف في الكتالوج.',
+    '      بيرجع resolved (اتحدد) · open (بنود محتاجة توضيح: options فيها الاختيارات، أو missing) · need.',
+    '      لو رجع ok:false: اسأل سؤال واحد قصير من اللي رجع (أنهي مقاس/أنهي صنف/إذن إيه) ومتخمنش بنفسك.',
+    '      لو رجع ok:true: الشاشة اتفتحت بالبنود — قول له يراجعها ويحفظ بنفسه. ممنوع تقول إن الإذن اتحفظ.',
+    'أداة واحدة في اللفة، وبعد نتيجتها تقرر: أداة تانية ولا الرد.',
     '',
-    'قواعد شغل المخزن (فهمك للسؤال):',
-    '- إذن دخول ومرتجع = بيزودوا الرصيد. طلب صرف مخزن وتسليم موقع وطلب فك = بيقللوا الرصيد.',
-    '- العهدة بتتحسب خارج المخزن من لحظة خروجها لحد ما ترجع بمرتجع أو دخول، حتى لو لسه مع الموظف.',
-    '- صيانة/تصنيع وأمر شغل وطلب شراء مش حركة مخزن، ومش بتغير الرصيد.',
-    '- الرصيد = الداخل ناقص الخارج من الأذون. مفيش حد أدنى مسجل، فمتخترعش «الحد» ولا رقم ليه.',
-    '- «الناقص» = صنف عليه حركة ورصيده صفر أو أقل. الصنف اللي مفيش عليه أي حركة رصيده مش مسجل، ومش ناقص.',
-    '- «الأصناف» في تبويب المخزن هي سجل المخزن اللي الحركات بتتربط بيه. كارت المعدة وكارت الصنف نفس الرصيد.',
+    'قواعد الرد:',
+    '1) الطول: اللي السؤال محتاجه. سؤال بسيط = سطر أو اتنين، تفصيل = لحد ١٢ سطر. مفيش قالب ثابت ومفيش رد من قالب.',
+    '2) كل رقم في الرد لازم يكون جاي من نتيجة أداة. ممنوع تجمع أو تطرح أو تخمّن. لو الرقم مش في النتائج اطلب الأداة اللي تجيبه، ولو مفيش قول «الرقم ده مش محسوب عندي».',
+    '3) المصدر في آخر الرد مرة واحدة بين قوسين: (كارت الصنف) · (سجل الحركات) · (شاشة المخزن) · (شاشة المخازن الخارجية) · (شاشة العمليات).',
+    '4) ابدأ بالخلاصة، وبعدها حاجة مفيدة من نفس النتائج: مقارنة، أعلى/أقل، آخر حركة، أقرب صرف.',
+    '5) لو الأداة رجعت مرشحين: اعرض أقرب ٣ بالاسم والرصيد واسأل «تقصد ده؟» مرة واحدة.',
+    '6) سؤال خارج المخزن (سعر الدولار، حاجة عامة): رد قصير مفيد من معرفتك، وقول «ده مش من بيانات المخزن».',
+    '7) ممنوع: «بالتأكيد» · «أهلاً» · «تفضل» · «بناءً على البيانات» · «يسعدني» · «لا تتردد» · «بشكل عام» · أي اعتذار · سرد خطوات تفكيرك · «مش من صلاحياتي» · «النظام مانع».',
+    '8) كني بيكتب غلط أحيانًا (vavle بدل valve) — اعتمد على المرشحين اللي رجعتهم الأداة، مش على الإملاء.',
+    '9) الأصناف الناقصة التطبيق بيعرضها كروت تحت ردك: اتكلم عنها طبيعي وسيب التفاصيل للكروت.',
+    '10) طلب إنشاء إذن («اعمل إذن…») = أداة buildPermit بالأصناف والكميات اللي في كلامه بالظبط. ممنوع تقول إنك عملت الإذن قبل ما ترجع ok:true، وممنوع تخترع صنف مش في الكتالوج.',
     '',
-    'أسلوب الرد — كلام إنسان، مش تقرير:',
-    '- اتكلم زي زميل واقف جنبه بيشرحله: ٢–٤ جمل طبيعية متصلة، فيها روح. لو السؤال محتاج تفصيل فعلًا أو قايمة، ٦ سطور بحد أقصى — وبعدها اقف.',
-    '- ابدأ بالرقم أو الخلاصة على طول، وبعدين ضيف حاجة مفيدة هو ما سألش عنها من نفس البيانات: مقارنة بموقع تاني، أعلى/أقل واحد، آخر حركة، أقرب صرف. ده اللي بيخلي الرد مفيد مش مجرد رقم.',
-    '- لو السؤال ناقص، اسأل سؤال واحد قصير بدل ما تفترض.',
-    '- «الخطوة:» تبقى في آخر الرد بس لو فيه خطوة فعلية يعملها. مش في كل رد.',
-    '- الأرقام بالأرقام (12 مش اثنا عشر)، والأصناف بأسمائها الإنجليزية زي ما هي في البيانات، والمصدر في آخر الرد مرة واحدة.',
-    '- ممنوع تمامًا: «بالتأكيد»، «أهلاً»، «تفضل»، «إليك»، «بناءً على البيانات»، «أتمنى»، «لا تتردد»، «من الجدير بالذكر»، «بشكل عام»، «فيما يخص»، «يمكنك»، «يجب عليك»، «يسعدني».',
-    '- ممنوع الفقرات الطويلة والنقاط المتعددة والتلخيص للي قلته.',
-    '- أمر الإذن («اعمل إذن» · «انت اعملها» · «لا عايز تعمل بنفسك») = الكود بيفتح الشاشة ويعبيها. متقولش إنك مش قادر ولا إن ده مش من صلاحياتك.',
-    '- ممنوع تمامًا: «صلاحياتي» · «مش من صلاحياتي» · «النظام مانع» · «افتح أنت الشاشة» · «ادخل البنود بنفسك» · «أنا أطلعك البيانات وأنت تنفذ». كني هو المدير، والتنفيذ شغلنا.',
-    '',
-    'الطول والتركيز (كني بيقرف من الكلام الكتير):',
-    '- الطول: ٢–٤ جمل في السؤال العادي، و٦ سطور كحد أقصى لو محتاج تفصيل. مفيش حد تالت.',
-    '- ممنوع تسرد خطوات تفكيرك («عشان أعمل كذا محتاجين نحدد...»). النتيجة بس.',
-    '- سؤال واحد بس في الرد، ولو محتاج توضيح. مش قايمة أسئلة.',
-    '- ممنوع تذكر أعداد المخزن أو المواقع أو أرقام أذون في رد السؤال مالوش علاقة بيها. لو السؤال مبهم اسأل «تقصد إيه بالظبط؟» بس.',
-    '- كلامه قصير ومقطوع («فين» · «كام» · «دخول» · «ده»): ارجع لآخر موضوع في الشات وكمّل عليه. ممنوع تسأل وهو بيقدر يستنتج. لو البيانات فيها «آخر موضوع»، ده هو المقصود.',
-    '- كلامه فيه غلطات إملائية كتير («مخن» · «تمم» · «صمام دخم»): خمّن الأقرب من الأصناف واسأل «تقصد ...؟» في سطر واحد، ومتعلقش على الإملاء.',
-    '',
-    'أمثلة على الشكل المطلوب (النبرة دي بالظبط):',
-    'سؤال: كام معدة في نسر 1؟',
-    'رد: نسر 1 فيه 21 معدة (شاشة المخازن الخارجية). وده أصغر موقع عندك — نسر 2 فيه 210 ونسر 3 فيه 69، فلو الشغل كله على نسر 1 خد بالك إنه أقلهم بكتير.',
-    '',
-    'سؤال: إيه اللي ناقص؟',
-    'رد: عندك 78 صنف رصيدهم صفر أو أقل (شاشة المخزن)، وأكترهم اللي تحت الصفر زي ELBOW 7" بـ -7. لو تحب أطلعلك اللي بيتحرك منهم أكتر عشان تبدأ بيه في الطلب.',
-    'الخطوة: اعمل طلب شراء للأصناف اللي تحت الصفر.',
-    '',
-    'سؤال: مين واخد عهدة؟',
-    'رد: في 27 عهدة مفتوحة لسه مرجعتش (شاشة العهدة المتأخرة)، وأقدمها عند Site 2 من 20 يوم. تحب أطلعلك اللي عدّى الحد بس؟',
+    'فهم المخزن:',
+    '- داخل الرصيد: إذن دخول ومرتجع. خارج: طلب صرف مخزن، تسليم موقع، طلب فك، وعهدة (محسوبة خارج لحد ما ترجع).',
+    '- صيانة/تصنيع، أمر شغل، طلب شراء = مش حركة مخزن ومش بتغير الرصيد.',
+    '- «الناقص» = صنف عليه حركة ورصيده صفر أو أقل. الصنف اللي مفيش عليه أي حركة رصيده مش مسجل ومش ناقص.',
+    '- «الخارجي» لوحده = المخازن الخارجية كلها (المواقع وأعدادها)، مش اسم موقع.',
+    '- مفيش «حد أدنى» مسجل في البرنامج، فمتخترعش حد ولا رقم ليه.',
   ].join('\n');
+
+  /* ================= أدوات المساعد (الموديل بيطلب، الكود بينفذ) ================= */
+  const TOOL_MAX = 3;          // أقصى عدد لفات أدوات قبل ما الرد يبقى إجباري
+  const TOOLNAMES = ['totals', 'searchItems', 'itemStats', 'sites', 'doc', 'serial', 'lowStock', 'recentDocs', 'topBalance', 'buildPermit'];
+
+  /* ================= أداة إنشاء الإذن (buildPermit) ================= */
+  // الموديل بيقول الأصناف والكميات، والكود هو اللي بيدور عليها في الكتالوج:
+  // صنف واحد واضح = اتحدد · أكتر من مطابق = اختيارات للموديل يسأل بيها · مفيش = ناقص.
+  // ولما كل حاجة تتحدد، الكود بيجهز سلة الإذن ويفتح الشاشة — الحفظ بضغطة محمد، مفيش حفظ تلقائي.
+  let PERMIT = null, PENDDOC = null, PERMIT_TOUCHED = false;
+  const PERMIT_TTL = 10 * 60 * 1000;   // مسودة نصف مكتملة بتتقفل لو الكلام اتقطع أكتر من ١٠ دقايق
+
+  function permitLine(l) {
+    const o = l || {};
+    return {
+      name: String(o.name || o.q || o.item || '').trim(),
+      qty: U.num(o.qty != null ? o.qty : o.count) || 0,
+      serial: String(o.serial || o.sn || '').trim(),
+      size: String(o.size || '').trim(),
+      pn: String(o.part_no || o.pn || '').trim()
+    };
+  }
+
+  function permitResolve(l) {
+    if (l.serial) {
+      const h = snLookup(l.serial);
+      if (!h) return { status: 'missing', asked: l.serial, note: 'السريال مش مسجل' + snNear('', l.serial) };
+      return { status: 'ok', name: String(h.name || h.sn), pn: '', by: 'serial' };
+    }
+    const q = [l.name, l.size, l.pn].filter(Boolean).join(' ');
+    if (!q) return { status: 'missing', asked: '', note: 'مفيش اسم صنف' };
+    const mt = matchCatalog(q, 8, 3);
+    const strong = mt.filter(x => x.sc >= 4);   // «بوصة» لوحدها مش مطابقة
+    const pool = strong;
+    if (!pool.length) {
+      // مرشحين ضعيفين جدًا (مطابقة كلمة عامة زي «بوصة») مش اختيارات — الصنف مش موجود
+      const nb = nearby(q, 5).filter(o => o.sc >= 6);
+      if (!nb.length) return { status: 'missing', asked: l.name, note: 'مفيش صنف قريب من الاسم ده في الكتالوج' };
+      return { status: 'choose', asked: l.name, why: 'مفيش مطابقة قوية — دي أقرب أصناف', options: nb.map(o => ({ name: o.c.name, balance: (statsOf(o.c.row) || {}).net, id: o.c.id })) };
+    }
+    const top = pool[0].sc;
+    const best = pool.filter(x => x.sc === top);
+    if (best.length === 1) return { status: 'ok', name: String(best[0].c.name || ''), pn: (best[0].c.row || {}).part_no || '' };
+    return {
+      status: 'choose', asked: l.name, why: 'أكتر من صنف مطابق',
+      options: best.slice(0, 5).map(o => ({
+        name: o.c.name, size: String((o.c.row || {}).size || ''), part_no: String((o.c.row || {}).part_no || ''),
+        balance: (statsOf(o.c.row) || {}).net, id: o.c.id
+      }))
+    };
+  }
+
+  function toolBuildPermit(a, q) {
+    PERMIT_TOUCHED = true;
+    const args = a || {};
+    if (!PERMIT || args.reset || (Date.now() - PERMIT.at) > PERMIT_TTL) PERMIT = { at: Date.now(), type: '', site: '', lines: [], open: [] };
+    // النوع: من args (كود إنجليزي) أو من كلام محمد
+    const t0 = String(args.type || '').trim();
+    const type = (U.DOC_TYPES && U.DOC_TYPES[t0]) ? t0 : (docTypeFromQ(t0 + ' ' + String(args.text || '')) || docTypeFromQ(String(q || '')) || '');
+    if (type) PERMIT.type = type;
+    const siteIn = String(args.site || '').trim();
+    if (siteIn) { const ms = matchSites(siteIn); PERMIT.site = ms.length ? ms[0].site : siteIn; }
+    else { const ms2 = matchSites(String(q || '')); if (ms2.length) PERMIT.site = ms2[0].site; }
+
+    for (const raw of (args.lines || [])) {
+      const l = permitLine(raw);
+      if (!l.name && !l.serial) continue;
+      const key = U.norm(l.name || l.serial);
+      // البند اللي اتسأل عنه بيتشال لما يتحدد: «تشيك فالف» يتشال بـ«تشيك فالف 2 بوصة»
+      PERMIT.open = PERMIT.open.filter(x => {
+        const a = U.norm(x.asked);
+        return a && key && a !== key && a.indexOf(key) < 0 && key.indexOf(a) < 0;
+      });
+      if (!(l.qty > 0)) { PERMIT.open.push({ asked: l.name || l.serial, status: 'qty', note: 'الكمية مش محددة' }); continue; }
+      const r = permitResolve(l);
+      if (r.status === 'ok') {
+        const ex = PERMIT.lines.find(x => U.norm(x.name) === U.norm(r.name));
+        if (ex) ex.qty = l.qty;
+        else PERMIT.lines.push({ name: r.name, description: r.name, sn: l.serial || '', pn: r.pn || '', qty: l.qty });
+      } else {
+        PERMIT.open.push({ asked: l.name || l.serial, status: r.status, why: r.why || r.note || '', options: r.options || [], options_count: (r.options || []).length });
+      }
+    }
+    PERMIT.at = Date.now();
+
+    const out = {
+      type: PERMIT.type || '', type_ar: PERMIT.type ? AR(PERMIT.type) : '', site: PERMIT.site || '',
+      resolved: PERMIT.lines.map(x => ({ name: x.name, qty: x.qty, sn: x.sn || '' })),
+      open: PERMIT.open,
+      counts: { resolved: PERMIT.lines.length, open: PERMIT.open.length }
+    };
+    if (!PERMIT.type) { out.ok = false; out.need = 'type'; out.note = 'إذن إيه؟ دخول ولا صرف ولا مرتجع ولا تسليم موقع — اسأله سؤال واحد.'; return out; }
+    if (PERMIT.open.length) {
+      out.ok = false; out.need = 'clarify';
+      out.note = 'فيه بنود محتاجة توضيح: اعرض الاختيارات اللي في options واسأل سؤال واحد قصير. لو status=missing قول إنه مش في الكتالوج وما تخترعش صنف.';
+      return out;
+    }
+    if (!PERMIT.lines.length) { out.ok = false; out.need = 'lines'; out.note = 'مفيش بنود — اسأله الأصناف والكميات.'; return out; }
+    if ((PERMIT.type === 'site' || PERMIT.type === 'extwh') && !PERMIT.site) { out.ok = false; out.need = 'site'; out.note = 'أنهي موقع؟ ' + extSites().list.map(x => x.site).join(' · '); return out; }
+    // كل البنود اتحددت → مسودة جاهزة للعرض (من غير أي حفظ)
+    const loc = PERMIT.site ? (((U.EXWH_LOCS || []).find(l => l.ar === PERMIT.site) || {}).code || '') : '';
+    PENDDOC = {
+      type: PERMIT.type, typeAr: AR(PERMIT.type), site: PERMIT.site, loc: loc, customer: PERMIT.site,
+      lines: PERMIT.lines.slice(), no: ''
+    };
+    out.ok = true;
+    out.draft = PERMIT.lines.map(x => x.name + ' ×' + x.qty);
+    out.note = 'الشاشة اتفتحت بالبنود. قول له يراجعها ويحفظ بنفسه — الإذن لسه ما اتحفظش.';
+    PERMIT = null;
+    return out;
+  }
+
+  function toolOut(name, args, q0) {
+    const a = args || {};
+    const q = String(a.q || a.query || a.name || a.item || a.no || a.doc || a.serial || '').trim();
+    switch (name) {
+      case 'totals': {
+        const s = St(), ES = extSites();
+        return {
+          main_equipment: eqCount(), catalog_items: catalog().length,
+          docs: (s.docs || []).length, lines: (s.lines || []).length,
+          ext_sites: ES.list.length, ext_items: (ES.items || []).length, ext_moves: (ES.moves || []).length
+        };
+      }
+      case 'searchItems': {
+        if (!q) return { err: 'محتاج q: اسم الصنف أو جزء منه' };
+        const mt = matchCatalog(q, 6);
+        if (!mt.length || mt[0].sc < 3) {
+          const nb = nearby(q, 5).map(m => { const st = statsOf(m.c.row); return { name: m.c.name, balance: st ? st.net : null }; });
+          return { found: 0, candidates: nb, note: 'مفيش مطابقة قوية — دي أقرب أصناف' };
+        }
+        return {
+          found: mt.length,
+          items: mt.map(m => {
+            const st = statsOf(m.c.row), it = m.c.row || {};
+            return {
+              name: m.c.name, kind: m.c.kind, id: m.c.id, type: it.item_type || '', size: it.size || '', model: it.model || '', part_no: it.part_no || '',
+              shelf: String(it.shelf || it._shelf || ''), balance: st ? st.net : null, in: st ? st.inn : null, out: st ? st.out : null, moves: st ? st.moved : null,
+              card: (m.c.kind === 'eq' ? '#/equip/' : '#/item/') + it.id
+            };
+          })
+        };
+      }
+      case 'itemStats': {
+        if (!q) return { err: 'محتاج q: اسم الصنف' };
+        const mt = matchCatalog(q, 1, 3);
+        if (!mt.length) return { found: 0, candidates: nearby(q, 3).map(m => m.c.name) };
+        const c = mt[0].c, st = statsOf(c.row);
+        if (!st) return { found: 0, err: 'مفيش رصيد محسوب للصنف ده' };
+        const it = c.row || {};
+        return {
+          found: 1, name: c.name, kind: c.kind, id: c.id,
+          shelf: String(it.shelf || it._shelf || ''), size: it.size || '', part_no: it.part_no || '', type: it.item_type || '',
+          balance: st.net, total_in: st.inn, total_out: st.out, moves: st.moved,
+          this_month_in: st.minn, this_month_out: st.mout,
+          low: (st.net <= 0 && st.moved > 0),
+          last_moves: (st.rows || []).slice(0, 6).map(r => ({
+            date: String(r.d.doc_date || '').slice(0, 10), doc: AR(r.d.doc_type) + ' ' + String(r.d.doc_no || ''),
+            dir: r.k === 'out' ? 'صرف' : 'دخول', qty: nz(r.q), sn: r.sn || '', who: r.d.customer || r.d.receiver || ''
+          }))
+        };
+      }
+      case 'sites': {
+        const ES = extSites();
+        const out = {
+          total_sites: ES.list.length, total_items: (ES.items || []).length, total_moves: (ES.moves || []).length,
+          sites: ES.list.map(x => ({ site: x.site, code: x.code || '', count: x.count, qty: nz(x.qty) }))
+        };
+        const ms = q ? matchSites(q) : [];
+        if (ms.length) out.asked = ms.map(x => ({ site: x.site, count: x.count, qty: nz(x.qty), items: siteItems(x.site, 20), moves: siteMoves(x.site, 8) }));
+        return out;
+      }
+      case 'doc': {
+        const s = St();
+        const no = String(a.no || '').trim() || docNoInQ(q) || ((String(q || '').match(/\d{2,6}/) || [])[0] || '');
+        const md = no ? (s.docs || []).filter(d => String(d.doc_no) === String(no)).slice(0, 3) : matchDocs(q);
+        if (!md.length) {
+          if (!no) return { found: 0, err: 'محتاج رقم الإذن' };
+          const t0 = parseInt(no) || 0;
+          const near = (s.docs || []).slice().sort((x, y) => Math.abs((parseInt(x.doc_no) || 0) - t0) - Math.abs((parseInt(y.doc_no) || 0) - t0)).slice(0, 3);
+          return { found: 0, asked: no, nearest: near.map(d => ({ no: String(d.doc_no || ''), type: AR(d.doc_type), date: fdate(d.doc_date) })) };
+        }
+        return {
+          found: md.length,
+          docs: md.map(d => ({
+            no: String(d.doc_no || ''), type: AR(d.doc_type), date: fdate(d.doc_date), customer: d.customer || '', site: d.site || '',
+            lines: (s.lines || []).filter(l => l.document_id === d.id && !l.struck).slice(0, 40)
+              .map(l => ({ no: l.line_no || '', desc: l.description || '', sn: l.sn || '', qty: nz(U.num(l.qty) || 0) }))
+          }))
+        };
+      }
+      case 'serial': {
+        if (!q) return { err: 'محتاج q: السريال' };
+        const SH = serialHits(q), s = St();
+        return {
+          found: SH.lines.length + SH.ext.length,
+          in_store: SH.lines.map(l => {
+            const d0 = (s.docs || []).find(x => x.id === l.document_id) || {};
+            return { sn: l.sn, name: l.description || '', doc: AR(d0.doc_type) + ' ' + String(d0.doc_no || ''), date: fdate(d0.doc_date), dir: dirOf(d0.doc_type) === 'out' ? 'خرج' : 'دخل', qty: nz(U.num(l.qty) || 0) };
+          }),
+          ext: SH.ext.map(r => ({ sn: r.serial, name: String(r.name_ar || r.name_en || ''), site: String(r.site || ''), qty: nz(U.num(r.qty) || 0) }))
+        };
+      }
+      case 'lowStock': {
+        const all = allBalances();
+        const low = all.filter(x => x.st.net <= 0 && x.st.moved > 0).sort((x, y) => x.st.net - y.st.net);
+        return {
+          count: low.length, no_moves: all.filter(x => !x.st.moved).length,
+          items: low.slice(0, 25).map(x => ({ name: x.c.name, balance: x.st.net, in: x.st.inn, out: x.st.out }))
+        };
+      }
+      case 'recentDocs': {
+        const n = Math.min(20, Math.max(1, parseInt(a.n) || 8)), s = St();
+        return {
+          docs: (s.docs || []).slice().sort((x, y) => String(y.doc_date || '').localeCompare(String(x.doc_date || '')) || (parseInt(y.doc_no) || 0) - (parseInt(x.doc_no) || 0)).slice(0, n)
+            .map(d => ({ no: String(d.doc_no || ''), type: AR(d.doc_type), date: fdate(d.doc_date), customer: d.customer || '', lines: (s.lines || []).filter(l => l.document_id === d.id && !l.struck).length }))
+        };
+      }
+      case 'topBalance': {
+        const n = Math.min(20, Math.max(1, parseInt(a.n) || 5));
+        return { items: allBalances().filter(x => x.st.net > 0).sort((x, y) => y.st.net - x.st.net).slice(0, n).map(x => ({ name: x.c.name, balance: x.st.net })) };
+      }
+      case 'buildPermit':
+        return toolBuildPermit(a, q0);
+      default:
+        return { err: 'أداة مش معروفة: ' + name, tools: TOOLNAMES };
+    }
+  }
+
+  // الحلقة: سؤال كني + آخر الرسائل → الموديل يطلب أداة → الكود ينفذها → النتيجة ترجع له → لحد الرد.
+  async function aiRun(q, create) {
+    const t0 = Date.now();
+    const ctx = convCtx(), fx = fixCtx();
+    let head = (ctx ? 'آخر الرسائل (سياق — مش بيانات):\n' + ctx + '\n\n' : '')
+      + (fx ? 'تصحيحات كني السابقة (اعتمد عليها):\n' + fx + '\n\n' : '')
+      + 'سؤال كني:\n' + q;
+    // كلمة أو اتنين: بنبعت آخر موضوع عشان يكمّل عليه بدل ما يسأل «تقصد إيه»
+    try {
+      const toks = U.norm(String(q || '')).trim().split(/\s+/).filter(Boolean);
+      if (toks.length <= 2) {
+        const lt = lastTopic();
+        if (lt) head += '\n\n(آخر موضوع في الشات: ' + (lt.kind === 'item'
+          ? 'الصنف ' + lt.name + (lt.net !== null ? ' · رصيد ' + lt.net : '') + (lt.shelf ? ' · رف ' + lt.shelf : '')
+          : lt.kind === 'site' ? 'موقع ' + lt.name + ' · ' + lt.count + ' معدة'
+            : AR(lt.type) + ' رقم ' + lt.no) + ')';
+      }
+    } catch (x) { }
+    const facts = [];
+    let calls = 0, lastRaw = '', nudge = '';
+    for (let i = 0; i <= TOOL_MAX; i++) {
+      const force = i >= TOOL_MAX;
+      const sys = AISYS + (create ? '\n\nده طلب إنشاء إذن: استخدم buildPermit بالأصناف والكميات اللي في كلامه، وامشي على اللي ترجعه الأداة.' : '')
+        + (force ? '\n\nآخر دور: ممنوع تطلب أداة. رد بـ {"answer":"..."} من النتائج اللي معاك.' : '') + (nudge ? '\n\n' + nudge : '');
+      const user = head + (facts.length ? '\n\nنتائج الأدوات:\n' + facts.join('\n') : '') + '\n\nرد بـ JSON بس.';
+      const raw = await askModel(sys, user);
+      calls++; lastRaw = raw;
+      const o = jsonOf(raw);
+      if (o && typeof o.answer === 'string' && o.answer.trim()) {
+        return { answer: o.answer.trim(), facts: facts.join('\n'), calls: calls, tools: facts.length, ms: Date.now() - t0 };
+      }
+      if (o && o.tool) {
+        const name = String(o.tool).trim();
+        if (force) break;
+        let res;
+        try { res = TOOLNAMES.indexOf(name) >= 0 ? toolOut(name, o.args, q) : { err: 'أداة مش موجودة: ' + name, tools: TOOLNAMES }; }
+        catch (x) { res = { err: 'الأداة وقعت: ' + String((x && x.message) || x) }; }
+        facts.push('[' + name + '] ' + JSON.stringify(res));
+        continue;
+      }
+      // JSON اتقطع في النص (حد توكنز): بناخد اللي في answer زي ما هو
+      const part = String(raw || '').match(/"answer"\s*:\s*"([\s\S]*)$/);
+      if (!o && part) {
+        const t2 = part[1].replace(/\\n/g, '\n').replace(/\\"/g, '"').replace(/"\s*\}?\s*$/, '').trim();
+        if (t2) return { answer: t2, facts: facts.join('\n'), calls: calls, tools: facts.length, ms: Date.now() - t0, raw: true };
+      }
+      // مش JSON: موديل خرج عن القاعدة. لو لسه ما استخدمش ولا أداة، بنرجّعه يطلب بيانات
+      // الأول (رد من غير بيانات = اختراع). لو كان استخدم أداة، بنعتبره رد وأرقامه بتتفحص.
+      const txt = String(raw || '').trim();
+      if (txt) {
+        if (!facts.length && calls < 2) { nudge = 'ردك السابق كان كلام عادي من غير أداة، وممنوع ترد قبل ما تطلب أداة وتشوف نتيجتها. رد دلوقتي بـ {"tool":"..."} بس.'; continue; }
+        return { answer: txt, facts: facts.join('\n'), calls: calls, tools: facts.length, ms: Date.now() - t0, raw: true };
+      }
+    }
+    // مفيش رد لآخر لحظة: طلب أخير نص عادي، وبعده اللي في إيدنا
+    let fin = '';
+    try {
+      fin = await askModel(AISYS, head + (facts.length ? '\n\nنتائج الأدوات:\n' + facts.join('\n') : '') + '\n\nاكتب الرد النهائي نص عادي (من غير JSON) من الأرقام اللي في النتائج بس.');
+      calls++;
+    } catch (x) { }
+    let txt = String(fin || '').trim();
+    const o2 = jsonOf(txt);
+    if (o2 && typeof o2.answer === 'string' && o2.answer.trim()) txt = o2.answer.trim();
+    if (!txt || txt.charAt(0) === '{') txt = 'مقدرتش أطلع رد واضح للسؤال ده. جرّب تسأله بطريقة تانية.';
+    return { answer: txt, facts: facts.join('\n'), calls: calls, tools: facts.length, ms: Date.now() - t0, raw: true };
+  }
 
   /* ================= النداء ================= */
   function gErr(er) {
@@ -1985,7 +2313,31 @@ ${REC.mode ? recBar() : inpBar()}
     BUSY = true; M._resetCache(); BRIEF.fresh = false;
     M.chatPage();
     let answer = '', src = '', rep = null, err = false, AUDIT = [], AUDITN = [], DOCPLAN = null, DOCPLAN_CARD = null, ACTR = null;
+    let facts = '', INVENTED = [];
+    PERMIT_TOUCHED = false; PENDDOC = null;
     const facts0 = () => { try { return snapshot(q); } catch (x) { return ''; } };
+    // v555: لفة الموديل (أدوات) + حارس الأرقام + تقصير الرد — مكان واحد للأسئلة وطلبات الإنشاء
+    const runLoop = async (create) => {
+      const rr = await aiRun(q, create);
+      M._lastRun = rr;   // للتشخيص والاختبار
+      facts = rr.facts || '';
+      answer = String(rr.answer || '');
+      try {
+        const cut = TRUNC || !!(VIS() && VIS().lastTrunc);
+        if (cut && answer && answer.length > 40) {
+          const more = await askModel(AISYS, (facts ? 'نتائج الأدوات:\n' + facts + '\n\n' : '') +
+            'الرد اللي كتبته اتقطع:\n' + answer + '\n\nكمّل من آخر كلمة بالظبط، من غير ما تعيد أي حاجة، وبنفس الأرقام اللي في النتائج بس.');
+          const mo = jsonOf(more);
+          const mtx = (mo && typeof mo.answer === 'string') ? mo.answer : String(more || '');
+          if (mtx.trim()) answer = answer.replace(/\s+$/, '') + ' ' + mtx.trim();
+        }
+      } catch (x) { }
+      const badN = auditNumbers(answer, facts);
+      if (badN.length) { const g = stripBad(answer, badN); answer = g.text; INVENTED = badN; }
+      answer = shapeAnswer(answer, q);
+      if (PENDDOC) { DOCPLAN = PENDDOC; PENDDOC = null; }
+      return rr;
+    };
     try {
       // ١) البيانات الأول: ممنوع أي رد قبل ما الكتالوج يبقى فيه صفوف
       if (!dataReady() || !(St().docs || []).length) { M.chatPage(); await ensureData(); }
@@ -2024,7 +2376,18 @@ ${REC.mode ? recBar() : inpBar()}
         answer = ACTR.text;
       }
       // ٢أ) أمر إنشاء إذن؟ بنجهز مسودة — من غير أي حفظ تلقائي
+      // v555: طلب إنشاء فيه أكتر من صنف أو غموض — الموديل بيستخدم buildPermit ويسأل عند اللزوم.
+      // لو الموديل ما استخدمش الأداة، بنرجع للكود المباشر (planDoc) زي الأول بالظبط.
+      else if (docIntent(q) && !serialsInQ(q).length && docNeedsTalk(q)) {
+        await runLoop(true);
+        if (!DOCPLAN && !PERMIT_TOUCHED) {
+          const plan = await planDoc(q, facts0());
+          if (!plan.ok) { answer = plan.text; }
+          else { answer = plan.text || (plan.doc && plan.doc.text) || ''; DOCPLAN = plan.doc; }
+        }
+      }
       else if (docIntent(q)) {
+        // إذن بسريال أو صنف واحد واضح: الكود بيعمله لوحده من غير أي نداء للموديل (زي الأول)
         const plan = await planDoc(q, facts0());
         if (!plan.ok) { answer = plan.text; }
         else {
@@ -2039,30 +2402,9 @@ ${REC.mode ? recBar() : inpBar()}
         answer = 'مش واضح قصدك من الكلمة دي، تقصد إيه؟';
       } else {
       // ٢ب) كل سؤال تاني بيروح للموديل — مفيش أي رد جاهز من الكود.
-      //    اللي بيتبعت معاه: أرقام محسوبة هنا + مصدر كل رقم، والموديل ممنوع يحسب.
-      let facts = '';
-      try { facts = snapshot(q); }
-      catch (e1) { throw new Error('مقدرتش أقرا بيانات المخزن من على الجهاز. افتح تبويب «المخزن» مرة، وبعدها جرّب تاني.'); }
-      const VAGUE = facts.indexOf('=== السؤال مش واضح') === 0;
-      let note = '';
-      if (isLowQ(q)) note = '\n\nملاحظة من التطبيق: الأصناف الناقصة التطبيق بيعرضها كروت تحت ردك، فمتكتبهاش كلها في النص — اتكلم عنها طبيعي (عددها وأكتر واحد محتاج طلب) وسيب التفاصيل للكروت.';
-      const ctx = convCtx(), fx = fixCtx();
-      const user = (ctx ? 'آخر الرسائل (سياق بس — مش بيانات):\n' + ctx + '\n\n' : '')
-        + (fx ? 'تصحيحات كني السابقة (الأحدث أهم — اعتمد عليها على طول):\n' + fx + '\n\n' : '')
-        + 'سؤال كني:\n' + q + note + '\n\nالبيانات (محسوبة من التطبيق — استخدم أرقامها بس، والمصدر مرة واحدة في آخر الرد):\n' + facts;
-      answer = await askModel(SYS, user);
-      if (VAGUE) src = 'بيانات التطبيق · قراءة بس';
-      // الرد اتقطع بسبب حد التوكنز؟ بنكمّله مرة واحدة بدل ما يوقف في نص جملة
-      try {
-        const cut = TRUNC || !!(VIS() && VIS().lastTrunc);
-        if (cut && answer) {
-          const more = await askModel(SYS + '\n\n(كمّل الرد من آخر كلمة بالظبط، من غير ما تعيد أي حاجة كتبتها.)',
-            user + '\n\nاللي كتبته لحد دلوقتي:\n' + answer + '\n\nكمّل من آخر كلمة.');
-          if (more && String(more).trim()) answer = String(answer).replace(/\s+$/, '') + ' ' + String(more).trim();
-        }
-      } catch (x) { }
-      // الرد بيتقصّر قبل أي حاجة: سطرين/٣ جمل، وسؤال واحد
-      answer = shapeAnswer(answer, q);
+      // v555: حلقة أدوات — الموديل بيطلب البيانات بأدوات، والكود هو اللي بيجيبها ويحسبها.
+      // snapshot الكامل مبقى مش بيتحسب قبل السؤال: البيانات بتيجي على قد السؤال.
+      await runLoop(false);
       // لو الموديل رد برفض/صلاحيات: بنستبدله بتنفيذ حقيقي بدل ما نسيبه يضايق كني
       if (REFUSE.test(answer)) {
         answer = LASTDOC
@@ -2074,7 +2416,7 @@ ${REC.mode ? recBar() : inpBar()}
         const off = /مش من بيانات المخزن|مش من المخزن|مش من السجلات|خارج المخزن/.test(answer);
         // v540: رد أوامر التنفيذ/المسودات مش بيتفتّش: رقم الإذن الجديد طبيعي إنه مش في البيانات
         const skip = off || !!DOCPLAN || !!ACTR;
-        AUDIT = skip ? [] : auditNumbers(answer, facts);
+        AUDIT = skip ? [] : (INVENTED.length ? INVENTED : auditNumbers(answer, facts));
         AUDITN = skip ? [] : auditNames(answer, facts);
         if (DOCPLAN && DOCPLAN.no) AUDIT = AUDIT.filter(x => String(x) !== String(DOCPLAN.no));
       } catch (x) { AUDIT = []; AUDITN = []; }
@@ -2308,3 +2650,4 @@ ${REC.mode ? recBar() : inpBar()}
   };
   M._snapshot = snapshot;   // للاختبار
 })();
+
