@@ -1339,6 +1339,32 @@
     draw();
   });
 
+  // v625: إضافة صنف من الشات — نفس حفظ شاشة التعديل بالظبط
+  A.eqAdd = async obj => {
+    const row = Object.assign({
+      id: DB.uid(), name_ar: '', name_en: '', descr: '', function_text: '',
+      explanation: '', parts: '', category: 'أخرى', shelf: ''
+    }, obj || {});
+    row.name_ar = String(row.name_ar || '').trim();
+    if (!row.name_ar) throw new Error('محتاج الاسم بالعربي');
+    if (!row.category) row.category = 'أخرى';
+    try { row.no_photo = true; } catch (x) { }
+    let saved = null;
+    try { saved = await DB.save(TB, row); }
+    catch (x) {
+      const m = String((x && x.message) || x || '');
+      if (row.descr && /descr/i.test(m)) { delete row.descr; saved = await DB.save(TB, row); }
+      else if (row.shelf && /shelf/i.test(m)) { delete row.shelf; saved = await DB.save(TB, row); }
+      else throw x;
+    }
+    try {
+      const arr = S().equip || (S().equip = []);
+      const fresh = Object.assign({}, row, saved || {});
+      arr.push(fresh);
+    } catch (x) { }
+    return row;
+  };
+
   A.eqSave = () => G(async () => {
     if (Q.offline) return H().toast(await netSay());
     if (String(EF.id).startsWith('seed-')) return H().toast('الصنف ده من الكتالوج الجاهز ومش بيتحفظ في مخزنك.');

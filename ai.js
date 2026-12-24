@@ -10,6 +10,23 @@
   const e = s => U.e(s);
   const St = () => (window.APP && window.APP.S) || { items: [], ids: [], docs: [], lines: [], settings: {} };
   const LS = { prov: 'mz_ai_prov', okey: 'mz_ai_okey', chat: 'mz_ai_chat' };
+  // v626: مزوّدين مجانيين متوافقين مع OpenAI (زي الريبو اللي في الفيديو) — Groq و Cerebras
+  // v627: الموديلات المتاحة على المفاتيح المجانية بتختلف من حساب لحساب —
+  // فبنجرّب قايمة بالترتيب، وأول واحد شغال بيتمسك. (اتأكدت من مفتاح كني بنفسي.)
+  const COMPAT = {
+    groq: {
+      name: 'Groq', url: 'https://api.groq.com/openai/v1/chat/completions', key: 'mz_ai_groq',
+      models: ['openai/gpt-oss-120b', 'qwen/qwen3.8-27b', 'openai/gpt-oss-20b']
+    },
+    cerebras: {
+      name: 'Cerebras', url: 'https://api.cerebras.ai/v1/chat/completions', key: 'mz_ai_cerebras',
+      models: ['gpt-oss-120b', 'llama-3.3-70b']
+    }
+  };
+  const compatOf = p => COMPAT[p] || null;
+  M.cmKey = p => { try { const c = compatOf(p); return c ? String(localStorage.getItem(c.key) || '').trim() : ''; } catch (x) { return ''; } };
+  M.cmSet = (p, v) => { try { const c = compatOf(p); if (c) localStorage.setItem(c.key, String(v || '').trim()); } catch (x) { } };
+  M.cmClear = p => { try { const c = compatOf(p); if (c) localStorage.removeItem(c.key); } catch (x) { } };
   const OMODEL = 'gpt-4.1-mini';
   const OUTD = ['delivery', 'custody', 'site', 'disassembly'], IND = ['entry', 'return'];
   const dirOf = t => OUTD.indexOf(t) >= 0 ? 'out' : IND.indexOf(t) >= 0 ? 'in' : 'n';
@@ -22,9 +39,10 @@
 
   /* ================= المزوّد والمفتاح ================= */
   const VIS = () => window.Vision || null;
-  M.prov = () => { try { const v = localStorage.getItem(LS.prov); return v === 'openai' || v === 'claude' ? v : 'gemini'; } catch (x) { return 'gemini'; } };
-  M.setProv = p => { try { localStorage.setItem(LS.prov, p === 'openai' || p === 'claude' ? p : 'gemini'); } catch (x) { } };
-  M.provName = () => ({ openai: 'OpenAI', claude: 'Claude' })[M.prov()] || 'Gemini';
+  const PROVS = ['gemini', 'openai', 'claude', 'groq', 'cerebras'];
+  M.prov = () => { try { const v = localStorage.getItem(LS.prov); return PROVS.indexOf(v) >= 0 ? v : 'gemini'; } catch (x) { return 'gemini'; } };
+  M.setProv = p => { try { localStorage.setItem(LS.prov, PROVS.indexOf(p) >= 0 ? p : 'gemini'); } catch (x) { } };
+  M.provName = () => ({ openai: 'OpenAI', claude: 'Claude', groq: 'Groq', cerebras: 'Cerebras' })[M.prov()] || 'Gemini';
   M.ckey = () => { try { return String(localStorage.getItem('mz_ai_ckey') || '').trim(); } catch (x) { return ''; } };
   M.ckeyOk = () => /^sk-ant-[A-Za-z0-9_\-]{20,}$/.test(M.ckey());
   M.saveC = () => { const i = document.getElementById('mzc'); if (i && i.value.trim()) { localStorage.setItem('mz_ai_ckey', i.value.trim()); M.setProv('claude'); } M.settingsPage(); };
@@ -37,7 +55,10 @@
   M.okey = () => { try { return String(localStorage.getItem(LS.okey) || '').trim(); } catch (x) { return ''; } };
   M.setOkey = k => { try { localStorage.setItem(LS.okey, String(k || '').trim()); } catch (x) { } };
   M.okeyOk = () => /^sk-[A-Za-z0-9_\-]{20,}$/.test(M.okey());
-  M.hasKey = () => M.prov() === 'claude' ? M.ckeyOk() : M.prov() === 'openai' ? M.okeyOk() : M.gkeyOk();
+  M.hasKey = () => M.prov() === 'claude' ? M.ckeyOk()
+    : M.prov() === 'openai' ? M.okeyOk()
+      : compatOf(M.prov()) ? M.cmKey(M.prov()).length > 12
+        : M.gkeyOk();
   M.offline = () => { try { if (window.DB && DB.offline && DB.offline()) return true; } catch (x) { } try { return navigator.onLine === false; } catch (x) { return false; } };
 
   /* ================= الأرقام (من نفس دوال الشاشات) ================= */
@@ -1600,6 +1621,7 @@
     '      الأنواع: delivery (صرف مخزن) · entry (دخول) · return (مرتجع) · custody (عهدة) · site (تسليم موقع) · disassembly (طلب فك) · maintenance (صيانة/تصنيع) · wo (أمر شغل) · pr (طلب شراء) · extwh (مخزن خارجي — بنوده من معدات الموقع بس، فلازم موقع).',
     '  appAction{command}  تنفيذ أمر في التطبيق: فتح شاشة · صرف/استلام في الخارجي · ضيف/شيل بند في إذن مفتوح.',
     '  askUser{question}  تسأل محمد سؤال واحد واضح لما محتاج توضيح، بدل ما تخمّن.',
+    '  addItem{name_ar,name_en,category,shelf,descr,function_text,parts}  تضيف صنف جديد في المخزن (بيتحفظ في قاعدة البيانات على طول).',
     '  openItem{q}  تفتح كارت الصنف على طول في الشاشة (لما كني يقول «افتح» أو «وريني» كارت صنف).',
     '  editItem{q,field,value}  تعدّل خانة في كارت الصنف نفسه: name_ar · name_en · descr · function_text · explanation · shelf · parts · part_no. بتحفظ فعلاً في قاعدة البيانات وترجّع القديم والجديد.',
     '  learn{ar,en}  تسجّل اللي كني علّمك إياه (اسم عربي = اسم إنجليزي، أو معنى مصطلح) في دفتر التعلّم، وبيتستخدم في البحث بعد كده.',
@@ -1613,6 +1635,7 @@
     '- لو أكتر من إذن بنفس الرقم، اعرضهم في سطرين وقول إن الرقم متكرر.',
     '- كني بيكتب غلط أحيانًا (vavle بدل valve) — اعتمد على المرشحين اللي رجعتهم الأداة، مش على الإملاء.',
     '- لو كني قال «افتح» أو «وريني» كارت صنف: استخدم openItem — الكارت بيظهر في الشات وهو يدوس عليه. ممنوع تفتح الشاشة بنفسك.',
+    '- لو كني طلب إضافة صنف جديد: استخدم addItem. لو الصنف موجود بالفعل، متضيفش — قول له إنه موجود واسأله يعدّله ولا ده تاني.',
     '- لو كني طلب تعديل في كارت صنف (اسم، وصف، رف، وظيفة…): استخدم editItem ونفّذ على طول. ممنوع تقول «مش متاح من هنا» — ده متاح.',
     '- لو كني علّمك حاجة (اسم صنف، ترجمة، مرادف، اختصار بيستخدمه في الشغل): نادى learn في نفس الرد عشان تفتكرها بعد كده. ده اللي بيخليك تتعلم كل يوم.',
     '- قبل ما تقول «مش لاقي»: استخدم learn لو كني قالك الاسم الصح، وابحث تاني بالاسم اللي قاله.',
@@ -1653,7 +1676,7 @@
   const TOOL_MAX = 6;          // أقصى عدد لفات أدوات قبل ما الرد يبقى إجباري (بيوقف على طول أول ما يرجع answer)
   const TOOLNAMES = ['totals', 'searchItems', 'itemStats', 'sites', 'extItem', 'doc', 'openDoc', 'docs', 'ops', 'serial', 'lowStock', 'recentDocs', 'topBalance', 'jard', 'custody',
     'equipFind', 'equipGet', 'shelfList', 'shelfGet', 'docLines', 'itemDocs', 'siteDocs', 'extSite', 'extMoves', 'movements', 'settingsInfo',
-    'buildPermit', 'appAction', 'askUser', 'learn', 'editItem', 'openItem'];
+    'buildPermit', 'appAction', 'askUser', 'learn', 'editItem', 'openItem', 'addItem'];
 
   /* ================= أداة إنشاء الإذن (buildPermit) ================= */
   // الموديل بيقول الأصناف والكميات، والكود هو اللي بيدور عليها في الكتالوج:
@@ -2662,6 +2685,31 @@
     return { ok: true, card: c.name, balance: st ? st.net : null, shelf: String(c.row.shelf || ''), note: 'الكارت تحت في الشات — قول له يدوس عليه يفتح.' };
   }
 
+  // v625: إضافة صنف جديد من الشات
+  async function toolAddItem(a, q0) {
+    const nameAr = String(a.name_ar || a.ar || a.name || '').trim();
+    if (!nameAr) return { ok: false, err: 'محتاج الاسم بالعربي' };
+    const mt = matchCatalog(nameAr, 3);
+    if (mt.length && mt[0].sc >= 6) {
+      return { ok: false, exists: mt[0].c.name, note: 'الصنف «' + mt[0].c.name + '» موجود في المخزن — تقصد تعدّله ولا ده صنف تاني؟' };
+    }
+    try {
+      const row = await A.eqAdd({
+        name_ar: nameAr,
+        name_en: String(a.name_en || a.en || '').trim(),
+        descr: String(a.descr || '').trim(),
+        function_text: String(a.function_text || a.func || '').trim(),
+        explanation: String(a.explanation || '').trim(),
+        parts: String(a.parts || '').trim(),
+        category: String(a.category || a.sec || '').trim(),
+        shelf: String(a.shelf || '').trim()
+      });
+      return { ok: true, added: row.name_ar, id: row.id, shelf: row.shelf || '', note: 'الصنف اتضاف في المخزن.' };
+    } catch (e) {
+      return { ok: false, err: 'الإضافة ما تمتش: ' + String((e && e.message) || e) };
+    }
+  }
+
   async function toolEditItem(a, q0) {
         // v620: تعديل بيانات كارت الصنف من الشات — بنفس دالة الحفظ بتاعة شاشة التعديل
         const fld = String(a.field || a.f || '').trim();
@@ -3014,7 +3062,7 @@
         const name = String(o.tool).trim();
         if (force) break;
         let res;
-        try { res = name === 'editItem' ? await toolEditItem(o.args || {}, q) : (TOOLNAMES.indexOf(name) >= 0 ? toolOut(name, o.args, q) : { err: 'أداة مش موجودة: ' + name, tools: TOOLNAMES }); }
+        try { res = name === 'editItem' ? await toolEditItem(o.args || {}, q) : name === 'addItem' ? await toolAddItem(o.args || {}, q) : (TOOLNAMES.indexOf(name) >= 0 ? toolOut(name, o.args, q) : { err: 'أداة مش موجودة: ' + name, tools: TOOLNAMES }); }
         catch (x) { res = { err: 'الأداة وقعت: ' + String((x && x.message) || x) }; }
         facts.push('[' + name + '] ' + JSON.stringify(res));
         continue;
@@ -3138,6 +3186,47 @@
     if (last && last.status === 401) throw new Error('مفتاح Gemini مرفوض. راجع المفتاح في الإعدادات.');
     throw new Error('الرد ما جاش. جرّب تاني.');
   }
+  async function askCompat(p, sys, user) {
+    const c = compatOf(p);
+    if (!c) throw new Error('مزوّد غير معروف');
+    const key = M.cmKey(p);
+    if (!key) throw new Error('مفيش مفتاح ' + c.name + ' على الجهاز. سجّله من إعدادات MAKHZAN AI.');
+    let last = null;
+    for (const model of (c.models || [])) {
+      const ac = new AbortController(), t = setTimeout(() => ac.abort(), 40000);
+      let r;
+      try {
+        const body = { model: model, temperature: 0.45, max_tokens: 2048, messages: [{ role: 'system', content: sys }, { role: 'user', content: user }] };
+        // موديلات gpt-oss بتفكر قبل الرد، وتفكيرها بياكل من التوكنز — بنخليه خفيف
+        if (/gpt-oss/.test(model)) body.reasoning_effort = 'low';
+        r = await fetch(c.url, {
+          method: 'POST', signal: ac.signal,
+          headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + key },
+          body: JSON.stringify(body)
+        });
+      } catch (x) {
+        clearTimeout(t);
+        last = new Error(/abort/i.test(String(x && x.name)) ? c.name + ' اتأخر في الرد. جرّب تاني.' : 'مفيش اتصال بـ ' + c.name + '.');
+        continue;
+      }
+      clearTimeout(t);
+      let raw = '';
+      try { raw = await r.text(); } catch (x) { }
+      if (!r.ok) {
+        const e2 = new Error(r.status === 401 || r.status === 403 ? c.name + ' رفض المفتاح. راجعه من الإعدادات.' : r.status === 429 ? c.name + ' مشغول دلوقتي (طلبات كتير). استنى شوية.' : c.name + ' ما ردّش (' + r.status + ').');
+        e2.status = r.status;
+        last = e2;
+        if (r.status === 401 || r.status === 403) throw e2;   // مفتاح غلط: مفيش فايدة نجرب موديل تاني
+        continue;
+      }
+      let j = null; try { j = JSON.parse(raw); } catch (x) { }
+      TRUNC = !!(j && j.choices && j.choices[0] && j.choices[0].finish_reason === 'length');
+      const txt = j && j.choices && j.choices[0] && j.choices[0].message ? String(j.choices[0].message.content || '').trim() : '';
+      if (txt) return txt;
+      last = new Error(c.name + ' رجع رد فاضي.');
+    }
+    throw last || new Error(c.name + ' ما ردّش. جرّب تاني.');
+  }
   async function askOpenAI(sys, user) {
     if (!M.okeyOk()) throw new Error('مفيش مفتاح OpenAI على الجهاز. سجّله من إعدادات MAKHZAN AI.');
     const c = new AbortController();
@@ -3231,7 +3320,7 @@
       throw new Error('مفيش اتصال بـ Claude. اتأكد من النت وجرّب تاني.');
     } finally { clearTimeout(t); }
   }
-  async function askModel(sys, user) { return M.prov() === 'claude' ? askClaude(sys, user) : M.prov() === 'openai' ? askOpenAI(sys, user) : askGemini(sys, user); }
+  async function askModel(sys, user) { const p = M.prov(); return p === 'claude' ? askClaude(sys, user) : p === 'openai' ? askOpenAI(sys, user) : compatOf(p) ? askCompat(p, sys, user) : askGemini(sys, user); }
 
   /* ================= الحالة والمحادثة ================= */
   let MSG = loadMsgs();
@@ -4276,7 +4365,14 @@
 <button class="${p === 'gemini' ? 'on' : ''}" onclick="MZAI.setProv('gemini');MZAI.settingsPage()">Gemini (ببلاش)</button>
 <button class="${p === 'openai' ? 'on' : ''}" onclick="MZAI.setProv('openai');MZAI.settingsPage()">OpenAI (بفلوس)</button>
 <button class="${p === 'claude' ? 'on' : ''}" onclick="MZAI.setProv('claude');MZAI.settingsPage()">Claude (بفلوس)</button>
+<button class="${p === 'groq' ? 'on' : ''}" onclick="MZAI.setProv('groq');MZAI.settingsPage()">Groq (مجاني)</button>
+<button class="${p === 'cerebras' ? 'on' : ''}" onclick="MZAI.setProv('cerebras');MZAI.settingsPage()">Cerebras (مجاني)</button>
 </div>
+<div class="mzai-k"><b>مفاتيح مجانية: Groq و Cerebras</b><div class="st">مفتاح مجاني من console.groq.com أو cloud.cerebras.ai — من غير بطاقة. بيشغّل موديلات قوية وسريعة ببلاش.</div>
+<input id="mzgq" type=password dir=ltr placeholder="${M.cmKey('groq') ? '•••••••• Groq متسجل' : 'gsk_…'}" autocomplete=off>
+<div class="row"><button class="mzai-btn sm" onclick="MZAI.saveCm('groq')">حفظ Groq</button><button class="mzai-btn sec sm" onclick="MZAI.clearCm('groq')">امسح</button></div>
+<input id="mzcb" type=password dir=ltr placeholder="${M.cmKey('cerebras') ? '•••••••• Cerebras متسجل' : 'csk-…'}" autocomplete=off style="margin-top:8px">
+<div class="row"><button class="mzai-btn sm" onclick="MZAI.saveCm('cerebras')">حفظ Cerebras</button><button class="mzai-btn sec sm" onclick="MZAI.clearCm('cerebras')">امسح</button></div><div id="mzcmt" class="st"></div></div>
 <div class="mzai-k"><b>مفتاح Gemini</b><div class="st">${e(gst)} — نفس مفتاح «التعرف على الصور» في حسابي، والخانة دي بتكتب في نفس المكان.</div>
 <input id="mzg" type=password dir=ltr placeholder="${gk ? '•••••••• متسجل' : 'AIza…'}" autocomplete=off>
 <div class="row"><button class="mzai-btn sm" onclick="MZAI.saveG()">حفظ</button><button class="mzai-btn sec sm" onclick="MZAI.test('gemini')">اختبر المفتاح</button><button class="mzai-btn sec sm" onclick="MZAI.clearG()">امسح</button></div><div id="mzgt" class="st"></div></div>
@@ -4300,6 +4396,13 @@
 </div>`;
     window.APP.setPage(html, 'settings');
   };
+  M.saveCm = function (p) {
+    const el = document.getElementById(p === 'groq' ? 'mzgq' : 'mzcb');
+    const v = el ? String(el.value || '').trim() : '';
+    if (v) { M.cmSet(p, v); M.setProv(p); }
+    M.settingsPage();
+  };
+  M.clearCm = function (p) { M.cmClear(p); if (M.prov() === p) M.setProv('gemini'); M.settingsPage(); };
   M.saveG = function () {
     const i = document.getElementById('mzg'); if (!i) return;
     const k = String(i.value || '').trim();
