@@ -782,9 +782,16 @@
   function docItemParts(q) {
     let t = ' ' + U.norm(prepQ(q)) + ' ';
     try { (extSites().list || []).forEach(x => { t = t.split(U.norm(x.site)).join(' '); }); } catch (e) { }
+    // «رقم الإذن 223» مش اسم صنف — بيتشال قبل أي بحث
+    t = t.replace(/(?:رقم\s*(?:ال)?(?:اذن|طلب|امر)?|(?:اذن|طلب|امر)\s*رقم)\s*[:#]?\s*\d{1,6}/g, ' ');
+    const dno = docNoInQ(q);
+    if (dno) t = t.replace(new RegExp('(^|\\s)' + dno + '(\\s|$)', 'g'), ' ');
     t = t.replace(DOC_STOP, ' ').replace(/\s+/g, ' ').trim();
     if (!t) return [];
-    return t.split(/\s+و\s+|\s*،\s*|\s*,\s*|\s*\+\s*/).map(x => x.trim()).filter(x => x.length >= 2).slice(0, 6);
+    return t.split(/\s+و\s+|\s*،\s*|\s*,\s*|\s*\+\s*/)
+      .map(x => x.trim())
+      .filter(x => x.length >= 2 && !/^\d+$/.test(x) && !/^(?:ال|في|على|من|بـ|ب)$/.test(x))
+      .slice(0, 6);
   }
   // المقاس لو اتقال («فلاتر 6 بوصة») — بيضيّق النتايج على نفس المقاس
   function sizeInQ(q) {
@@ -844,6 +851,8 @@
   function fillDraft(q) {
     try {
       if (!LASTDOC || (LASTDOC.lines || []).length) return false;
+      // v542: «إذن دخول فلاتر 6 بوصة» أمر مسودة كامل — مش بند واحد في إذن مفتوح
+      if (docIntent(q)) return false;
       const t = U.norm(String(q || ''));
       const toks = t.trim().split(/\s+/).filter(Boolean);
       const fillish = /(ضيف|اضف|حط|زود|عايز|هات)/.test(t) || /\d/.test(String(q || ''));
@@ -852,7 +861,7 @@
       if (!mt.length || mt[0].sc < 3) return false;
       const c = mt[0].c, qn = qtyInQ(q, []);
       LASTDOC.lines = [{ name: c.name, description: c.name, sn: '', pn: c.row.part_no || '', qty: qn }];
-      FILLRES = { doc: LASTDOC, text: 'حطيت ' + c.name + ' ×' + qn + ' في ' + LASTDOC.typeAr + '. راجعه واحفظ.' };
+      FILLRES = { doc: LASTDOC, text: 'تمام يا كني، حطيت ' + c.name + ' ×' + qn + ' في ' + LASTDOC.typeAr + '. راجعه واحفظ.' };
       return true;
     } catch (x) { return false; }
   }
@@ -886,16 +895,12 @@
   // v539: رقم الإذن لو كني قاله بنفسه — بناخده زي ما هو، وممنوع نستبدله بالرقم المقترح
   function docNoInQ(q) {
     const t = U.norm(String(q || ''));
-    // «رقم الإذن 500» / «إذن رقم 500» / «إذن دخول رقم 500»
-    let m = t.match(/رقم\s*(?:ال)?(?:اذن|طلب|امر)?\s*[:#]?\s*(\d{1,6})/);
-    if (m && /رقم/.test(t)) {
-      // «رقم» لازم تكون قبل الرقم على طول — مش «رقم 2 بند»
-      const before = t.slice(Math.max(0, m.index - 12), m.index + m[0].length);
-      if (/رقم\s*[:#]?\s*\d{1,6}\s*$/.test(before)) return m[1];
-    }
-    // «اعمل إذن دخول 500» — الرقم في آخر الكلام (لو بعده صنف يبقى كمية، مش رقم)
-    m = t.match(/^(?:اعمل|اعملي|افتح|جهز|اعمله|اعملها)\s*(?:لي\s*)?(?:اذن|طلب|امر)\s+(?:دخول|صرف|مرتجع|تحويل|فك|عهد[ةه])?\s*(\d{1,6})\s*$/);
-    return m ? m[1] : '';
+    // «رقم الإذن 223» · «إذن رقم 223» · «رقم 223» · «رقم الإذن: 223»
+    const m = t.match(/(?:رقم\s*(?:ال)?(?:اذن|طلب|امر)?|(?:اذن|طلب|امر)\s*رقم)\s*[:#]?\s*(\d{1,6})/);
+    if (m) return m[1];
+    // «اعمل إذن دخول 223» — الرقم في آخر الكلام (لو بعده صنف يبقى كمية، مش رقم)
+    const m2 = t.match(/^(?:اعمل|اعملي|افتح|جهز|اعمله|اعملها|عايز|عاوز|محتاج)\s*(?:لي\s*)?(?:اذن|طلب|امر)\s+(?:دخول|صرف|مرتجع|تحويل|فك|عهد[ةه])?\s*(\d{1,6})\s*$/);
+    return m2 ? m2[1] : '';
   }
   // الرقم مستخدم قبل كده لنفس النوع؟
   function docNoUsed(type, no) {
@@ -1029,9 +1034,9 @@
       for (const raw of sns) { const h = snLookup(raw); if (h) hits.push(h); else miss.push(raw); }
       if (miss.length) return { ok: false, text: 'السريال «' + miss[0] + '» مش مسجل عندي.' + snNear(q, miss[0]) };
       const type0 = docTypeFromQ(q);
-      if (!type0) return { ok: false, text: 'إذن إيه؟ صرف ولا دخول ولا مرتجع؟' };
+      if (!type0) return { ok: false, text: 'يا كني، إذن إيه؟ صرف ولا دخول ولا مرتجع؟' };
       const ms0 = matchSites(q), site0 = ms0.length ? ms0[0].site : '';
-      if ((type0 === 'extwh' || type0 === 'site') && !site0) return { ok: false, text: 'أنهي موقع بالظبط؟ ' + extSites().list.map(x => x.site).join(' · ') };
+      if ((type0 === 'extwh' || type0 === 'site') && !site0) return { ok: false, text: 'يا كني، أنهي موقع بالظبط؟ ' + extSites().list.map(x => x.site).join(' · ') };
       const q0 = qtyInQ(q, sns);
       const lines0 = hits.map(h => ({ name: h.name || h.sn, description: h.name || h.sn, sn: h.sn, pn: '', qty: q0 }));
       const loc0 = site0 ? (((U.EXWH_LOCS || []).find(l => l.ar === site0) || {}).code || '') : '';
@@ -1047,14 +1052,14 @@
     // v542: مفيش سؤال للموديل هنا — النوع والموقع والبنود كلها بتتحدد من كلامه بكود التطبيق (أسرع، ومفيش اختراع)
     const typeFromQ = docTypeFromQ(q);
     const type = typeFromQ;
-    if (!type) return { ok: false, text: 'إذن إيه؟ صرف ولا دخول ولا مرتجع؟' };
+    if (!type) return { ok: false, text: 'يا كني، إذن إيه؟ صرف ولا دخول ولا مرتجع؟' };
     if (dno) {
       const used = docNoUsed(type, dno);
-      if (used) return { ok: false, text: 'رقم ' + dno + ' مستخدم قبل كده' + docNoLine(used) + '. أحطه برقم تاني ولا أسيبه زي ما هو؟' };
+      if (used) return { ok: false, text: 'يا كني، رقم ' + dno + ' مستخدم قبل كده' + docNoLine(used) + '. أحطه برقم تاني ولا أسيبه زي ما هو؟' };
     }
     const ms = matchSites(q);
     const siteName = ms.length ? ms[0].site : '';
-    if ((type === 'extwh' || type === 'site') && !siteName) return { ok: false, text: 'أنهي موقع بالظبط؟ ' + extSites().list.map(x => x.site).join(' · ') };
+    if ((type === 'extwh' || type === 'site') && !siteName) return { ok: false, text: 'يا كني، أنهي موقع بالظبط؟ ' + extSites().list.map(x => x.site).join(' · ') };
     // بنجيب الأصناف من المخزن بنفسنا: الاسم العربي والإنجليزي والوصف
     const parts = docItemParts(q);
     const found = [], missing = [], seen = new Set();
@@ -1079,23 +1084,26 @@
     }));
     const loc = siteName ? (((U.EXWH_LOCS || []).find(l => l.ar === siteName) || {}).code || '') : '';
     const ar1 = (U.DOC_TYPES[type] || {}).ar || 'إذن';
-    const head = 'فتحتلك ' + ar1 + (dno ? ' رقم ' + dno : '') + (siteName ? ' على ' + siteName : '');
+    const head = 'تمام يا كني، فتحتلك ' + ar1 + (dno ? ' رقم ' + dno : '') + (siteName ? ' على ' + siteName : '') + '.';
     // مفيش صنف مطابق: الشاشة بتفتح برضه (هو يضيف بنفسه) وبقوله صريح إن الاسم مش في المخزن
     if (!lines.length) {
       return {
         ok: true,
         doc: { type: type, typeAr: ar1, site: siteName, loc: loc, customer: siteName, lines: [], no: dno },
-        text: head + (parts.length ? ' — مفيش صنف بالاسم ده في المخزن: ' + parts.join(' · ') + '.' : ' — قولي الأصناف والكميات.')
+        text: parts.length
+          ? ('مفيش عندي صنف بالاسم ده يا كني (' + parts.join(' · ') + '). قولي اسم تاني أو ضيفه بنفسك من الشاشة.')
+          : (head + ' قولي الأصناف والكميات وأنا أسجلها.')
       };
     }
-    const nm = found.slice(0, 3).map(h => h.c.name).join(' · ');
-    const more = found.length > 3 ? ' …' : '';
+    const nm = found.slice(0, 2).map(h => h.c.name).join(' · ');
+    const more = found.length > 2 ? ' …' : '';
     const cap = found.length > 10 ? (' · أول 10 من ' + found.length) : '';
     const miss = missing.length ? (' · مش لاقي: ' + missing.join(' · ')) : '';
+    const made = 'تمام يا كني، عملتلك ' + ar1 + (dno ? ' رقم ' + dno : '') + (siteName ? ' على ' + siteName : '') + ' فيه ';
     return {
       ok: true,
       doc: { type: type, typeAr: ar1, site: siteName, loc: loc, customer: siteName, lines: lines, no: dno },
-      text: head + ' · ' + plural(found.length, 'صنف', 'أصناف') + ': ' + nm + more + cap + miss + ' — الكمية عدّلها انت.'
+      text: made + plural(found.length, 'صنف', 'أصناف') + ': ' + nm + more + cap + miss + '. الكميات عليك تعدّلها وأنا أسجلها.'
     };
   }
 
@@ -1803,7 +1811,7 @@ ${REC.mode ? recBar() : inpBar()}
       ];
       const openVerb = /(افتح|افتحلي|وريني|روح|خدني|اعرض|عرض|وديني|يلا بينا|ادخل)/.test(t);
       if (openVerb || words.length <= 2) {
-        for (const sc of SCREENS) if (sc[0].test(t)) { A.go(sc[1]); return { text: 'فتحتلك ' + sc[2] + '.' }; }
+        for (const sc of SCREENS) if (sc[0].test(t)) { A.go(sc[1]); return { text: 'تمام يا كني، فتحتلك ' + sc[2] + '.' }; }
       }
       // ٢) استلام/صرف كمية في الخارجي
       if (/خارجي|نسر|صقر|كينيا/.test(t)) {
@@ -1814,7 +1822,7 @@ ${REC.mode ? recBar() : inpBar()}
           const it = findExt(mv[3], (mv[4] || '').trim());
           if (it) {
             A.exMoveId(it.id, dir, qn);
-            return { text: 'فتحتلك ' + (dir === 'delivery' ? 'صرف' : 'استلام') + ' ' + String(it.name_ar || it.name_en || '') + ' بكيمة ' + qn + ' — دوس حفظ.' };
+            return { text: 'تمام يا كني، فتحتلك ' + (dir === 'delivery' ? 'صرف' : 'استلام') + ' ' + String(it.name_ar || it.name_en || '') + ' بكيمة ' + qn + '. راجعها واحفظ.' };
           }
         }
       }
@@ -1822,7 +1830,7 @@ ${REC.mode ? recBar() : inpBar()}
       if (/بيانات/.test(t) && /(عدل|عدّل|غير|غيّر)/.test(t)) {
         const nm = t.replace(/(عدل|عدّل|غير|غيّر|بيانات|البيانات|معدة|المعدة|صنف|الصنف|الاسم|اسم|الرف|رف|الوصف|وصف|العدد|عدد|السيريال|سيريال)/g, ' ').trim();
         const it = findExt(nm, '');
-        if (it) { A.exItemEdit(it.id); return { text: 'فتحتلك بيانات ' + String(it.name_ar || it.name_en || '') + ' — قولي اللي يتغيّر وأنا أعدّله، والحفظ بضغطة منك.' }; }
+        if (it) { A.exItemEdit(it.id); return { text: 'تمام يا كني، فتحتلك بيانات ' + String(it.name_ar || it.name_en || '') + '. قولي اللي يتغيّر وأنا أعدّله.' }; }
       }
       // ٤) بند في الإذن المفتوح: إضافة / حذف / كمية
       const add = t.match(/(?:ضيف|اضف|حط|زود)\s+(?:بند\s+)?(\d{1,3})?\s*(.+)$/);
@@ -1830,21 +1838,21 @@ ${REC.mode ? recBar() : inpBar()}
         const mt = matchCatalog(add[2].trim(), 1);
         if (mt.length && mt[0].sc >= 3) {
           const r = A.aiLine('add', mt[0].c.name, parseInt(add[1], 10) || qtyInQ(raw, []));
-          if (r && r.ok) return { text: 'ضفت ' + mt[0].c.name + ' ×' + r.qty + ' في الإذن — راجعه واحفظ.' };
-          return { text: 'محتاج إذن مفتوح الأول — قولي «اعمل إذن دخول» وأنا أفتحه.' };
+          if (r && r.ok) return { text: 'تمام يا كني، ضفت ' + mt[0].c.name + ' ×' + r.qty + ' في الإذن. راجعه واحفظ.' };
+          return { text: 'محتاج إذن مفتوح يا كني — قولي «اعمل إذن دخول» وأنا أفتحه.' };
         }
       }
       const nameOf = v => { try { const mt = matchCatalog(v, 1); return (mt.length && mt[0].sc >= 3) ? mt[0].c.name : v; } catch (x) { return v; } };
       const del = t.match(/(?:شيل|امسح|احذف|الغي)\s+(?:بند\s+)?(.+)$/);
       if (del && !/صنف|معد[ةه]|اذن/.test(t)) {
         const r = A.aiLine('del', nameOf(del[1].trim()), 0);
-        if (r && r.ok) return { text: 'شلت ' + String(r.name || '') + ' من الإذن.' };
-        if (r && !r.ok && r.why === 'مفيش إذن مفتوح') return { text: 'مفيش إذن مفتوح دلوقتي — قولي «اعمل إذن» الأول.' };
+        if (r && r.ok) return { text: 'تمام يا كني، شلت ' + String(r.name || '') + ' من الإذن.' };
+        if (r && !r.ok && r.why === 'مفيش إذن مفتوح') return { text: 'مفيش إذن مفتوح يا كني — قولي «اعمل إذن» الأول.' };
       }
       const qm = t.match(/(?:خلي|عدل|غير)\s*(?:كمي[ةه]|عدد)\s+(.+?)\s*(?:=|تبقى|يبقى|لـ|ل|الى)?\s*(\d{1,3})\s*$/);
       if (qm) {
         const r = A.aiLine('qty', nameOf(qm[1].trim()), parseInt(qm[2], 10));
-        if (r && r.ok) return { text: 'خليت كمية ' + String(r.name || '') + ' = ' + r.qty + '.' };
+        if (r && r.ok) return { text: 'تمام يا كني، خليت كمية ' + String(r.name || '') + ' = ' + r.qty + '.' };
       }
       // ٥) فتح كارت صنف
       const op = t.match(/(?:افتح|وريني|اعرض|هات|فين|دور\s*علي|دور\s*على)\s*(?:كارت|كارت\s*صنف|صنف|معد[ةه])?\s*(.+)$/);
@@ -1853,7 +1861,7 @@ ${REC.mode ? recBar() : inpBar()}
         if (mt.length && mt[0].sc >= 3) {
           const c = mt[0].c, st = statsOf(c.row);
           A.go((c.kind === 'eq' ? '#/equip/' : '#/item/') + c.id);
-          return { text: 'فتحت كارت ' + c.name + (st ? ' — رصيده ' + st.net : '') + '.' };
+          return { text: 'تمام يا كني، فتحت كارت ' + c.name + (st ? ' — رصيده ' + st.net : '') + '.' };
         }
       }
     } catch (x) { }
@@ -1893,7 +1901,7 @@ ${REC.mode ? recBar() : inpBar()}
         }
         DOCPLAN = d;
         answer = (d.lines && d.lines.length)
-          ? 'تمم يا كني — ' + d.typeAr + (d.site ? ' على ' + d.site : '') + ' جاهز ومتعبّي (' + plural(d.lines.length, 'بند', 'بنود') + '). راجعه واحفظ.'
+          ? 'تمام يا كني، ' + d.typeAr + (d.site ? ' على ' + d.site : '') + ' جاهز ومتعبّي (' + plural(d.lines.length, 'بند', 'بنود') + '). راجعه واحفظ.'
           : 'فتحتلك ' + d.typeAr + ' — قولي الأصناف والكميات.';
       }
       // ٢أ-١) الإذن مفتوح فاضي وكلامه قصير فيه صنف/كمية = بنكمل الإذن نفسه
@@ -1914,7 +1922,7 @@ ${REC.mode ? recBar() : inpBar()}
         }
       } else if (gibberish(q)) {
         // v542: كلام مش مفهوم — بنقول له كده، ممنوع نألّف رد
-        answer = 'مش سمعت كلام واضح، جرّب تاني.';
+        answer = 'مش سمعت كلام واضح يا كني، جرّب تاني.';
       } else {
       // ٢ب) كل سؤال تاني بيروح للموديل — مفيش أي رد جاهز من الكود.
       //    اللي بيتبعت معاه: أرقام محسوبة هنا + مصدر كل رقم، والموديل ممنوع يحسب.
@@ -1944,8 +1952,8 @@ ${REC.mode ? recBar() : inpBar()}
       // لو الموديل رد برفض/صلاحيات: بنستبدله بتنفيذ حقيقي بدل ما نسيبه يضايق كني
       if (REFUSE.test(answer)) {
         answer = LASTDOC
-          ? 'أنا بعملها — ' + LASTDOC.typeAr + ' مفتوح ومتعبّي. محتاج منك الحفظ بس.'
-          : 'أنا بعملها. قولي الإذن إيه (دخول/صرف) والأصناف، وأنا أجهزه وأفتحه.';
+          ? 'تمام يا كني، ' + LASTDOC.typeAr + ' مفتوح ومتعبّي. محتاج منك الحفظ بس.'
+          : 'تمام يا كني، قولي الإذن إيه (دخول/صرف) والأصناف وأنا أجهزه.';
       }
       // ٣) مراجعة سريعة: أي رقم في الرد لازم يكون موجود في الأرقام اللي اتبعتت
       try {
@@ -1990,6 +1998,8 @@ ${REC.mode ? recBar() : inpBar()}
         }
       } catch (x) { }
     }
+    // v542: ردود التنفيذ والمسودات مفيش تحتها سطر مصدر ولا أي أرقام إحصائية
+    if (DOCPLAN || ACTR || /مش سمعت كلام واضح/.test(String(answer || ''))) src = '';
     MSG.push({ r: 'a', t: answer, ts: nowTime(), src: src, rep: rep, list: list, err: err, warn: (err ? [] : AUDIT), warnN: (err ? [] : AUDITN), doc: DOCPLAN_CARD });
     saveMsgs();
     // «اعمل إذن» = نفّذ: شاشة الإذن بتفتح على طول ومتعبّية باللي الكود عرفه. الحفظ لسه بضغطته.
