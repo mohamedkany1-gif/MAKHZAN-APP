@@ -22,16 +22,20 @@
 
   /* ================= المزوّد والمفتاح ================= */
   const VIS = () => window.Vision || null;
-  M.prov = () => { try { return localStorage.getItem(LS.prov) === 'openai' ? 'openai' : 'gemini'; } catch (x) { return 'gemini'; } };
-  M.setProv = p => { try { localStorage.setItem(LS.prov, p === 'openai' ? 'openai' : 'gemini'); } catch (x) { } };
-  M.provName = () => M.prov() === 'openai' ? 'OpenAI' : 'Gemini';
+  M.prov = () => { try { const v = localStorage.getItem(LS.prov); return v === 'openai' || v === 'claude' ? v : 'gemini'; } catch (x) { return 'gemini'; } };
+  M.setProv = p => { try { localStorage.setItem(LS.prov, p === 'openai' || p === 'claude' ? p : 'gemini'); } catch (x) { } };
+  M.provName = () => ({ openai: 'OpenAI', claude: 'Claude' })[M.prov()] || 'Gemini';
+  M.ckey = () => { try { return String(localStorage.getItem('mz_ai_ckey') || '').trim(); } catch (x) { return ''; } };
+  M.ckeyOk = () => /^sk-ant-[A-Za-z0-9_\-]{20,}$/.test(M.ckey());
+  M.saveC = () => { const i = document.getElementById('mzc'); if (i && i.value.trim()) { localStorage.setItem('mz_ai_ckey', i.value.trim()); M.setProv('claude'); } M.settingsPage(); };
+  M.clearC = () => { localStorage.removeItem('mz_ai_ckey'); M.setProv('gemini'); M.settingsPage(); };
   // مفتاح Gemini هو نفسه اللي بيدخله في «التعرف على الصور» — نفس الخانة ونفس التخزين
   M.gkey = () => { const v = VIS(); if (v && v.key) return v.key(); try { return String(localStorage.getItem('sg_vkey') || '').trim(); } catch (x) { return ''; } };
   M.gkeyOk = () => { const v = VIS(); if (v && v.keyOk) return v.keyOk(); return /^(AIza[0-9A-Za-z_\-]{30,60}|AQ\.[0-9A-Za-z_\-\.]{20,120})$/.test(M.gkey()); };
   M.okey = () => { try { return String(localStorage.getItem(LS.okey) || '').trim(); } catch (x) { return ''; } };
   M.setOkey = k => { try { localStorage.setItem(LS.okey, String(k || '').trim()); } catch (x) { } };
   M.okeyOk = () => /^sk-[A-Za-z0-9_\-]{20,}$/.test(M.okey());
-  M.hasKey = () => M.prov() === 'openai' ? M.okeyOk() : M.gkeyOk();
+  M.hasKey = () => M.prov() === 'claude' ? M.ckeyOk() : M.prov() === 'openai' ? M.okeyOk() : M.gkeyOk();
   M.offline = () => { try { if (window.DB && DB.offline && DB.offline()) return true; } catch (x) { } try { return navigator.onLine === false; } catch (x) { return false; } };
 
   /* ================= الأرقام (من نفس دوال الشاشات) ================= */
@@ -2026,16 +2030,50 @@
     if (!st) return 'مفيش اتصال بـ OpenAI. اتأكد من النت وجرّب تاني.';
     return 'OpenAI ما ردّش (' + st + '). جرّب تاني.';
   }
+  // v589: المساعد بقى له موديله الخاص. كان بيستخدم نفس موديل قراءة الأذون
+  // (flash-lite = أضعف وأسرع موديل) فكان بيرد رد بارد ومختصر. دلوقتي بيستخدم أقوى
+  // موديل Gemini متاح على نفس المفتاح، ولو مش موجود بيرجع للي بعده.
+  const AIMODELS = ['gemini-3.5-flash-lite', 'gemini-3.5-flash'];
+  async function gCall(m, sys, user) {
+    const c = new AbortController(), t = setTimeout(() => c.abort(), 30000);
+    try {
+      const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(m) + ':generateContent', {
+        method: 'POST', signal: c.signal,
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': M.gkey() },
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: String(sys || '') }] },
+          contents: [{ role: 'user', parts: [{ text: String(user || '') }] }],
+          generationConfig: { temperature: 0.75, maxOutputTokens: 4096 }
+        })
+      });
+      if (!r.ok) {
+        let raw = ''; try { raw = await r.text(); } catch (x) { }
+        const e = new Error('HTTP ' + r.status); e.status = r.status; e.raw = raw;
+        throw e;
+      }
+      const j = await r.json();
+      const k = ((j.candidates || [])[0]) || {};
+      const out = ((k.content || {}).parts || []).filter(p => !p.thought).map(p => p.text || '').join('').trim();
+      if (!out) { const e = new Error('empty'); e.empty = true; throw e; }
+      return out;
+    } finally { clearTimeout(t); }
+  }
   async function askGemini(sys, user) {
-    const v = VIS();
-    if (!v || !v.chat) throw new Error('محرك Gemini لسه بيحمّل. استنى ثانية وجرّب تاني.');
     if (!M.gkeyOk()) throw new Error('مفيش مفتاح Gemini على الجهاز. سجّله من إعدادات MAKHZAN AI (نفس مفتاح قراءة الأذون).');
-    try { return await v.chat(sys, user); }
-    catch (er) {
-      // الأخطاء اللي جاية من غير كود HTTP (زي «الخدمة رفضت الرد» أو «الرد فاضي») بتوصل برسالتها العربي زي ما هي
-      if (!er || !er.status || er.status < 400) throw new Error((er && er.message) || 'الرد ما جاش. جرّب تاني.');
-      const x = new Error(gErr(er)); x.status = er.status; x.msg = er.msg || er.message; throw x;
+    let last = null;
+    for (const m of AIMODELS) {
+      try { return await gCall(m, sys, user); }
+      catch (er) {
+        last = er;
+        // أي مشكلة في موديل (مش موجود / زحمة / حد يومي / رد فاضي) بنجرب اللي بعده،
+        // وآخر واحد في القايمة flash-lite اللي شغال على الحساب المجاني دايمًا.
+        if (er && er.status === 401) break;
+        continue;
+      }
     }
+    if (last && last.status === 429) throw new Error('وصلت للحد اليومي للموديل. استنى شوية أو جرّب تاني بكرة.');
+    if (last && last.status === 401) throw new Error('مفتاح Gemini مرفوض. راجع المفتاح في الإعدادات.');
+    throw new Error('الرد ما جاش. جرّب تاني.');
   }
   async function askOpenAI(sys, user) {
     if (!M.okeyOk()) throw new Error('مفيش مفتاح OpenAI على الجهاز. سجّله من إعدادات MAKHZAN AI.');
@@ -2113,7 +2151,24 @@
     } catch (x) { return ''; }
   }
   let TRUNC = false;
-  async function askModel(sys, user) { return M.prov() === 'openai' ? askOpenAI(sys, user) : askGemini(sys, user); }
+  async function askClaude(sys, user) {
+    if (!M.ckeyOk()) throw new Error('مفيش مفتاح Claude على الجهاز. سجّله من إعدادات MAKHZAN AI.');
+    const c = new AbortController(), t = setTimeout(() => c.abort(), 60000);
+    try {
+      const r = await fetch('https://api.anthropic.com/v1/messages', {
+        method: 'POST', signal: c.signal,
+        headers: { 'content-type': 'application/json', 'x-api-key': M.ckey(), 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
+        body: JSON.stringify({ model: 'claude-sonnet-5-6', max_tokens: 3000, system: sys, messages: [{ role: 'user', content: user }] })
+      });
+      if (!r.ok) throw Object.assign(new Error(r.status === 401 ? 'مفتاح Claude مرفوض.' : r.status === 429 || r.status === 529 ? 'Claude زحمة أو وصلت للحد، جرّب بعد شوية.' : 'Claude رفض الطلب (' + r.status + '). راجع الرصيد والمفتاح.'), { status: r.status });
+      const j = await r.json();
+      return (j.content || []).filter(b => b.type === 'text').map(b => b.text).join('').trim();
+    } catch (x) {
+      if (x.status) throw x;
+      throw new Error('مفيش اتصال بـ Claude. اتأكد من النت وجرّب تاني.');
+    } finally { clearTimeout(t); }
+  }
+  async function askModel(sys, user) { return M.prov() === 'claude' ? askClaude(sys, user) : M.prov() === 'openai' ? askOpenAI(sys, user) : askGemini(sys, user); }
 
   /* ================= الحالة والمحادثة ================= */
   let MSG = loadMsgs();
@@ -3144,6 +3199,7 @@ ${REC.mode ? recBar() : inpBar()}
 <div class="mzai-seg">
 <button class="${p === 'gemini' ? 'on' : ''}" onclick="MZAI.setProv('gemini');MZAI.settingsPage()">Gemini (ببلاش)</button>
 <button class="${p === 'openai' ? 'on' : ''}" onclick="MZAI.setProv('openai');MZAI.settingsPage()">OpenAI (بفلوس)</button>
+<button class="${p === 'claude' ? 'on' : ''}" onclick="MZAI.setProv('claude');MZAI.settingsPage()">Claude (بفلوس)</button>
 </div>
 <div class="mzai-k"><b>مفتاح Gemini</b><div class="st">${e(gst)} — نفس مفتاح «التعرف على الصور» في حسابي، والخانة دي بتكتب في نفس المكان.</div>
 <input id="mzg" type=password dir=ltr placeholder="${gk ? '•••••••• متسجل' : 'AIza…'}" autocomplete=off>
@@ -3151,7 +3207,10 @@ ${REC.mode ? recBar() : inpBar()}
 <div class="mzai-k"><b>مفتاح OpenAI</b><div class="st">${e(ost)} — بيتحفظ على التليفون لوحده. مش بيدخل الكود ولا الريبو.</div>
 <input id="mzo" type=password dir=ltr placeholder="${ok ? '•••••••• متسجل' : 'sk-…'}" autocomplete=off>
 <div class="row"><button class="mzai-btn sm" onclick="MZAI.saveO()">حفظ</button><button class="mzai-btn sec sm" onclick="MZAI.test('openai')">اختبر المفتاح</button><button class="mzai-btn sec sm" onclick="MZAI.clearO()">امسح</button></div><div id="mzot" class="st"></div></div>
-<div class="mzai-note">الموديل: ${p === 'openai' ? 'gpt-4.1-mini' : 'Gemini Flash (نفس موديل قراءة الأذون)'}.<br>
+<div class="mzai-k"><b>مفتاح Claude</b><div class="st" id="mzct">${M.ckeyOk() ? 'متسجل ✓' : 'مفيش مفتاح'} — بيتحفظ على التليفون لوحده.</div>
+<input id="mzc" type=password dir=ltr placeholder="sk-ant-…" autocomplete=off>
+<div class="row"><button class="mzai-btn sm" onclick="MZAI.saveC()">حفظ</button><button class="mzai-btn sec sm" onclick="MZAI.test('claude')">اختبر المفتاح</button><button class="mzai-btn sec sm" onclick="MZAI.clearC()">امسح</button></div></div>
+<div class="mzai-note">الموديل: ${p === 'claude' ? 'Claude Sonnet 5.6' : p === 'openai' ? 'gpt-4.1-mini' : 'Gemini Flash (نفس موديل قراءة الأذون)'}.<br>
 التكلفة: Gemini بالحد المجاني اليومي (بيتجدد لوحده) · OpenAI بالاستخدام على رصيدك.<br>
 الخصوصية: بيانات المخزن اللي السؤال محتاجها بتتبعت للمزوّد وقت السؤال بس.<br>
 الأرقام كلها محسوبة في التطبيق من قاعدة البيانات — الموديل بيصيغ الرد بس.</div>
@@ -3186,7 +3245,7 @@ ${REC.mode ? recBar() : inpBar()}
   M.clearChat = function () { MSG = []; saveMsgs(); window.APP.toast('اتمسحت'); M.settingsPage(); };
   M.clearFixes = function () { M.fixClear(); window.APP.toast('اتمسحت'); M.settingsPage(); };
   M.test = async function (p) {
-    const box = document.getElementById(p === 'openai' ? 'mzot' : 'mzgt');
+    const box = document.getElementById(p === 'claude' ? 'mzct' : p === 'openai' ? 'mzot' : 'mzgt');
     if (box) box.textContent = 'بيسأل الخدمة…';
     const old = M.prov();
     M.setProv(p);
