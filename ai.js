@@ -29,6 +29,7 @@
   M.ckeyOk = () => /^sk-ant-[A-Za-z0-9_\-]{20,}$/.test(M.ckey());
   M.saveC = () => { const i = document.getElementById('mzc'); if (i && i.value.trim()) { localStorage.setItem('mz_ai_ckey', i.value.trim()); M.setProv('claude'); } M.settingsPage(); };
   M.clearC = () => { localStorage.removeItem('mz_ai_ckey'); M.setProv('gemini'); M.settingsPage(); };
+  M.ltmWipe = () => { M.ltmClear(); M.settingsPage(); };
   // مفتاح Gemini هو نفسه اللي بيدخله في «التعرف على الصور» — نفس الخانة ونفس التخزين
   M.gkey = () => { const v = VIS(); if (v && v.key) return v.key(); try { return String(localStorage.getItem('sg_vkey') || '').trim(); } catch (x) { return ''; } };
   M.gkeyOk = () => { const v = VIS(); if (v && v.keyOk) return v.keyOk(); return /^(AIza[0-9A-Za-z_\-]{30,60}|AQ\.[0-9A-Za-z_\-\.]{20,120})$/.test(M.gkey()); };
@@ -1297,6 +1298,14 @@
     'الطول على قد السؤال. ممنوع «بالتأكيد» و«بناءً على البيانات» و«يسعدني» و«لا تتردد».',
     'ممنوع تقول إنك نفّذت إجراء جوه التطبيق. وممنوع تذكر أي رقم عن المخزن من غير أداة — لو محتاج رقم قول «خليني أشوف البيانات».',
     'ممنوع توعد: ممنوع «ثواني أفتحلك» أو «حالا» أو «هعملك» — يا إما تنفّذ بالأداة في نفس الرد، يا إما تقول بصراحة إنك مش قادر تفتح الشاشة دي.',
+    'لو قلت إنك فتحت شاشة أو كارت وقلك «مش ظاهر»، متسألوش «تقصد إيه» — قوله اسم اللي فتحته وإنه كان مستخبي تحت المساعد.',
+    'اتكلم زيه بالظبط: جملة أو اتنين، من غير مقدمات، وابدأ بالسبب أو الإجابة على طول.',
+    '',
+    'أمثلة على الأسلوب (اتعلم منه، متكررش نفس الجمل):',
+    'كني: الرصيد ده صح؟ -> انت: لأ، الرصيد اللي على الشاشة قديم. الصح هو اللي في الكارت اللي فتحته لك.',
+    'كني: ايه رايك نعمل اذن صرف بكره؟ -> انت: تمام، بس الأفضل تعمله النهاردة قبل ما الحركة تتلخبط. تحب أجهزه لك؟',
+    'كني: انت غبي -> انت: معاك حق في اللي حصل. السبب كذا، واتصلح.',
+    'كني: ازاي اشوف حركات الصنف ده؟ -> انت: من كارت الصنف، تحت خالص زرار سجل الحركات.',
     'اكتب كلام عادي بس. ممنوع JSON في الدردشة.'
   ].join('\n');
 
@@ -2498,10 +2507,36 @@
     return /مخزن|صنف|اصناف|رصيد|ارصده|اذن|اذون|عهد|معد|صرف|استلام|دخول|خارجي|موقع|سريال|جرد|حرك|تقرير|ناقص|نواقص|مورد|فلانش|صمام|مضخ|موتور|قطعه|قطعة|شحنه|شحنة|طلبيه|طلبية|بند|بنود|رف|رفوف|كميه|كمية|اقسام|أقسام|إعدادات|اعدادات|باركود|حسابي/.test(t);
   }
 
+  /* ===== v611: ذاكرة طويلة — المساعد بيكتب لنفسه ملاحظات عن كني وشغله ===== */
+  const LTMK = 'mz_ai_ltm';
+  function ltmGet() {
+    try { const o = JSON.parse(localStorage.getItem(LTMK) || '{}'); return String(o.t || '').slice(0, 1400); } catch (x) { return ''; }
+  }
+  function ltmSet(t) {
+    try { localStorage.setItem(LTMK, JSON.stringify({ t: String(t || '').slice(0, 1400), at: Date.now() })); } catch (x) { }
+  }
+  M.ltmGet = ltmGet;
+  M.ltmClear = function () { try { localStorage.removeItem(LTMK); } catch (x) { } };
+  let LTMN = 0;
+  // كل ٥ ردود: يقرا آخر المحادثة ويكتب/يحدّث ملاحظاته. بيشتغل في الخلفية — مش بيأخر الرد.
+  function ltmMaybe() {
+    try {
+      LTMN++;
+      if (LTMN % 5 !== 0) return;
+      const lines = MSG.slice(-26).filter(m => m && m.t).map(m => (m.r === 'u' ? 'كني: ' : 'أنا: ') + String(m.t).replace(/\s+/g, ' ').slice(0, 260)).join('\n');
+      if (!lines) return;
+      const old = ltmGet();
+      askModel(
+        'انت بتكتب ملاحظات لنفسك عن كني (صاحب التطبيق) عشان تفتكرها بعدين. اكتب ٦ ل ١٠ سطور قصيرة: هو بيشتغل في إيه، طبعه، إيه اللي بيكرهه، حاجات ثابتة في شغله، ومواضيع لسه مفتوحة. من غير أي مقدمات ولا شرح — سطور بس.',
+        (old ? 'ملاحظاتك القديمة:\n' + old + '\n\n' : '') + 'آخر الكلام بينكم:\n' + lines + '\n\nحدّث الملاحظات: شيل اللي بقى غلط، وضيف الجديد.'
+      ).then(t => { const v = String(t || '').trim(); if (v.length > 20) ltmSet(v); }).catch(() => { });
+    } catch (x) { }
+  }
   async function aiRun(q, create) {
     const t0 = Date.now();
     const ctx = convCtx(), fx = fixCtx();
-    let head = (ctx ? 'آخر الرسائل (سياق — مش بيانات):\n' + ctx + '\n\n' : '')
+    let head = (ltmGet() ? 'اللي فاكره عن كني (ملاحظاتك إنت):\n' + ltmGet() + '\n\n' : '')
+      + (ctx ? 'آخر الرسائل (سياق — مش بيانات):\n' + ctx + '\n\n' : '')
       + (fx ? 'تصحيحات كني السابقة (اعتمد عليها):\n' + fx + '\n\n' : '')
       + 'سؤال كني:\n' + q;
     // كلمة أو اتنين: بنبعت آخر موضوع عشان يكمّل عليه بدل ما يسأل «تقصد إيه»
@@ -2534,7 +2569,7 @@
       // v603: أفعال أمر قصيرة («افتح»، «وريني»، «كمّل») عمرها ما تكون دردشة عادية
       const impVerb = toks.length <= 2 && /^(افتح|افتحه|افتحي|اقفل|اقفله|روح|وريني|ورينى|كمّل|كمل|اعمل|اعملي|ضيف|امسح|صرف|استلم|سجل|احفظ|نفّذ|نفذ)$/.test(first);
       if (!create && !whQ(q) && !shortFollow && !shortYes && !impVerb) {
-        const answer = await askModel(CHAT_SYS, q);
+        const answer = await askModel(CHAT_SYS, (ltmGet() ? 'اللي فاكره عن كني:\n' + ltmGet() + '\n\n' : '') + q);
         const clean = String(answer || '').trim();
         if (clean) return { answer: clean, facts: '', calls: 1, tools: 0, ms: Date.now() - t0 };
       }
@@ -2614,9 +2649,10 @@
   // v589: المساعد بقى له موديله الخاص. كان بيستخدم نفس موديل قراءة الأذون
   // (flash-lite = أضعف وأسرع موديل) فكان بيرد رد بارد ومختصر. دلوقتي بيستخدم أقوى
   // موديل Gemini متاح على نفس المفتاح، ولو مش موجود بيرجع للي بعده.
-  const AIMODELS = ['gemini-3.5-flash-lite', 'gemini-3.5-flash'];
-  async function gCall(m, sys, user) {
-    const c = new AbortController(), t = setTimeout(() => c.abort(), 30000);
+  // v610: الموديل الأقوى الأول (مخ أكبر)، والأسرع كاحتياطي لو اتأخر أو رفض.
+  const AIMODELS = ['gemini-3.5-flash', 'gemini-3.5-flash-lite'];
+  async function gCall(m, sys, user, ms) {
+    const c = new AbortController(), t = setTimeout(() => c.abort(), ms || 30000);
     try {
       const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(m) + ':generateContent', {
         method: 'POST', signal: c.signal,
@@ -2643,7 +2679,7 @@
     if (!M.gkeyOk()) throw new Error('مفيش مفتاح Gemini على الجهاز. سجّله من إعدادات MAKHZAN AI (نفس مفتاح قراءة الأذون).');
     let last = null;
     for (const m of AIMODELS) {
-      try { return await gCall(m, sys, user); }
+      try { return await gCall(m, sys, user, /lite/.test(m) ? 20000 : 12000); }
       catch (er) {
         last = er;
         // أي مشكلة في موديل (مش موجود / زحمة / حد يومي / رد فاضي) بنجرب اللي بعده،
@@ -2779,17 +2815,17 @@
 .mzai-on.off{background:#B45309;box-shadow:0 0 0 3px rgba(180,83,9,.12)}
 .mzai-gear{margin-inline-start:0;flex:none;width:38px;height:38px;border:1px solid #EFE7D5;background:#fff;border-radius:12px;color:#0F1B2D;display:flex;align-items:center;justify-content:center;box-shadow:0 2px 6px rgba(15,27,45,.05)}
 .mzai-gear svg{width:18px;height:18px}
-.mzai-msgs{flex:1;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch;padding:16px 16px 6px;display:flex;flex-direction:column;gap:13px;direction:rtl;scrollbar-width:none}
+.mzai-msgs{flex:1;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch;padding:10px 12px 4px;display:flex;flex-direction:column;gap:6px;direction:rtl;scrollbar-width:none}
 .mzai-msgs::-webkit-scrollbar{width:0;height:0;display:none}
 .mzai-sp{flex:1 1 auto;min-height:0}
 .mzai-a{align-self:flex-end;display:flex;gap:8px;align-items:flex-start;max-width:90%;direction:rtl}
-.mzai-av{width:28px;height:28px;border-radius:9px;background:#0F1B2D;color:#F59E0B;display:flex;align-items:center;justify-content:center;flex:none;margin-top:2px}
+.mzai-av{width:24px;height:24px;border-radius:8px;background:#0F1B2D;color:#F59E0B;display:flex;align-items:center;justify-content:center;flex:none;margin-top:1px}
 .mzai-av svg{width:15px;height:15px}
-.mzai-bub{font-size:14.5px;line-height:1.85;padding:12px 15px 10px;border-radius:20px;min-width:0;max-width:100%}
+.mzai-bub{font-size:14.5px;line-height:1.6;padding:8px 12px 6px;border-radius:18px;min-width:0;max-width:100%}
 .mzai-a .mzai-bub{background:#fff;color:#0F1B2D;border:1px solid #F1EADA;border-radius:20px 20px 20px 7px;box-shadow:0 4px 14px rgba(15,27,45,.055)}
-.mzai-u{align-self:flex-start;max-width:82%;direction:rtl;background:#0F1B2D;color:#fff;border-radius:20px 20px 7px 20px;padding:12px 15px 10px;font-size:14.5px;line-height:1.8;box-shadow:0 6px 16px rgba(15,27,45,.16)}
+.mzai-u{align-self:flex-start;max-width:82%;direction:rtl;background:#0F1B2D;color:#fff;border-radius:18px 18px 6px 18px;padding:8px 12px 6px;font-size:14.5px;line-height:1.55;box-shadow:0 4px 12px rgba(15,27,45,.14)}
 .mzai-u .mzai-vc{font-size:11px;color:#AEB9CC;margin-inline-end:5px}
-.mzai-time{display:block;font-size:10.5px;font-weight:600;margin-top:7px;color:#9AA6B2}
+.mzai-time{display:block;font-size:10px;font-weight:600;margin-top:3px;color:#9AA6B2}
 .mzai-u .mzai-time{color:#AEB9CC;text-align:left}
 .mzai-a .mzai-li{display:flex;gap:7px;font-size:13.5px;line-height:1.75;color:#0F1B2D;padding-top:7px;margin-top:7px;border-top:1px solid #F4EEE0}
 .mzai-a .mzai-li i{color:#B45309;font-style:normal;flex:none;font-size:11px;line-height:1.9}
@@ -2927,11 +2963,11 @@
     }
     let wrn = (m.warn && m.warn.length) ? `<div class="mzai-warn">الرقم ده مش من بيانات المخزن: ${e(m.warn.join(' · '))}</div>` : '';
     if (m.warnN && m.warnN.length) wrn += `<div class="mzai-warn">الاسم ده مش من أصنافك: ${e(m.warnN.join(' · '))}</div>`;
-    const lst = (m.list && m.list.length) ? `<div class="mzai-list">${m.list.map(x => `<div class="mzai-item" onclick="A.go('${x.kind === 'eq' ? '#/equip/' : '#/item/'}${e(x.id)}')"><span class="mzai-th">${thumb(x)}</span><span class="mzai-it"><b>${e(x.name)}</b><span>الرصيد <bdi dir="ltr">${e(String(x.net))}</bdi>${x.moved ? '' : ' · مفيش حركة داخلة'}</span></span><span class="mzai-bdg${x.net < 0 ? ' am' : ''}">${x.net < 0 ? 'تحت الصفر' : 'صفر'}</span></div>`).join('')}</div>` : '';
+    const lst = (m.list && m.list.length) ? `<div class="mzai-list">${m.list.map(x => `<div class="mzai-item" onclick="MZAI.nav('${x.kind === 'eq' ? '#/equip/' : '#/item/'}${e(x.id)}')"><span class="mzai-th">${thumb(x)}</span><span class="mzai-it"><b>${e(x.name)}</b><span>الرصيد <bdi dir="ltr">${e(String(x.net))}</bdi>${x.moved ? '' : ' · مفيش حركة داخلة'}</span></span><span class="mzai-bdg${x.net < 0 ? ' am' : ''}">${x.net < 0 ? 'تحت الصفر' : 'صفر'}</span></div>`).join('')}</div>` : '';
     const rep = m.rep ? reportCard(m.rep) : '';
     const dc = m.doc ? docCard(m.doc, idx) : '';
     const foot = m.err
-      ? `<div class="row" style="margin-top:8px"><button class="mzai-btn sec sm" onclick="MZAI.retry()">جرّب تاني</button><button class="mzai-btn sec sm" onclick="A.go('#/ai/settings')">الإعدادات</button></div>`
+      ? `<div class="row" style="margin-top:8px"><button class="mzai-btn sec sm" onclick="MZAI.retry()">جرّب تاني</button><button class="mzai-btn sec sm" onclick="MZAI.nav('#/ai/settings')">الإعدادات</button></div>`
       : (m.brief ? '' : `<div style="margin-top:6px"><span onclick="MZAI.fixOpen(${idx})" style="font-size:10.5px;color:#B9B2A2;text-decoration:underline;cursor:pointer">صحّح</span></div>`);
     return `<div class="mzai-a${m.err ? ' mzai-err' : ''}">${av}<div class="mzai-bub">${body}${lst}${rep}${dc}${wrn}<span class="mzai-time">${e(m.ts || '')}</span>${foot}</div></div>`;
   }
@@ -2978,11 +3014,11 @@
     if (r.kind === 'site') {
       return `<div class="mzai-rep"><h4>${e(r.title)}</h4><div class="sub">${e(r.sub)}</div>
 <div class="g">${g(r.a, r.aL)}${g(r.b, r.bL, 'i')}${g(r.c, r.cL, 'o')}</div>
-<div class="b"><button class="mzai-btn" onclick="A.go('${r.href}')">افتح الموقع</button><button class="mzai-btn sec" onclick="A.go('#/ext')">المخازن الخارجية</button></div></div>`;
+<div class="b"><button class="mzai-btn" onclick="MZAI.nav('${r.href}')">افتح الموقع</button><button class="mzai-btn sec" onclick="MZAI.nav('#/ext')">المخازن الخارجية</button></div></div>`;
     }
     return `<div class="mzai-rep"><h4>${e(r.title)}</h4><div class="sub">${e(r.sub)}</div>
 <div class="g">${g(r.net, 'الرصيد')}${g(r.out, 'خارج', 'o')}${g(r.inn, 'داخل', 'i')}</div>
-<div class="b"><button class="mzai-btn" onclick="A.go('${r.itemHref}')">كارت الصنف</button><button class="mzai-btn sec" onclick="A.go('#/report')">سجل الحركات</button></div></div>`;
+<div class="b"><button class="mzai-btn" onclick="MZAI.nav('${r.itemHref}')">كارت الصنف</button><button class="mzai-btn sec" onclick="MZAI.nav('#/report')">سجل الحركات</button></div></div>`;
   }
 
   // أول فتحة: ترحيب قصير + أرقام حقيقية من المخزن. مفيش اقتراحات جاهزة ولا كروت قوالب.
@@ -3006,7 +3042,7 @@
     const ready = dataReady();
     let body = '';
     if (M.offline()) body += `<div class="mzai-setup"><b>مفيش نت دلوقتي</b><p>MAKHZAN AI محتاج إنترنت وقت السؤال بس (الموديل سحابي). بيانات المخزن بتتقرا من على التليفون عادي، والشاشة هتشتغل أول ما النت يرجع.</p></div>`;
-    if (!keyOk) body += `<div class="mzai-setup"><b>محتاج مفتاح ${prov} الأول</b><p>${M.prov() === 'openai' ? 'مفتاح OpenAI بيتحفظ على تليفونك لوحده، ومش بيدخل الكود ولا الريبو.' : 'Gemini مجاني وبيشتغل بنفس مفتاح «التعرف على الصور». حطه مرة واحدة على تليفونك.'}</p><button class="mzai-btn" onclick="A.go('#/ai/settings')">افتح الإعدادات وحط المفتاح</button></div>`;
+    if (!keyOk) body += `<div class="mzai-setup"><b>محتاج مفتاح ${prov} الأول</b><p>${M.prov() === 'openai' ? 'مفتاح OpenAI بيتحفظ على تليفونك لوحده، ومش بيدخل الكود ولا الريبو.' : 'Gemini مجاني وبيشتغل بنفس مفتاح «التعرف على الصور». حطه مرة واحدة على تليفونك.'}</p><button class="mzai-btn" onclick="MZAI.nav('#/ai/settings')">افتح الإعدادات وحط المفتاح</button></div>`;
     if (keyOk && !ready) body += `<div class="mzai-setup"><b>${LOADING ? 'بيحمّل بيانات المخزن…' : 'بيانات المخزن لسه ما وصلتش'}</b><p>${LOADING ? 'بقرا المخزن والمخازن الخارجية من التطبيق. استنى لحظة.' : 'مقدرتش أقرا بيانات المخزن. هحاول تاني لوحدي — أو اكتب سؤالك وأنا أستنى البيانات الأول.'}</p></div>`;
     if (!MSG.length && ready) body += welcomeBlock();
     body += '<div class="mzai-sp"></div>';
@@ -3016,7 +3052,7 @@
     // v597: نفس المحتوى بيترسم في مكانين — الشاشة القديمة (لو اتفتحت بالرابط) أو البانل العائم
     const mzHd = `<div class="mzai-hd"><div class="mzai-logo">${IC.spark}</div>
 <div class="mzai-tt"><h1>MAKHZAN AI</h1><span><i class="mzai-on${M.offline() ? ' off' : ''}"></i>${M.offline() ? 'مفيش نت دلوقتي' : 'مساعد المخزن · متصل'}</span></div>
-<button class="mzai-gear" onclick="A.go('#/ai/settings')" aria-label="إعدادات">${IC.gear}</button></div>`;
+<button class="mzai-gear" onclick="MZAI.nav('#/ai/settings')" aria-label="إعدادات">${IC.gear}</button></div>`;
     const mzBar = REC.mode ? recBar() : inpBar();
     const html = `<div class="mzai">${mzHd}<div class="mzai-msgs" id="mzai-msgs">${body}</div>${mzBar}</div>`;
     // الكتابة مش بتضيع مع أي إعادة رسم: بناخد النص والتركيز قبل الرسم ونرجّعهم بعده
@@ -3317,10 +3353,10 @@
       if (shm) {
         const want = U.norm(shm[1]);
         const code = Object.keys(shfMap()).find(k => U.norm(k) === want) || '';
-        if (code) { A.go('#/shelf/' + encodeURIComponent(code)); return { text: 'تمام يا كني، فتحتلك رف ' + code + '.' }; }
+        if (code) { M.nav('#/shelf/' + encodeURIComponent(code)); return { text: 'تمام يا كني، فتحتلك رف ' + code + '.' }; }
       }
       if (openVerb || words.length <= 2) {
-        for (const sc of SCREENS) if (sc[0].test(t)) { A.go(sc[1]); return { text: 'تمام يا كني، فتحتلك ' + sc[2] + '.' }; }
+        for (const sc of SCREENS) if (sc[0].test(t)) { M.nav(sc[1]); return { text: 'تمام يا كني، فتحتلك ' + sc[2] + '.' }; }
       }
       // ٢) استلام/صرف كمية في الخارجي
       if (/خارجي|نسر|صقر|كينيا/.test(t)) {
@@ -3369,7 +3405,7 @@
         const mt = matchCatalog(op[1], 1);
         if (mt.length && mt[0].sc >= 3) {
           const c = mt[0].c, st = statsOf(c.row);
-          A.go((c.kind === 'eq' ? '#/equip/' : '#/item/') + c.id);
+          M.nav((c.kind === 'eq' ? '#/equip/' : '#/item/') + c.id);
           return { text: 'تمام يا كني، فتحت كارت ' + c.name + (st ? ' — رصيده ' + st.net : '') + '.' };
         }
       }
@@ -3475,7 +3511,7 @@
       // سؤال توضيح من askUser بيتعرض زي ما هو (مفيش قص لسؤال واحد)
       answer = rr.ask ? String(answer || '').trim() : shapeAnswer(answer, q);
       if (PENDDOC) { DOCPLAN = PENDDOC; PENDDOC = null; }
-      if (PENDOPEN) { const op = PENDOPEN; PENDOPEN = null; try { A.go('#/doc/' + op.id); } catch (x) { } }
+      if (PENDOPEN) { const op = PENDOPEN; PENDOPEN = null; try { M.nav('#/doc/' + op.id); } catch (x) { } }
       return rr;
     };
     try {
@@ -3504,7 +3540,7 @@
           if (rep) {
             answer = rep; facts = JSON.stringify(res);
             if (PENDDOC) { DOCPLAN = PENDDOC; PENDDOC = null; }
-            if (PENDOPEN) { const op = PENDOPEN; PENDOPEN = null; try { A.go('#/doc/' + op.id); } catch (x) { } }
+            if (PENDOPEN) { const op = PENDOPEN; PENDOPEN = null; try { M.nav('#/doc/' + op.id); } catch (x) { } }
           }
         }
       }
@@ -3518,7 +3554,7 @@
         if (rep) {
           answer = rep; facts = JSON.stringify(res);
           if (PENDDOC) { DOCPLAN = PENDDOC; PENDDOC = null; }
-          if (PENDOPEN) { const op = PENDOPEN; PENDOPEN = null; try { A.go('#/doc/' + op.id); } catch (x) { } }
+          if (PENDOPEN) { const op = PENDOPEN; PENDOPEN = null; try { M.nav('#/doc/' + op.id); } catch (x) { } }
         }
       }
       // v561: جواب سؤال التوضيح بعد أمر إذن برقم — بيكمّل نفس المسودة
@@ -3536,7 +3572,7 @@
         if (rep) {
           answer = rep; facts = JSON.stringify(res);
           if (PENDDOC) { DOCPLAN = PENDDOC; PENDDOC = null; }
-          if (PENDOPEN) { const op = PENDOPEN; PENDOPEN = null; try { A.go('#/doc/' + op.id); } catch (x) { } }
+          if (PENDOPEN) { const op = PENDOPEN; PENDOPEN = null; try { M.nav('#/doc/' + op.id); } catch (x) { } }
         }
       }
       // v561: أمر إذن برقم («اعمل/افتح إذن رقم 500») = تنفيذ حتمي بالكود، من غير أي نداء
@@ -3556,7 +3592,7 @@
           if (res.need === 'clarify' || res.need === 'qty' || res.need === 'site') PENDNO = { no: String(res.doc_no || dc.no || ''), at: Date.now() };
           if (dc.kind === 'open' && res && res.found === 0) PENDNO = { no: dc.no, at: Date.now() };
           if (PENDDOC) { DOCPLAN = PENDDOC; PENDDOC = null; }
-          if (PENDOPEN) { const op = PENDOPEN; PENDOPEN = null; try { A.go('#/doc/' + op.id); } catch (x) { } }
+          if (PENDOPEN) { const op = PENDOPEN; PENDOPEN = null; try { M.nav('#/doc/' + op.id); } catch (x) { } }
         }
       }
       // v571: أي سؤال توضيح اتفتح من الكود بيسلّح الرقم، فأي رد بعده بيكمّل نفس المسودة
@@ -3641,6 +3677,7 @@
     if (DOCPLAN || ACTR || /مش واضح قصدك/.test(String(answer || ''))) src = '';
     MSG.push({ r: 'a', t: answer, ts: nowTime(), src: src, rep: rep, list: list, err: err, warn: (err ? [] : AUDIT), warnN: (err ? [] : AUDITN), doc: DOCPLAN_CARD, clar: isDocClar(answer) });
     saveMsgs();
+    try { if (!err) ltmMaybe(); } catch (x) { }
     // «اعمل إذن» = نفّذ: شاشة الإذن بتفتح على طول ومتعبّية باللي الكود عرفه. الحفظ لسه بضغطته.
     if (DOCPLAN) {
       LASTDOC = DOCPLAN;
@@ -3796,6 +3833,7 @@
 <div class="mzai-k"><b>مفتاح Gemini</b><div class="st">${e(gst)} — نفس مفتاح «التعرف على الصور» في حسابي، والخانة دي بتكتب في نفس المكان.</div>
 <input id="mzg" type=password dir=ltr placeholder="${gk ? '•••••••• متسجل' : 'AIza…'}" autocomplete=off>
 <div class="row"><button class="mzai-btn sm" onclick="MZAI.saveG()">حفظ</button><button class="mzai-btn sec sm" onclick="MZAI.test('gemini')">اختبر المفتاح</button><button class="mzai-btn sec sm" onclick="MZAI.clearG()">امسح</button></div><div id="mzgt" class="st"></div></div>
+<div class="mzai-k"><b>ذاكرة المساعد عنك</b><div class="st" id="mzlt">${e(ltmGet() ? ltmGet().slice(0, 400) : 'لسه مفيش حاجة — بتتكتب لوحدها بعد كل كام رسالة.')}</div><div class="row"><button class="mzai-btn sec sm" onclick="MZAI.ltmWipe()">امسح الذاكرة</button></div></div>
 <div class="mzai-k"><b>مفتاح OpenAI</b><div class="st">${e(ost)} — بيتحفظ على التليفون لوحده. مش بيدخل الكود ولا الريبو.</div>
 <input id="mzo" type=password dir=ltr placeholder="${ok ? '•••••••• متسجل' : 'sk-…'}" autocomplete=off>
 <div class="row"><button class="mzai-btn sm" onclick="MZAI.saveO()">حفظ</button><button class="mzai-btn sec sm" onclick="MZAI.test('openai')">اختبر المفتاح</button><button class="mzai-btn sec sm" onclick="MZAI.clearO()">امسح</button></div><div id="mzot" class="st"></div></div>
@@ -3865,7 +3903,8 @@
   const flSetOn = v => { try { v ? localStorage.setItem(FLA, '1') : localStorage.removeItem(FLA); } catch (x) { } };
   const FL = { on: flOn(), mode: 'bubble', last: 'panel', bx: null, by: null, px: null, py: null, drag: null, scroll: 0 };
   let FL_BACK = '#/home';
-  const flOpen = () => !!(FL.on && FL.mode !== 'bubble');
+  // v608: كني طلب إلغاء الزرار العائم خالص — المساعد بقى شاشة عادية من «حسابي»
+  const flOpen = () => false;
   const FI = {
     x: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>',
     exp: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4H4v5"/><path d="M15 4h5v5"/><path d="M15 20h5v-5"/><path d="M9 20H4v-5"/></svg>',
@@ -3898,6 +3937,15 @@
 #mzf.full .mzai-inp{margin:4px 16px calc(12px + var(--nbh,0px))}
 `;
 
+  // v609: تنظيف أي بقايا من المساعد العائم القديم (زرار أو سلة) أول ما التطبيق يفتح
+  (function flClean() {
+    try {
+      ['mzf', 'mzf-trash', 'mzf-css', 'mzf-fab', 'mzf-panel'].forEach(function (id) {
+        const el = document.getElementById(id); if (el) el.remove();
+      });
+      try { flSetOn(false); } catch (x) { }
+    } catch (x) { }
+  })();
   (function flLoad() {
     try {
       const o = JSON.parse(localStorage.getItem(FLK) || '{}') || {};
@@ -3981,12 +4029,7 @@
       (document.body || document.documentElement).appendChild(r);
       flBind(r);
     }
-    if (!document.getElementById('mzf-trash')) {
-      const t = document.createElement('div');
-      t.id = 'mzf-trash'; t.className = 'mzf-trash';
-      t.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16"/><path d="M9 7V5h6v2"/><path d="M6 7l1 13h10l1-13"/><path d="M10 11v5M14 11v5"/></svg>';
-      (document.body || document.documentElement).appendChild(t);
-    }
+    // v609: سلة الحذف اتشالت خالص — كانت بتتعمل بره #mzf فتطلع أيقونة سلة عملاقة في الشاشة
     return r;
   }
   // v604: سلة زي فيسبوك — تسحب الزرار عليها وتسيبه يشيله خالص
@@ -4083,12 +4126,13 @@
       } catch (y) { }
     }
   }
-  M.flOpen = function (mode) {
-    try { flSetOn(true); } catch (x) { }
-    const want = (mode === 'full' || mode === 'panel') ? mode : (FL.last === 'full' ? 'full' : 'panel');
-    FL.on = true; FL.mode = want; FL.last = want;
-    flSave();
-    flSafeChat();
+  M.flOpen = function () {
+    // v608: مفيش عائم خلاص — بيفتح شاشة المساعد العادية جوه التطبيق
+    try { flSetOn(false); } catch (x) { }
+    FL.on = false; FL.mode = 'bubble';
+    try { const r = document.getElementById('mzf'); if (r) r.remove(); } catch (x) { }
+    try { flTrashShow(false); } catch (x) { }
+    try { A.go('#/ai'); } catch (x) { }
   };
   // تصغير لأصغر حاجة: زرار في نفس مكانه — الرسايل بتفضل زي ما هي
   // v605: الإغلاق بيخفي المساعد خالص — مفيش زرار فاضل في الشاشات.
@@ -4107,6 +4151,18 @@
     FL.last = FL.mode;
     flSave();
     flSafeChat();
+  };
+  // v607: لو المساعد العائم مفتوح وطلب فتح شاشة أو كارت، البانل بيقفل نفسه لزرار صغير
+  // عشان كني يشوف الشاشة اللي اتفتحت. قبل كده الشاشة كانت بتتفتح تحته وهو مش شايفها.
+  M.nav = function (href) {
+    try {
+      if (flOpen()) {
+        const box = document.getElementById('mzai-msgs');
+        if (box) FL.scroll = box.scrollTop;
+        FL.mode = 'bubble'; flSave(); flBubble();
+      }
+    } catch (x) { }
+    try { A.go(href); } catch (x) { }
   };
   // أي ضغطة برّه البانل وهو مفتوح → يرجع زرار في مكانه (والشات زي ما هو)
   document.addEventListener('pointerdown', function (ev) {
