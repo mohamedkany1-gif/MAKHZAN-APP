@@ -2938,12 +2938,10 @@
     css();
     try {
       if (h && h[1] === 'settings') return M.settingsPage();
-      // v597: مفيش صفحة مساعد تاخد الشاشة — بنفتح العائم فوق الشاشة اللي هو واقف عليها
-      M.flOpen('full');
-      const back = (FL_BACK && !/^#\/ai/.test(FL_BACK)) ? FL_BACK : '#/home';
-      try { history.replaceState(null, '', location.pathname + location.search + back); } catch (x) { }
-      try { window.APP && APP.route && APP.route(); } catch (x) { }
-      return;
+      // v613: مفيش عائم خلاص — الشاشة بتترسم هنا وبس.
+      // قبل كده كان بينادي flOpen اللي بينادي الراوت اللي بينادي go تاني = لفّة لا نهائية،
+      // فالضغطة على صف MAKHZAN AI مكانت بتعمل أي حاجة.
+      return M.chatPage();
     } catch (x) {
       // أي عطل في الرسم بيطلع رسالة عربي، مش خطأ إنجليزي على شاشته
       return window.APP.setPage('<div class=top><h1>MAKHZAN AI</h1></div><div class=card><b>الشاشة ما فتحتش</b><div class=sm style="margin:6px 0 10px">حصلت مشكلة وأنا بقرا بيانات المخزن. جرّب تاني، ولو كررت ابعتلي صورة الشاشة.</div><button class="btn sm" onclick="MZAI.flOpen(\'full\')">جرّب تاني</button></div>', 'settings');
@@ -4132,7 +4130,8 @@
     FL.on = false; FL.mode = 'bubble';
     try { const r = document.getElementById('mzf'); if (r) r.remove(); } catch (x) { }
     try { flTrashShow(false); } catch (x) { }
-    try { A.go('#/ai'); } catch (x) { }
+    // v612: الشاشة بتترسم بالنداء المباشر مش بالراوت (كانت بتدوس ومفيش حاجة بتحصل)
+    try { M.chatPage(); } catch (x) { }
   };
   // تصغير لأصغر حاجة: زرار في نفس مكانه — الرسايل بتفضل زي ما هي
   // v605: الإغلاق بيخفي المساعد خالص — مفيش زرار فاضل في الشاشات.
@@ -4155,6 +4154,14 @@
   // v607: لو المساعد العائم مفتوح وطلب فتح شاشة أو كارت، البانل بيقفل نفسه لزرار صغير
   // عشان كني يشوف الشاشة اللي اتفتحت. قبل كده الشاشة كانت بتتفتح تحته وهو مش شايفها.
   M.nav = function (href) {
+    // v612: مسارات المساعد (#/ai و #/ai/settings) مش راوتس في التطبيق — بتترسم بالنداء
+    if (typeof href === 'string' && href.indexOf('#/ai') === 0) {
+      try {
+        if (flOpen()) { FL.mode = 'bubble'; flSave(); flBubble(); }
+      } catch (x) { }
+      try { if (href.indexOf('#/ai/settings') === 0) M.settingsPage(); else M.chatPage(); } catch (x) { }
+      return;
+    }
     try {
       if (flOpen()) {
         const box = document.getElementById('mzai-msgs');
