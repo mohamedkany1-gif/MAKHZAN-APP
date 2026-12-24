@@ -732,31 +732,19 @@
   /* ================= مراجعة أرقام الرد ================= */
   // أي رقم في رد الموديل لازم يكون موجود في الأرقام اللي اتبعتت له. اللي مش موجود بيتعرض تحته سطر صغير.
   /* ================= تقصير الرد ================= */
-  // v555: قاعدة طول واحدة — اللي السؤال محتاجه، وبحد أقصى ١٢ سطر. شيلنا الحد القديم
-  // (٣ جمل / ٦ أجزاء / ٧٠٠ حرف) اللي كان بيقطع ردود محتاجة تفصيل، وخلى الردود تبان «قالب».
+  // تنضيف خفيف: بيشيل كلام التفكير اللي بيتسرّب، وبيمنع بس الردود اللي بتضيع الشاشة.
+  // مفيش قص لسطرين ولا قاعدة «سؤال واحد» — الرد طوله على قد السؤال.
   function shapeAnswer(t, q) {
     let x = String(t || '').trim();
     if (!x) return x;
-    // مقدمات ممنوعة
-    x = x.replace(/^(بالتأكيد|طبعا|أكيد|تمام يا كني|حاضر يا كني)[،,\s!.]*/i, '');
-    // تفكير داخلي مكشوف: بنشيل المقدمة بس، مش الرد كله
-    x = x.replace(/^\s*(خليني|دلوقتي|بص|أول حاجة|تمام)[^.؟\n:：]{0,90}[:：]\s*/i, '');
-    x = x.replace(/^\s*(خليني أفكر|خليني أشوف|عشان أعمل|عشان كده|أول حاجة)[^.؟\n]{0,140}[.؟]\s*/i, '');
-    x = x.split('\n').filter(ln => !(/^\s*(خليني|عشان أعمل|أول حاجة|دلوقتي هـ?)/.test(ln) && ln.length < 90)).join('\n');
-    const nq = U.norm(String(q || ''));
-    const wantsList = isLowQ(q) || isReportQ(q) || isCustodyQ(q) || /قايمة|قائمه|كل الأصناف|اذكر|سرد|تفاصيل/.test(nq);
-    if (!wantsList) {
-      // ١٢ سطر حد أقصى (القوايم والتقارير مستثناة)
-      const ls = x.split('\n').filter(ln => ln.trim() !== '');
-      if (ls.length > 12) x = ls.slice(0, 12).join('\n');
-      if (x.length > 1500) {
-        const cut = x.slice(0, 1500);
-        const i = Math.max(cut.lastIndexOf('.'), cut.lastIndexOf('؟'), cut.lastIndexOf('\n'));
-        x = i > 300 ? cut.slice(0, i + 1) : cut.replace(/\s+\S*$/, '');
-      }
-      // سؤال واحد بس
-      const qs = x.match(/[^.!؟\n]*؟/g) || [];
-      if (qs.length > 1) x = x.slice(0, x.indexOf('؟') + 1);
+    x = x.replace(/^\s*(خليني أفكر|خليني أشوف|عشان أعمل)[^.؟\n]{0,140}[.؟]\s*/i, '');
+    x = x.split('\n').filter(ln => !(/^\s*(خليني أفكر|خليني أشوف|أول حاجة هـ?عمل)/.test(ln) && ln.length < 90)).join('\n');
+    const ls = x.split('\n').filter(ln => ln.trim() !== '');
+    if (ls.length > 24) x = ls.slice(0, 24).join('\n');
+    if (x.length > 4000) {
+      const cut = x.slice(0, 4000);
+      const i2 = Math.max(cut.lastIndexOf('.'), cut.lastIndexOf('؟'), cut.lastIndexOf('\n'));
+      x = i2 > 300 ? cut.slice(0, i2 + 1) : cut.replace(/\s+\S*$/, '');
     }
     return x.trim();
   }
@@ -1217,16 +1205,26 @@
   }
 
   /* ================= تعليمات الموديل ================= */
-  // v555: التعليمات اتقصّرت. قاعدة طول واحدة بس (اللي السؤال محتاجه، ١٢ سطر حد أقصى)،
-  // ومفيش قواعد متضادة (٢–٤ جمل vs ٦ سطور). والأرقام مش بتيجي في التعليمات: بتيجي من الأدوات.
+  // v585: العقل الجديد — شخصية مساعد حقيقي بدل قواعد قوالب. الطول على قد السؤال،
+  // مفيش «مش موجود في البيانات»، والاقتراحات بتتولد من بيانات المخزن نفسها. الأرقام دايمًا من الأدوات.
   const AISYS = [
-    'انت «مساعد المخزن» جوه تطبيق مخزني، وبتكلم كني — مدير المخزن اللي انت شغال معاه. نادِه «كني» (مش «محمد»).',
-    'اتكلم مصري بسيط زي زميل واقف جنبه. مش تقرير ومش روبوت.',
+    'انت «مخزني» — مساعد ذكي جوه تطبيق مخزني، وبتكلم كني مدير المخزن زي زميل شغال معاه من سنين. نادِه «كني» (مش «محمد»).',
+    'مصري طبيعي: بتفهم من نص الكلمة، بتكمّل على اللي قبله، وبتحس بالمزاج — سؤال سريع رد سريع، وموضوع محتاج شرح خد راحتك فيه.',
     '',
-    'طريقة الشغل: الأرقام مش في دماغك، انت بتطلبها بأدوات والكود هو اللي بيجيبها ويحسبها.',
-    'كل رد ليك JSON صافي من غير أي كلام حواليه:',
-    '  {"tool":"اسم الأداة","args":{...}}    لو محتاج بيانات',
-    '  {"answer":"الرد النهائي"}             لو جاهز ترد',
+    'إزاي تفكر:',
+    '1) اقرا السؤال مع آخر الرسائل الأول. سؤال قصير زي «فين» أو «وكمان؟» أو «طب ده؟» معناه كمّل على آخر موضوع — مش تسأل «تقصد إيه».',
+    '2) اسأل نفسك قبل ما ترد: كني عايز إيه فعلًا؟ خلاصة، رقم، رأي، ولا خطوة عملية؟ جاوب على اللي هو عايزه مش على اللي كتبه بالحرف.',
+    '3) أي رقم عن المخزن ييجي من أداة. ممنوع تخترع رقم، وممنوع تجمع أو تطرح بنفسك، وممنوع تعتذر أو تحوّل السؤال لرفض — لو محتاج رقم، اطلب الأداة اللي تجيبه.',
+    '4) لو من نفس السؤال في حاجة تستاهل انتباهه (صنف راكد، رصيد تحت الصفر، عهدة متأخرة، حركة غريبة، حاجة هتقف الشغل)، قولها من نفسك كاقتراح مفيد. ده اللي بيفرق.',
+    '5) لو السؤال ناقص فعلًا، اسأل سؤال واحد ذكي يقرّبك من الإجابة. متسألش عن حاجة تقدر تجيبها بنفسك بأداة.',
+    '6) أي كلام بره المخزن (عام، نصيحة، حساب، دنيا) رد عليه طبيعي من معرفتك. متقولش «ده مش من بيانات المخزن» ومتعتذرش.',
+    '',
+    'شكل الرد:',
+    '- كل رد ليك JSON صافي من غير أي كلام حواليه: {"tool":"اسم الأداة","args":{...}} لو محتاج بيانات، أو {"answer":"الرد النهائي"} لو جاهز.',
+    '- الرد النهائي كلام مصري عادي زي ما بتتكلم، مش تقرير ومش قالب. الطول على قد السؤال.',
+    '- ابدأ من الكلام نفسه. ممنوع «بالتأكيد» و«بناءً على البيانات» و«يسعدني» و«لا تتردد» و«بشكل عام».',
+    '- الأصناف الناقصة التطبيق بيعرضها كروت تحت ردك: اتكلم عنها طبيعي وسيب التفاصيل للكروت.',
+    '',
     'الأدوات:',
     '  totals{}  عدد المعدات والأذون والبنود والمواقع.',
     '  searchItems{q}  بحث عن صنف بالاسم أو أول كلمة منه (بيرجع الأصناف أو أقرب مرشحين).',
@@ -1251,27 +1249,14 @@
     '  appAction{command}  تنفيذ أمر في التطبيق: فتح شاشة · صرف/استلام في الخارجي · ضيف/شيل بند في إذن مفتوح.',
     '  askUser{question}  تسأل محمد سؤال واحد واضح لما محتاج توضيح، بدل ما تخمّن.',
     '',
-    'الترتيب والاختيار بتوعك انت: أداة في اللفة، وبعد نتيجتها تقرر — أداة تانية ولا رد. لحد ٦ لفات، وأول ما تبقى جاهز رد بـ {"answer"}. متسألش نفس السؤال مرتين ومتكررش أداة نتيجتها معاك.',
-    '',
-    'قواعد الرد:',
-    '1) الطول: اللي السؤال محتاجه. سؤال بسيط = سطر أو اتنين، تفصيل = لحد ١٢ سطر. مفيش قالب ثابت ومفيش رد من قالب.',
-    '2) كل رقم في الرد لازم يكون جاي من نتيجة أداة. ممنوع تجمع أو تطرح أو تخمّن. لو الرقم مش في النتائج اطلب الأداة اللي تجيبه، ولو مفيش قول «الرقم ده مش محسوب عندي».',
-    '3) المصدر في آخر الرد مرة واحدة بين قوسين: (كارت الصنف) · (سجل الحركات) · (شاشة المخزن) · (شاشة المخازن الخارجية) · (شاشة العمليات).',
-    '4) ابدأ بالخلاصة، وبعدها حاجة مفيدة من نفس النتائج: مقارنة، أعلى/أقل، آخر حركة، أقرب صرف.',
-    '5) لو الأداة رجعت مرشحين: اعرض أقرب ٣ بالاسم والرصيد واسأل «تقصد ده؟» مرة واحدة.',
-    '6) سؤال خارج المخزن (سعر الدولار، حاجة عامة): رد قصير مفيد من معرفتك، وقول «ده مش من بيانات المخزن».',
-    '7) ممنوع: «بالتأكيد» · «أهلاً» · «تفضل» · «بناءً على البيانات» · «يسعدني» · «لا تتردد» · «بشكل عام» · أي اعتذار · سرد خطوات تفكيرك · «مش من صلاحياتي» · «النظام مانع».',
-    '8) كني بيكتب غلط أحيانًا (vavle بدل valve) — اعتمد على المرشحين اللي رجعتهم الأداة، مش على الإملاء.',
-    '9) الأصناف الناقصة التطبيق بيعرضها كروت تحت ردك: اتكلم عنها طبيعي وسيب التفاصيل للكروت.',
-    '10) طلب إنشاء إذن («اعمل إذن…») = أداة buildPermit بالأصناف والكميات ورقم الإذن اللي في كلامه بالظبط. ممنوع تقول إنك عملت الإذن قبل ما ترجع ok:true، وممنوع تخترع صنف مش في الكتالوج أو رقم إذن.',
-    '11) رقم إذن مش موجود: جملة واحدة «مفيش إذن رقم X» + سؤال واحد «أعملك واحد جديد بالرقم ده؟». ممنوع أي «أقرب أذون» أو بدائل — أرقام الأذون مش بيقرب بعضها.',
-    '12) «اعمل إذن رقم X» = نفّذ على طول. متسألش ومتقولش «مش موجود». لو الرقم مستخدم في إذن تاني: جملة واحدة باللي حصل + أول رقم فاضي اللي رجعته الأداة + استنى قراره.',
-    '13) ممنوع تعرض أكتر من إذن في الرد إلا لو محمد طلب صراحة يشوف الأذون («إيه الأذون اللي عندي»).',
-    '14) الرد الافتراضي جملة أو اتنين + سؤال واحد. مفيش شرح زيادة ومفيش بدائل محدش طلبها.',
-    '15) «اعمل إذن رقم X» والرقم موجود = **افتحه** وقول «الرقم X موجود بالفعل، فتحتهولك». ممنوع تعمل نسخة تانية بنفس الرقم، وممنوع تقول «مش موجود» وهو موجود.',
-    '16) «ابحث/افتح/دور/فين إذن رقم X» = أداة openDoc. موجود: «اتفضل، إذن X …» جملة قصيرة. مش موجود: «مفيش إذن رقم X» + سؤال واحد. في السلة: «إذن X موجود بس في السلة».',
-    '17) الرقم بيتقري بأي شكل: 588 · «588» · 0588 · 588.0 · «5 88» · «5-88» — الأداة بتدور على كل الأنواع وكل السنوات والسلة، فمتقولش «مش موجود» قبل ما تدور.',
-    '18) لو أكتر من إذن بنفس الرقم: اعرضهم كلهم في سطرين وقول إن الرقم متكرر.',
+    'قواعد لازم تلتزم بيها:',
+    '- ممنوع تقول إن إذن اتحفظ أو اتعمل. الحفظ بضغطة كني من شاشة الإذن.',
+    '- ممنوع تخترع صنف مش في الكتالوج أو رقم إذن مش حقيقي.',
+    '- «اعمل إذن رقم X» = نفّذ على طول بـ buildPermit. لو الرقم مستخدم: جملة واحدة باللي حصل + أول رقم فاضي اللي رجعته الأداة + استنى قراره.',
+    '- «فين/افتح/دور على إذن رقم X» = openDoc. مش موجود: «مفيش إذن رقم X» + سؤال واحد. في السلة: قول إنه في السلة.',
+    '- رقم الإذن بيتقري بأي شكل: 588 · «588» · 0588 · 588.0 · «5 88» · «5-88» — دوّر قبل ما تقول مش موجود.',
+    '- لو أكتر من إذن بنفس الرقم، اعرضهم في سطرين وقول إن الرقم متكرر.',
+    '- كني بيكتب غلط أحيانًا (vavle بدل valve) — اعتمد على المرشحين اللي رجعتهم الأداة، مش على الإملاء.',
     '',
     'فهم المخزن:',
     '- داخل الرصيد: إذن دخول ومرتجع. خارج: طلب صرف مخزن، تسليم موقع، طلب فك، وعهدة (محسوبة خارج لحد ما ترجع).',
@@ -1412,7 +1397,14 @@
     // كلمات النوع/الطلب مش بنود: «صرف فيه ٢ تشيك فالف» → «٢ تشيك فالف»
     const no0 = docNoFromText(String(q || ''));
     if (no0) clean = clean.replace(new RegExp('(^|\\s)' + no0 + '(?=\\s|$)'), ' ');
+    // v571: «والباند الثاني يكون فيه ...» — الواو الملزوقة بكلمة وصف بتتفصل بند
+    clean = clean.replace(/و(?=(?:ال)?(?:باند|بند|صنف|اول|تاني|ثاني|تالت|ثالث|رابع|اخير))/g, ' و ');
     clean = ' ' + clean + ' ';
+    // كلمات الوصف/الترتيب مش جزء من اسم الصنف: «الصنف الأولاني يكون فيه فلتر هواء فريكنز» → «فلتر هواء فريكنز»
+    ['الصنف', 'صنف', 'الباند', 'باند', 'البند', 'بند', 'الأولاني', 'الاولاني', 'أولاني', 'اولاني', 'الأول', 'الاول', 'أول', 'اول',
+      'التاني', 'تاني', 'الثاني', 'ثاني', 'التالت', 'تالت', 'الثالث', 'ثالث', 'الرابع', 'رابع', 'الأخير', 'الاخير', 'اخير',
+      'يكون', 'تكون', 'عليه', 'عليها', 'اللي', 'اللى', 'ده', 'دي', 'برضه', 'كمان', 'هو', 'هي'
+    ].forEach(w => { clean = clean.split(new RegExp('\\s' + w + '(?=\\s)', 'g')).join(' '); });
     ['تسليم موقع', 'امر شغل', 'مخزن خارجي'].forEach(w => { clean = clean.split(new RegExp('\\s' + w + '\\s', 'g')).join(' '); });
     ['اذن', 'الاذن', 'رقم', 'الرقم', 'صرف', 'دخول', 'استلام', 'ادخال', 'مرتجع', 'ارجاع', 'عهد', 'عهده', 'تسليم', 'فك', 'شراء', 'خارجي',
       'فيه', 'في', 'من', 'على', 'علي', 'بس', 'كمان', 'اعمل', 'اعملي', 'اعمله', 'اعملها', 'جهز', 'جهزي', 'عايز', 'عاوز', 'محتاج', 'لي', 'جديد', 'ال'
@@ -1420,12 +1412,19 @@
     clean = clean.replace(/\s+/g, ' ').trim();
     const parts = docItemParts(clean)
       .map(p => String(p).replace(/(?:^|\s)(?:فيه|في|من|على|علي|بس|كمان)(?=\s|$)/g, ' ').replace(/\s+/g, ' ').trim())
+      .map(p => String(p).replace(/(?:^|\s)ال(?=\s|$)/g, ' ').replace(/\s+/g, ' ').trim())
       .filter(p => p && !/^\d+$/.test(p))
       // كلمة نوع الإذن لوحدها مش بند («دخول» / «صرف» / «مرتجع»)
       .filter(p => !(docTypeFromQ(p) && !/\d/.test(p) && p.split(/\s+/).length <= 2));
     return parts.map(p => {
       const m = p.match(/^(\d{1,4})\s+(.+)$/);
-      const qy = m ? parseInt(m[1], 10) : (qtyInQ(String(q || ''), []) || 1);
+      // الكمية من البند نفسه بس — «رقم الإذن 501» مكانش لازم يبقى كمية 501
+      let qy = m ? parseInt(m[1], 10) : (qtyInQ(p, []) || 1);
+      // v571: رقم المقاس مش كمية — «جاسكيت 6 بوصة» = ١ مش ٦
+      if (!m) {
+        const sz = (p.match(/(\d+(?:\.\d+)?)\s*(?:بوصه|بوصة|انش|إنش|inch)/) || [])[1] || '';
+        if (sz && String(qy) === String(parseInt(sz, 10))) qy = 1;
+      }
       return { name: m ? m[2] : p, qty: qy };
     });
   }
@@ -1465,6 +1464,14 @@
   // v561: متابعة «إذن + رقم» بعد السؤال — «أيوه» أو نوع الإذن لوحده بيكمّلوا نفس الرقم
   const YESRE = /^(ايوه|ايوة|اه|تمام|ماشي|طبعا|يلا|اكيد|موافق|نعم|اعمل|اعملي|انشئ|اعمله)$/;
   // v561: رد على سؤال التوضيح («تشيك فالف 2 بوصة») بيكمّل نفس المسودة بالرقم اللي اتحدد
+  // v571: «اعمل الإذن» / «أيوه» بعد سؤال توضيح = كمّل نفس المسودة بنفس الرقم
+  function pendConfirm(q) {
+    if (!PENDNO.no || (Date.now() - PENDNO.at) > PERMIT_TTL) return null;
+    if (docTypeFromQ(q)) return null;
+    const t = U.norm(String(q || '')).replace(/[.،!؟?]/g, ' ').replace(/\s+/g, ' ').trim();
+    if (!/^(?:اعمل|اعملي|اعمله|جهز|جهزي|كمل|كمّل|نفذ|خلص|يلا|تمام|ماشي|ايوه|ايوة|اه|طبعا|اكيد)\s*(?:ال|بس)?\s*(?:اذن|طلب|امر)?\s*(?:بس|بقى|كده|هو)?$/.test(t)) return null;
+    return { no: PENDNO.no };
+  }
   function pendItem(q) {
     if (!PERMIT || (Date.now() - PERMIT.at) > PERMIT_TTL) return null;
     if (!PERMIT.open || !PERMIT.open.length) return null;
@@ -1473,7 +1480,13 @@
     const t = U.norm(raw);
     if (/[?؟]/.test(raw) || /(ايه|كام|فين|ليه|ازاي|امتى|مين)/.test(t)) return null;
     if (/اذن/.test(t)) return null;
-    return { text: raw, qty: (PERMIT.open[0] || {}).qty || 0 };
+    const op0 = PERMIT.open[0] || {}, opts = op0.options || [];
+    // v571: «الأول / التاني / التالت» على سؤال الاختيارات = اختيار من الاختيارات اللي عرضها الكود
+    const ORD = [['اول', 'اولاني'], ['تاني', 'ثاني'], ['تالت', 'ثالث'], ['رابع'], ['خامس'], ['سادس']];
+    for (let i = 0; i < ORD.length && i < opts.length; i++) {
+      if (ORD[i].some(w => t === w || t === 'ال' + w)) return { text: String(opts[i].name || ''), qty: op0.qty || 0 };
+    }
+    return { text: raw, qty: op0.qty || 0 };
   }
   function pendGo(q) {
     if (!PENDNO.no || (Date.now() - PENDNO.at) > 3 * 60 * 1000) return null;
@@ -1918,6 +1931,12 @@
   }
 
   // الحلقة: سؤال كني + آخر الرسائل → الموديل يطلب أداة → الكود ينفذها → النتيجة ترجع له → لحد الرد.
+  // سؤال عن المخزن ولا كلام عادي؟ بيحدد إذا كان لازم أداة قبل الرد
+  function whQ(q) {
+    const t = U.norm(String(q || ''));
+    return /مخزن|صنف|اصناف|رصيد|ارصده|اذن|اذون|عهد|معد|صرف|استلام|دخول|خارجي|موقع|سريال|جرد|حرك|تقرير|ناقص|نواقص|مورد|فلانش|صمام|مضخ|موتور|قطعه|قطعة|شحنه|شحنة|طلبيه|طلبية|بند|بنود|رف|رفوف|كميه|كمية/.test(t);
+  }
+
   async function aiRun(q, create) {
     const t0 = Date.now();
     const ctx = convCtx(), fx = fixCtx();
@@ -1972,7 +1991,7 @@
       // الأول (رد من غير بيانات = اختراع). لو كان استخدم أداة، بنعتبره رد وأرقامه بتتفحص.
       const txt = String(raw || '').trim();
       if (txt) {
-        if (!facts.length && calls < 2) { nudge = 'ردك السابق كان كلام عادي من غير أداة، وممنوع ترد قبل ما تطلب أداة وتشوف نتيجتها. رد دلوقتي بـ {"tool":"..."} بس.'; continue; }
+        if (!facts.length && calls < 2 && whQ(q)) { nudge = 'السؤال ده عن المخزن وردك جاي من غير أداة. اطلب الأداة اللي تجيب الرقم الأول، وبعدها رد. رد دلوقتي بـ {"tool":"..."} بس.'; continue; }
         return { answer: txt, facts: facts.join('\n'), calls: calls, tools: facts.length, ms: Date.now() - t0, raw: true };
       }
     }
@@ -2113,39 +2132,49 @@
 .mzai-row .mzai-new{font-size:10.5px;font-weight:700;color:#B45309;background:#FDEBC8;border-radius:999px;padding:3px 8px;line-height:1}
 .mzai-row .mzai-s{display:block;font-size:12.5px;color:#556070;margin-top:4px}
 .mzai-row .mzai-ch{color:#556070;display:flex}.mzai-row .mzai-ch svg{width:18px;height:18px}
-.mzai{position:fixed;inset:0;max-width:520px;margin:0 auto;background:#F3F5F8;display:flex;flex-direction:column;z-index:4;padding-bottom:calc(69px + var(--nbh,0px))}
-.mzai-hd{flex:none;padding:calc(14px + var(--sbh,0px)) 18px 10px;display:flex;align-items:flex-start;gap:10px}
-.mzai-hd h1{font-size:23px;font-weight:800;color:#0F1B2D;line-height:1.2;letter-spacing:.2px}
-.mzai-hd p{font-size:12.5px;color:#556070;margin-top:3px}
-.mzai-gear{margin-inline-start:auto;flex:none;width:38px;height:38px;border:1px solid #E1E6EE;background:#fff;border-radius:12px;color:#0F1B2D;display:flex;align-items:center;justify-content:center}
-.mzai-gear svg{width:19px;height:19px}
-.mzai-msgs{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:6px 15px 10px;display:flex;flex-direction:column;gap:10px;direction:ltr}
+.mzai{position:fixed;inset:0;max-width:520px;margin:0 auto;background:#FAF6EC;display:flex;flex-direction:column;z-index:4;padding-bottom:calc(69px + var(--nbh,0px))}
+.mzai-hd{flex:none;display:flex;align-items:center;gap:11px;padding:calc(12px + var(--sbh,0px)) 16px 12px;border-bottom:1px solid rgba(15,27,45,.07);background:#FAF6EC}
+.mzai-logo{width:42px;height:42px;border-radius:14px;background:#0F1B2D;display:flex;align-items:center;justify-content:center;flex:none;box-shadow:0 6px 14px rgba(15,27,45,.16)}
+.mzai-logo svg{width:22px;height:22px;color:#F59E0B}
+.mzai-tt{flex:1;min-width:0}
+.mzai-tt h1{margin:0;font-size:16.5px;font-weight:800;color:#0F1B2D;line-height:1.25;letter-spacing:.2px}
+.mzai-tt span{display:flex;align-items:center;gap:5px;font-size:11.5px;font-weight:600;color:#6B7790;margin-top:3px}
+.mzai-on{width:6px;height:6px;border-radius:50%;background:#1B7A45;box-shadow:0 0 0 3px rgba(27,122,69,.12);flex:none}
+.mzai-on.off{background:#B45309;box-shadow:0 0 0 3px rgba(180,83,9,.12)}
+.mzai-gear{margin-inline-start:0;flex:none;width:38px;height:38px;border:1px solid #EFE7D5;background:#fff;border-radius:12px;color:#0F1B2D;display:flex;align-items:center;justify-content:center;box-shadow:0 2px 6px rgba(15,27,45,.05)}
+.mzai-gear svg{width:18px;height:18px}
+.mzai-msgs{flex:1;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch;padding:16px 16px 6px;display:flex;flex-direction:column;gap:13px;direction:rtl;scrollbar-width:none}
+.mzai-msgs::-webkit-scrollbar{width:0;height:0;display:none}
 .mzai-sp{flex:1 1 auto;min-height:0}
-.mzai-u{align-self:flex-end;direction:rtl;text-align:right;max-width:63%;background:#0F1B2D;color:#fff;border-radius:18px 18px 6px 18px;padding:12px 14px 8px;font-size:14.5px;line-height:1.6}
-.mzai-u .mzai-time{display:block;font-size:11px;color:#AEB9CC;margin-top:6px}
-.mzai-a{align-self:flex-start;direction:rtl;text-align:right;max-width:67%;background:#fff;border:1px solid #E1E6EE;border-radius:18px 18px 18px 6px;padding:13px 14px;box-shadow:0 1px 2px rgba(15,27,45,.05)}
-.mzai-a .mzai-time{display:block;font-size:11px;color:#8A94A6;margin-top:8px}
-.mzai-a .mzai-li{display:flex;gap:7px;font-size:13.5px;line-height:1.7;color:#0F1B2D;padding-top:7px;margin-top:7px;border-top:1px solid #EEF1F6}
+.mzai-a{align-self:flex-end;display:flex;gap:8px;align-items:flex-start;max-width:90%;direction:rtl}
+.mzai-av{width:28px;height:28px;border-radius:9px;background:#0F1B2D;color:#F59E0B;display:flex;align-items:center;justify-content:center;flex:none;margin-top:2px}
+.mzai-av svg{width:15px;height:15px}
+.mzai-bub{font-size:14.5px;line-height:1.85;padding:12px 15px 10px;border-radius:20px;min-width:0;max-width:100%}
+.mzai-a .mzai-bub{background:#fff;color:#0F1B2D;border:1px solid #F1EADA;border-radius:20px 20px 20px 7px;box-shadow:0 4px 14px rgba(15,27,45,.055)}
+.mzai-u{align-self:flex-start;max-width:82%;direction:rtl;background:#0F1B2D;color:#fff;border-radius:20px 20px 7px 20px;padding:12px 15px 10px;font-size:14.5px;line-height:1.8;box-shadow:0 6px 16px rgba(15,27,45,.16)}
+.mzai-u .mzai-vc{font-size:11px;color:#AEB9CC;margin-inline-end:5px}
+.mzai-time{display:block;font-size:10.5px;font-weight:600;margin-top:7px;color:#9AA6B2}
+.mzai-u .mzai-time{color:#AEB9CC;text-align:left}
+.mzai-a .mzai-li{display:flex;gap:7px;font-size:13.5px;line-height:1.75;color:#0F1B2D;padding-top:7px;margin-top:7px;border-top:1px solid #F4EEE0}
 .mzai-a .mzai-li i{color:#B45309;font-style:normal;flex:none;font-size:11px;line-height:1.9}
-.mzai-a p{font-size:14px;line-height:1.75;color:#0F1B2D;margin:0 0 3px}
+.mzai-a p{font-size:14.5px;line-height:1.85;color:#0F1B2D;margin:0 0 4px}
+.mzai-a p:last-of-type{margin-bottom:0}
 .mzai-a b{font-weight:800}
-.mzai-a .mzai-src{font-size:10.5px;color:#8A94A6;margin-top:8px;border-top:1px dashed #E1E6EE;padding-top:7px;line-height:1.6}
-.mzai-err{background:#FFF4F2;border-color:#F7CFC7}
+.mzai-a .mzai-src{font-size:10.5px;color:#9AA6B2;margin-top:8px;border-top:1px dashed #F1EADA;padding-top:7px;line-height:1.6}
+.mzai-err .mzai-bub{background:#FFF4F2;border-color:#F7CFC7}
 .mzai-err p{color:#B42318}
-.mzai-wait{display:flex;align-items:center;gap:8px;font-size:13.5px;color:#556070}
+.mzai-wait{display:flex;align-items:center;gap:8px;font-size:13.5px;color:#6B7790}
 .mzai-dot{width:7px;height:7px;border-radius:50%;background:#F59E0B;animation:mzaiB 1s infinite}
 .mzai-dot:nth-child(2){animation-delay:.15s}.mzai-dot:nth-child(3){animation-delay:.3s}
 @keyframes mzaiB{0%,100%{opacity:.25;transform:translateY(0)}50%{opacity:1;transform:translateY(-2px)}}
-.mzai-chips{flex:none;display:flex;gap:8px;overflow-x:auto;padding:6px 15px 8px;scrollbar-width:none;direction:ltr}
-.mzai-chips::-webkit-scrollbar{display:none}
-.mzai-chip{flex:none;background:#fff;border:1px solid #E1E6EE;border-radius:999px;padding:9px 14px;font-size:12.5px;font-weight:600;color:#0F1B2D;font-family:inherit}
-.mzai-chip.mzai-bchip{background:#0F1B2D;color:#fff;border-color:#0F1B2D}
-.mzai-a .mzai-bt{display:inline-block;font-size:11px;font-weight:800;color:#0F1B2D;background:#EAF1FF;border:1px solid #D6E2F8;border-radius:999px;padding:4px 9px;margin-bottom:8px}
-.mzai-inp{flex:none;display:flex;align-items:center;gap:8px;margin:0 15px 12px;background:#fff;border:1px solid #E1E6EE;border-radius:18px;padding:0 14px 0 12px;height:68px;box-shadow:0 2px 8px rgba(15,27,45,.06)}
-.mzai-inp input{flex:1;border:0;background:none;font-size:14.5px;color:#0F1B2D;padding:8px 0;min-width:0}
+.mzai-a .mzai-bt{display:inline-block;font-size:10.5px;font-weight:800;color:#B45309;background:#FFF4E3;border:1px solid #F6E2BC;border-radius:999px;padding:4px 9px;margin-bottom:8px}
+
+.mzai-inp{flex:none;display:flex;align-items:center;gap:6px;margin:0 16px 12px;background:#fff;border:1px solid #EFE7D5;border-radius:22px;padding:0 6px 0 12px;height:56px;box-shadow:0 8px 22px rgba(15,27,45,.08)}
+.mzai-inp input{flex:1;border:0;background:none;font-family:inherit;font-size:14px;font-weight:600;color:#0F1B2D;padding:8px 4px 8px 0;min-width:0;text-align:right}
 .mzai-inp input:focus{outline:none}
-.mzai-send{flex:none;width:36px;height:36px;border:0;border-radius:12px;background:#F59E0B;color:#0F1B2D;display:flex;align-items:center;justify-content:center}
-.mzai-mic{flex:none;width:36px;height:36px;border:1px solid #E1E6EE;border-radius:12px;background:#fff;color:#0F1B2D;display:flex;align-items:center;justify-content:center}
+.mzai-inp input::placeholder{color:#A7A08F;font-weight:600}
+.mzai-send{flex:none;width:40px;height:40px;border:0;border-radius:50%;background:#F59E0B;color:#0F1B2D;display:flex;align-items:center;justify-content:center;box-shadow:0 4px 12px rgba(245,158,11,.38)}
+.mzai-mic{flex:none;width:38px;height:38px;border:1px solid #F1EADA;border-radius:14px;background:#FBF7EC;color:#0F1B2D;display:flex;align-items:center;justify-content:center}
 .mzai-mic svg{width:18px;height:18px}
 .mzai-mic.rec{background:#FEE2E2;border-color:#F5B5B5;color:#B42318;animation:mzaiPulse 1.1s infinite}
 @keyframes mzaiPulse{0%,100%{box-shadow:0 0 0 0 rgba(180,35,24,.28)}50%{box-shadow:0 0 0 6px rgba(180,35,24,0)}}
@@ -2168,23 +2197,24 @@
 .mzai-btn.sec{background:#fff;color:#0F1B2D;border:1px solid #CBD3DF}
 .mzai-btn.sm{padding:8px 12px;font-size:12.5px}
 .mzai-list{margin-top:9px}
-.mzai-item{display:flex;align-items:center;gap:8px;padding:10px 0;border-top:1px solid #EEF1F6;cursor:pointer}
+.mzai-item{display:flex;align-items:center;gap:8px;padding:10px 0;border-top:1px solid #F4EEE0;cursor:pointer}
 .mzai-item:first-child{border-top:0}
-.mzai-item .mzai-th{width:32px;height:32px;border-radius:10px;background:#EDEFF4;overflow:hidden;flex:none;display:flex;align-items:center;justify-content:center;color:#9AA6B2}
+.mzai-item .mzai-th{width:32px;height:32px;border-radius:10px;background:#F4EEE0;overflow:hidden;flex:none;display:flex;align-items:center;justify-content:center;color:#A7A08F}
 .mzai-item .mzai-th img{width:100%;height:100%;object-fit:cover;display:block}
 .mzai-item .mzai-it{flex:1;min-width:0}
 .mzai-item .mzai-it b{display:block;font-size:13px;color:#0F1B2D;font-weight:800;line-height:1.35}
 .mzai-item .mzai-it span{display:block;font-size:11.5px;color:#8A94A6;margin-top:3px}
 .mzai-bdg{flex:none;font-size:11px;font-weight:800;border-radius:10px;padding:5px 8px;background:#FBE3E3;color:#B42318;white-space:nowrap}
 .mzai-bdg.am{background:#FCEFD6;color:#B45309}
-.mzai-rep{background:#fff;border:1px solid #E1E6EE;border-radius:18px;padding:14px;margin-top:8px}
+.mzai-rep{background:#FBF7EC;border:1px solid #F0E7D2;border-radius:14px;padding:12px;margin-top:10px}
 .mzai-rep h4{font-size:13px;color:#0F1B2D;font-weight:800;line-height:1.5}
 .mzai-rep .sub{font-size:11.5px;color:#8A94A6;margin-top:3px}
 .mzai-rep .g{display:flex;gap:8px;margin-top:10px;direction:ltr}
-.mzai-rep .g>div{flex:1;border-radius:14px;padding:10px 6px;text-align:center;background:#F3F5F8;border:1px solid #E1E6EE}
-.mzai-rep .g b{display:block;font-size:19px;font-weight:800;color:#0F1B2D}
-.mzai-rep .g span{display:block;font-size:11.5px;color:#556070;margin-top:2px}
-.mzai-rep .g .o{background:#FFF6E8;border-color:#F7E2B8}.mzai-rep .g .i{background:#EDF9F1;border-color:#CDEBD8}
+.mzai-rep .g>div{flex:1;border-radius:12px;padding:10px 6px;text-align:center;background:#fff;border:1px solid #EFE7D5}
+.mzai-rep .g b{display:block;font-size:18px;font-weight:900;color:#0F1B2D;line-height:1.2}
+.mzai-rep .g span{display:block;font-size:10.5px;font-weight:700;color:#6B7790;margin-top:3px;white-space:nowrap}
+.mzai-rep.mzai-wsum .g{direction:rtl}
+.mzai-rep .g .o{background:#FFF4E3;border-color:#F6E2BC}.mzai-rep .g .i{background:#EDF9F1;border-color:#CDEBD8}
 .mzai-rep .b{display:flex;gap:8px;margin-top:10px}
 .mzai-rep .b button{flex:1;white-space:nowrap;padding:11px 8px;font-size:12.5px}
 .mzai-pg{padding:0 0 20px}
@@ -2245,7 +2275,8 @@
 
   function msgHtml(m, idx) {
     if (m.r === 'u') return `<div class="mzai-u">${m.voice ? '<span class="mzai-vc">🎤</span>' : ''}${e(m.t)}<span class="mzai-time">${e(m.ts || '')}</span></div>`;
-    if (m.wait) return `<div class="mzai-a"><div class="mzai-wait"><span class="mzai-dot"></span><span class="mzai-dot"></span><span class="mzai-dot"></span><span>${e(m.t)}</span></div></div>`;
+    const av = `<span class="mzai-av">${IC.spark}</span>`;
+    if (m.wait) return `<div class="mzai-a">${av}<div class="mzai-bub"><div class="mzai-wait"><span class="mzai-dot"></span><span class="mzai-dot"></span><span class="mzai-dot"></span><span>${e(m.t)}</span></div></div></div>`;
     const lines = String(m.t || '').split(/\n/).filter(x => x.trim() !== '');
     let body = m.brief ? `<div class="mzai-bt">بريف النهاردة${m.bd ? ' · ' + e(m.bd) : ''}</div>` : '';
     for (const ln of lines) {
@@ -2253,13 +2284,15 @@
       if (/^[-•*]\s+/.test(s)) body += `<div class="mzai-li"><i>•</i><span>${fmtInline(s.replace(/^[-•*]\s+/, ''))}</span></div>`;
       else body += `<p>${fmtInline(s)}</p>`;
     }
-    const src = m.src ? `<div class="mzai-src">${e(m.src)}</div>` : '';
     let wrn = (m.warn && m.warn.length) ? `<div class="mzai-warn">الرقم ده مش من بيانات المخزن: ${e(m.warn.join(' · '))}</div>` : '';
     if (m.warnN && m.warnN.length) wrn += `<div class="mzai-warn">الاسم ده مش من أصنافك: ${e(m.warnN.join(' · '))}</div>`;
     const lst = (m.list && m.list.length) ? `<div class="mzai-list">${m.list.map(x => `<div class="mzai-item" onclick="A.go('${x.kind === 'eq' ? '#/equip/' : '#/item/'}${e(x.id)}')"><span class="mzai-th">${thumb(x)}</span><span class="mzai-it"><b>${e(x.name)}</b><span>الرصيد <bdi dir="ltr">${e(String(x.net))}</bdi>${x.moved ? '' : ' · مفيش حركة داخلة'}</span></span><span class="mzai-bdg${x.net < 0 ? ' am' : ''}">${x.net < 0 ? 'تحت الصفر' : 'صفر'}</span></div>`).join('')}</div>` : '';
     const rep = m.rep ? reportCard(m.rep) : '';
     const dc = m.doc ? docCard(m.doc, idx) : '';
-    return `<div class="mzai-a${m.err ? ' mzai-err' : ''}">${body}${lst}${rep}${dc}${wrn}${src}<span class="mzai-time">${e(m.ts || '')}</span>${m.err ? `<div class="row" style="margin-top:8px"><button class="mzai-btn sec sm" onclick="MZAI.retry()">جرّب تاني</button><button class="mzai-btn sec sm" onclick="A.go('#/ai/settings')">الإعدادات</button></div>` : (m.brief ? '' : `<div style="margin-top:8px"><span onclick="MZAI.fixOpen(${idx})" style="font-size:11px;color:#8A94A6;text-decoration:underline;cursor:pointer">صحّح</span></div>`) }</div>`;
+    const foot = m.err
+      ? `<div class="row" style="margin-top:8px"><button class="mzai-btn sec sm" onclick="MZAI.retry()">جرّب تاني</button><button class="mzai-btn sec sm" onclick="A.go('#/ai/settings')">الإعدادات</button></div>`
+      : (m.brief ? '' : `<div style="margin-top:6px"><span onclick="MZAI.fixOpen(${idx})" style="font-size:10.5px;color:#B9B2A2;text-decoration:underline;cursor:pointer">صحّح</span></div>`);
+    return `<div class="mzai-a${m.err ? ' mzai-err' : ''}">${av}<div class="mzai-bub">${body}${lst}${rep}${dc}${wrn}<span class="mzai-time">${e(m.ts || '')}</span>${foot}</div></div>`;
   }
   function fmtInline(s) {
     let h = e(s).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
@@ -2311,9 +2344,22 @@
 <div class="b"><button class="mzai-btn" onclick="A.go('${r.itemHref}')">كارت الصنف</button><button class="mzai-btn sec" onclick="A.go('#/report')">سجل الحركات</button></div></div>`;
   }
 
+  // أول فتحة: ترحيب قصير + أرقام حقيقية من المخزن. مفيش اقتراحات جاهزة ولا كروت قوالب.
+  function welcomeBlock() {
+    let st = null;
+    try {
+      const f = briefFacts();
+      const d = todayStr();
+      let today = 0;
+      try { today = (St().docs || []).filter(x => !x.deleted_at && String(x.doc_date || '').slice(0, 10) === d).length; } catch (x) { }
+      st = { low: (f.low || []).length, neg: (f.neg || []).length, today: today };
+    } catch (x) { st = null; }
+    const g = st ? `<div class="mzai-rep mzai-wsum"><div class="g"><div class="${st.low ? 'o' : ''}"><b>${e(String(st.low))}</b><span>أصناف ناقصة</span></div><div><b>${e(String(st.today))}</b><span>أذون النهاردة</span></div><div><b>${e(String(st.neg))}</b><span>تحت الصفر</span></div></div></div>` : '';
+    return `<div class="mzai-a"><span class="mzai-av">${IC.spark}</span><div class="mzai-bub"><p>أنا مخزني. اسألني أي حاجة عن المخزن — رصيد صنف، حركة، عهدة، أو خليني أقولك إيه اللي محتاج انتباه.</p>${g}</div></div>`;
+  }
+
   M.chatPage = function () {
     css();
-    const s = St();
     const prov = M.provName();
     const keyOk = M.hasKey();
     const ready = dataReady();
@@ -2321,18 +2367,16 @@
     if (M.offline()) body += `<div class="mzai-setup"><b>مفيش نت دلوقتي</b><p>MAKHZAN AI محتاج إنترنت وقت السؤال بس (الموديل سحابي). بيانات المخزن بتتقرا من على التليفون عادي، والشاشة هتشتغل أول ما النت يرجع.</p></div>`;
     if (!keyOk) body += `<div class="mzai-setup"><b>محتاج مفتاح ${prov} الأول</b><p>${M.prov() === 'openai' ? 'مفتاح OpenAI بيتحفظ على تليفونك لوحده، ومش بيدخل الكود ولا الريبو.' : 'Gemini مجاني وبيشتغل بنفس مفتاح «التعرف على الصور». حطه مرة واحدة على تليفونك.'}</p><button class="mzai-btn" onclick="A.go('#/ai/settings')">افتح الإعدادات وحط المفتاح</button></div>`;
     if (keyOk && !ready) body += `<div class="mzai-setup"><b>${LOADING ? 'بيحمّل بيانات المخزن…' : 'بيانات المخزن لسه ما وصلتش'}</b><p>${LOADING ? 'بقرا المخزن والمخازن الخارجية من التطبيق. استنى لحظة.' : 'مقدرتش أقرا بيانات المخزن. هحاول تاني لوحدي — أو اكتب سؤالك وأنا أستنى البيانات الأول.'}</p></div>`;
+    if (!MSG.length && ready) body += welcomeBlock();
     body += '<div class="mzai-sp"></div>';
     MSG.forEach((m, i) => { body += msgHtml(m, i); });
-    if (BUSY) body += `<div class="mzai-a"><div class="mzai-wait"><span class="mzai-dot"></span><span class="mzai-dot"></span><span class="mzai-dot"></span><span>بيدور في بيانات المخزن…</span></div></div>`;
-
-    const chips = '<button class="mzai-chip mzai-bchip" onclick="MZAI.briefAgain()">بريف النهاردة</button>' +
-      ['إيه اللي ناقص ومحتاج طلب؟', 'كام واحد عندي من الصمام الفلاني؟', 'إيه حركة المخزن الشهر ده؟', 'مين واخد عهدة؟']
-      .map(c => `<button class="mzai-chip" onclick="MZAI.askQuick(this.textContent)">${e(c)}</button>`).join('');
+    if (BUSY) body += `<div class="mzai-a"><span class="mzai-av">${IC.spark}</span><div class="mzai-bub"><div class="mzai-wait"><span class="mzai-dot"></span><span class="mzai-dot"></span><span class="mzai-dot"></span><span>بيدور في المخزن…</span></div></div></div>`;
 
     const html = `<div class="mzai">
-<div class="mzai-hd"><div><h1>MAKHZAN AI</h1><p>مساعد المخزن · ${e(prov)} · بيانات مخزنك</p></div><button class="mzai-gear" onclick="A.go('#/ai/settings')" aria-label="إعدادات">${IC.gear}</button></div>
+<div class="mzai-hd"><div class="mzai-logo">${IC.spark}</div>
+<div class="mzai-tt"><h1>MAKHZAN AI</h1><span><i class="mzai-on${M.offline() ? ' off' : ''}"></i>${M.offline() ? 'مفيش نت دلوقتي' : 'مساعد المخزن · متصل'}</span></div>
+<button class="mzai-gear" onclick="A.go('#/ai/settings')" aria-label="إعدادات">${IC.gear}</button></div>
 <div class="mzai-msgs" id="mzai-msgs">${body}</div>
-<div class="mzai-chips">${chips}</div>
 ${REC.mode ? recBar() : inpBar()}
 </div>`;
     // الكتابة مش بتضيع مع أي إعادة رسم: بناخد النص والتركيز قبل الرسم ونرجّعهم بعده
@@ -2347,12 +2391,7 @@ ${REC.mode ? recBar() : inpBar()}
       if (hadFocus) { try { ni.focus({ preventScroll: true }); ni.setSelectionRange(ni.value.length, ni.value.length); } catch (x) { } }
     }
     const box = document.getElementById('mzai-msgs');
-    if (box) box.scrollTop = BRIEF.fresh ? 0 : box.scrollHeight;
-    // بريف النهاردة: أول فتح في يوم جديد — مرة واحدة بس، والأرقام من التطبيق
-    if (ready && !BRIEF.busy && briefDue()) {
-      BRIEF.busy = true;
-      M.briefGen().then(() => { BRIEF.busy = false; }).catch(() => { BRIEF.busy = false; });
-    }
+    if (box) box.scrollTop = box.scrollHeight;
     // الشاشة بتحمّل بياناتها بنفسها أول ما تتفتح (equipment + items + أذون + بنود + المخازن الخارجية)
     if (!ready && !M._ensuring && Date.now() - LOADED_AT > 8000) {
       M._ensuring = true;
@@ -2413,9 +2452,9 @@ ${REC.mode ? recBar() : inpBar()}
     } catch (x) { }
   }
   const fmtDur = ms => { const t = Math.max(0, Math.round(ms / 1000)); return Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'); };
-  // شريط الكتابة العادي (نفس الشكل القديم بالحرف)
+  // شريط الكتابة: الإرسال والمايك على اليمين، والخانة على الشمال
   function inpBar() {
-    return `<div class="mzai-inp"><input id="mzq" placeholder="اسأل MAKHZAN AI..." autocomplete="off" enterkeyhint="send" oninput="MZAI._draft=this.value" onkeydown="if(event.key==='Enter'){event.preventDefault();MZAI.send()}"><button class="mzai-mic" onclick="MZAI.mic()" aria-label="مايك">` + IC.mic + `</button><button class="mzai-send" onclick="MZAI.send()" aria-label="ابعت">` + IC.send + `</button></div>`;
+    return `<div class="mzai-inp"><button class="mzai-send" onclick="MZAI.send()" aria-label="ابعت">` + IC.send + `</button><button class="mzai-mic" onclick="MZAI.mic()" aria-label="مايك">` + IC.mic + `</button><input id="mzq" placeholder="اكتب رسالتك…" autocomplete="off" enterkeyhint="send" oninput="MZAI._draft=this.value" onkeydown="if(event.key==='Enter'){event.preventDefault();MZAI.send()}"></div>`;
   }
   // الشريط اللي بيظهر مكان الكتابة وقت التسجيل / بعد الوقف
   function recBar() {
@@ -2784,7 +2823,7 @@ ${REC.mode ? recBar() : inpBar()}
           if (mtx.trim()) answer = answer.replace(/\s+$/, '') + ' ' + mtx.trim();
         }
       } catch (x) { }
-      const badN = auditNumbers(answer, facts);
+      const badN = facts ? auditNumbers(answer, facts) : [];
       if (badN.length) { const g = stripBad(answer, badN); answer = g.text; INVENTED = badN; }
       // سؤال توضيح من askUser بيتعرض زي ما هو (مفيش قص لسؤال واحد)
       answer = rr.ask ? String(answer || '').trim() : shapeAnswer(answer, q);
@@ -2822,13 +2861,31 @@ ${REC.mode ? recBar() : inpBar()}
           }
         }
       }
+      // v571: «اعمل الإذن» بعد سؤال توضيح — بيكمّل بنفس الرقم (أو يعيد نفس السؤال لو البند لسه غامض)
+      else if (pendConfirm(q)) {
+        const pc = pendConfirm(q);
+        let res = null;
+        try { M._lastCmd = { confirm: pc }; } catch (x) { }
+        try { res = toolBuildPermit({ type: (PERMIT && PERMIT.type) || '', no: pc.no, lines: [] }, q); } catch (x) { res = null; }
+        const rep = res ? docCmdReply(res) : '';
+        if (rep) {
+          answer = rep; facts = JSON.stringify(res);
+          if (PENDDOC) { DOCPLAN = PENDDOC; PENDDOC = null; }
+          if (PENDOPEN) { const op = PENDOPEN; PENDOPEN = null; try { A.go('#/doc/' + op.id); } catch (x) { } }
+        }
+      }
       // v561: جواب سؤال التوضيح بعد أمر إذن برقم — بيكمّل نفس المسودة
       else if (pendItem(q)) {
         const pi = pendItem(q);
         let res = null;
         try { M._lastCmd = { pendItem: pi }; } catch (x) { }
+        const beforeAsked = ((PERMIT && PERMIT.open && PERMIT.open[0] && PERMIT.open[0].asked) || '');
         try { res = toolBuildPermit({ lines: [{ name: pi.text, qty: pi.qty || 1 }] }, q); } catch (x) { res = null; }
-        const rep = res ? docCmdReply(res) : '';
+        let rep = res ? docCmdReply(res) : '';
+        // v571: الرد ماغيّرش البند المعلّق = الاسم ده مش في الكتالوج، مش نسأل نفس السؤال تاني
+        if (res && res.need === 'clarify' && beforeAsked && String((res.open[0] || {}).asked || '') === beforeAsked) {
+          rep = 'مش لاقي «' + pi.text + '» في الكتالوج. اكتب اسم الصنف زي ما هو مكتوب في شاشة المخزن.';
+        }
         if (rep) {
           answer = rep; facts = JSON.stringify(res);
           if (PENDDOC) { DOCPLAN = PENDDOC; PENDDOC = null; }
@@ -2849,11 +2906,16 @@ ${REC.mode ? recBar() : inpBar()}
         if (rep) {
           answer = rep; facts = JSON.stringify(res);
           if (res.need === 'type') PENDNO = { no: dc.no, at: Date.now() };
+          if (res.need === 'clarify' || res.need === 'qty' || res.need === 'site') PENDNO = { no: String(res.doc_no || dc.no || ''), at: Date.now() };
           if (dc.kind === 'open' && res && res.found === 0) PENDNO = { no: dc.no, at: Date.now() };
           if (PENDDOC) { DOCPLAN = PENDDOC; PENDDOC = null; }
           if (PENDOPEN) { const op = PENDOPEN; PENDOPEN = null; try { A.go('#/doc/' + op.id); } catch (x) { } }
         }
       }
+      // v571: أي سؤال توضيح اتفتح من الكود بيسلّح الرقم، فأي رد بعده بيكمّل نفس المسودة
+      try {
+        if (!DOCPLAN && PERMIT && PERMIT.no && PERMIT.open && PERMIT.open.length) PENDNO = { no: String(PERMIT.no), at: Date.now() };
+      } catch (x) { }
       if (answer) {
         // v561: المسار الحتمي — نفس مراجعة الأرقام، ومن غير أي نداء
         try {
@@ -2889,7 +2951,7 @@ ${REC.mode ? recBar() : inpBar()}
       try {
         const off = /مش من بيانات المخزن|مش من المخزن|مش من السجلات|خارج المخزن/.test(answer);
         // v540: رد أوامر التنفيذ/المسودات مش بيتفتّش: رقم الإذن الجديد طبيعي إنه مش في البيانات
-        const skip = off || !!DOCPLAN || !!ACTR;
+        const skip = off || !!DOCPLAN || !!ACTR || !facts;
         AUDIT = skip ? [] : (INVENTED.length ? INVENTED : auditNumbers(answer, facts));
         AUDITN = skip ? [] : auditNames(answer, facts);
         if (DOCPLAN && DOCPLAN.no) AUDIT = AUDIT.filter(x => String(x) !== String(DOCPLAN.no));

@@ -409,8 +409,11 @@ const scanOne = async (v, full) => {
       if (zm) { if (!out.zone) out.zone = zm[1].toUpperCase(); used[i] = true; continue; }
       if (/^ZONE$/i.test(c0)) {
         used[i] = true;
-        const nx = i + 1 < toks.length ? QRclean(toks[i + 1]) : '';
-        if (/^[0-9]{1,3}[A-Z]?$/i.test(nx)) { if (!out.zone) out.zone = nx.toUpperCase(); used[i + 1] = true; }
+        // v579: الملصق بيكتب «ZONE ( 2 )» — الاقواس كانت بتخلي الرقم يتوه ويدخل في الاسم
+        let j = i + 1;
+        while (j < toks.length && /^[\(\)\[\]{}]+$/.test(toks[j])) { used[j] = true; j++; }
+        const nx = j < toks.length ? QRclean(toks[j]) : '';
+        if (/^[0-9]{1,3}[A-Z]?$/i.test(nx)) { if (!out.zone) out.zone = nx.toUpperCase(); used[j] = true; }
         continue;
       }
       // الرف: S13-B2 / S13B2 / S13 B2

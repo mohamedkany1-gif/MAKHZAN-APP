@@ -238,14 +238,20 @@
       : '<span class="stb in">في المخزن</span>';
   };
 
+  // v581: الرف بقى سطر لوحده على الكارت (شيب) بدل ما يكون ملزوق في سطر الرصيد
   const stLine = i => {
     const k = Extras.stock(i);
-    return k.n
-      ? `الرصيد ${k.net}${k.shelf ? ' · رف ' + e(k.shelf) : ''}`
-      : (k.shelf ? 'رف ' + e(k.shelf) : 'صنف مخزون');
+    return k.n ? `الرصيد ${k.net}` : 'صنف مخزون';
+  };
+  const shelfChip = i => {
+    try {
+      const k = Extras.stock(i);
+      if (!k || !k.shelf) return '';
+      return `<div style="margin-top:6px"><span style="display:inline-flex;align-items:center;gap:6px;background:#EEF3FB;border:1px solid #DCE5F2;border-radius:9px;padding:3px 8px"><span style="font:800 10.5px Cairo,sans-serif;color:#41506B">الرف</span><b dir="ltr" style="font:800 11px Cairo,sans-serif;color:#0F1B2D">${e(k.shelf)}</b></span></div>`;
+    } catch (x) { return ''; }
   };
 
-  const itCard = i => `<div class=eqc onclick="A.go('#/item/${i.id}')">${i.photo_path ? `<img class="eqi ph" data-p="${e(i.photo_path)}" onerror="A.phFail(this)">` : '<div class="eqi eqn">لا توجد صورة</div>'}<b>${e(i.name)}</b><small style="direction:rtl">${e([i.item_type, i.model, i.size].filter(Boolean).join(' · '))}</small><p>${stLine(i)}</p><div style="margin-top:6px"><span class="stb none">مخزون</span></div></div>`;
+  const itCard = i => `<div class=eqc onclick="A.go('#/item/${i.id}')">${i.photo_path ? `<img class="eqi ph" data-p="${e(i.photo_path)}" onerror="A.phFail(this)">` : '<div class="eqi eqn">لا توجد صورة</div>'}<b>${e(i.name)}</b><small style="direction:rtl">${e([i.item_type, i.model, i.size].filter(Boolean).join(' · '))}</small>${shelfChip(i)}<p>${stLine(i)}</p><div style="margin-top:6px"><span class="stb none">مخزون</span></div></div>`;
 
   // v435: نفس رقم الجرد بالظبط — نفس الدالة ونفس المفاتيح
   const qtyOf = r => {

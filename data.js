@@ -751,6 +751,9 @@
   DB.save = async function (t, row, opts) {
     syncOff();
     row = Object.assign({}, row);
+    // v582: الحقول الداخلية (اللي بتبدأ بـ_) مش أعمدة في الداتابيز — كانت بتتبعت
+    // فالسيرفر يرفضها ويطلع تنبيه «_phv مش بيتحفظ». بنشيلها هنا مرة واحدة لكل الجداول.
+    try { Object.keys(row).forEach(k => { if (k.charAt(0) === '_') delete row[k]; }); } catch (x) { }
     row.id = row.id || uid();
     row.workspace_id = DB.ws;
     row.updated_at = now();
@@ -1270,61 +1273,50 @@
     return n;
   };
   // Delete a stored photo/file with the signed-in session (not the public key).
+  // v584: حذف واحد بالمسار الصح بالظبط (اتأكدنا إنه مطابق للملف على السيرفر)،
+  // ولو السيرفر رفض بنقول السبب اللي رجع منه بالنص بدل رسالة عامة.
   DB.delFile = async function (bucket, path) {
     try {
       if (!path || !cloud) return false;
       const C = window.ERP_CONFIG || {};
       const name = String(path).replace(/^\/+/, '');
-      // الحذف لازم يتم باسم المستخدم المسجّل (الجلسة)، مش بمفتاح البرنامج العام
       const tok = await DB.sessionToken();
       if (!tok) { try { if (window.APP && window.APP.toast) window.APP.toast(NO_SESSION, 7000); } catch (e) { } return false; }
       const base = C.SUPABASE_URL + '/storage/v1/object/';
       const H = { apikey: C.SUPABASE_ANON_KEY, Authorization: 'Bearer ' + tok };
-      // 1) الحكم من رد طلب الحذف نفسه — مش من اللينك العام
-      let r = null;
-      try {
-        r = await fetch(base + bucket, { method: 'DELETE', headers: Object.assign({ 'Content-Type': 'application/json' }, H), body: JSON.stringify({ prefixes: [name] }) });
-      } catch (e) { r = null; }
-      if (!r || !r.ok) {
-        try { if (window.APP && window.APP.toast) window.APP.toast('الصورة ما اتحذفتش من السيرفر — جرّب تاني', 7000); } catch (e) { }
-        return false;
-      }
-      // 2) تأكيد بالملف نفسه بجلسة المستخدم (شغال سواء القراءة عامة أو لأ)
-      let gone = true;
-      try {
-        const v = await fetch(base + 'authenticated/' + bucket + '/' + name + '?t=' + Date.now(), { method: 'HEAD', headers: H, cache: 'no-store' });
-        if (v && v.ok) gone = false;
-        else if (v && (v.status === 400 || v.status === 404)) gone = true;
-      } catch (e) { gone = true; }
-      if (!gone) {
-        try { if (window.APP && window.APP.toast) window.APP.toast('الصورة لسه موجودة على السيرفر — جرّب تاني', 7000); } catch (e) { }
-        return false;
-      }
-      // 3) مسح كل النسخ المحلية والكاش عشان الصورة ما ترجعش تبان
-      try { await KV.put('pb2:' + name, null); } catch (e) { }
-      try { localStorage.removeItem('ph:' + name); } catch (e) { }
-      try { delete urlCache[name]; } catch (e) { }
-      try { delete OBJURL[name]; } catch (e) { }
-      try {
-        for (let i = 0; i < localStorage.length; i++) {
-          const k = localStorage.key(i) || '';
-          if (k.indexOf('phidp:') === 0 && localStorage.getItem(k) === name) { try { DB.phIdDel(k.slice(6)); } catch (e) { } }
+      const enc = x => x.split('/').map(encodeURIComponent).join('/');
+      let why = '';
+      for (const b of [bucket, bucket === 'equip-img' ? 'photos' : 'equip-img']) {
+        let r = null;
+        try { r = await fetch(base + b + '/' + enc(name), { method: 'DELETE', headers: H, cache: 'no-store' }); } catch (e) { r = null; }
+        if (!r) { why = 'مفيش اتصال'; continue; }
+        if (!r.ok) {
+          let t = '';
+          try { t = await r.text(); } catch (e) { }
+          let msg = t;
+          try { const j = JSON.parse(t); msg = j.message || j.error || t; } catch (e) { }
+          why = r.status + ' — ' + String(msg || '').slice(0, 160);
+          // 404 = الملف مش في البكت ده، بنجرب التاني
+          if (r.status === 404) continue;
+          break;
         }
-      } catch (e) { }
-      try {
-        if (window.caches && caches.keys) {
-          const want = base + 'public/' + bucket + '/' + name;
-          const keys = await caches.keys();
-          for (const ck of keys) {
-            const c = await caches.open(ck);
-            const rqs = await c.keys();
-            for (const rq of rqs) { if (rq.url.indexOf(want) === 0) await c.delete(rq); }
-          }
-        }
-      } catch (e) { }
-      // 4) أي صف لسه بيشاور على المسار يتفضّى
-      try { await DB.clearPhotoRefs(name); } catch (e) { }
-      return true;
+        // اتقبل: نتأكد إن الملف راح فعلاً
+        let still = false;
+        try {
+          const v = await fetch(base + 'authenticated/' + b + '/' + enc(name) + '?t=' + Date.now(), { method: 'HEAD', headers: H, cache: 'no-store' });
+          still = !!(v && v.ok);
+        } catch (e) { still = false; }
+        if (still) { why = 'السيرفر قال تمام والملف لسه موجود'; break; }
+        try { await KV.put('pb2:' + name, null); } catch (e) { }
+        try { localStorage.removeItem('ph:' + name); } catch (e) { }
+        try { delete urlCache[name]; } catch (e) { }
+        try { delete OBJURL[name]; } catch (e) { }
+        try { await DB.clearPhotoRefs(name); } catch (e) { }
+        return true;
+      }
+      try { console.warn('delFile', name, why); } catch (e) { }
+      try { if (window.APP && window.APP.toast) window.APP.toast('الحذف اترفض: ' + (why || 'سبب غير معروف'), 9000); } catch (e) { }
+      return false;
     } catch (x) { return false; }
   };
 

@@ -1,5 +1,5 @@
 (function () {
-  window.APP_VER = 'v577';
+  window.APP_VER = 'v585';
   const e = U.e, app = document.getElementById('app');
   const S = { items: [], ids: [], docs: [], lines: [], settings: {}, F: null, filter: 'all', q: '', iq: '', itype: '', sq: '', tplOpen: false };
   const A = window.A = window.A || {};
@@ -3278,6 +3278,9 @@ ${dev ? '' : '<div class=lgl><span onclick="A.forgot()">كلم مدير المخ
     } catch (x) { }
   };
   function showDraftBar() {
+    // v578: محمد طلب إلغاء الشريط السفلي — كارت «إذن محفوظ» اللي في الرئيسية كفاية
+    try { hideBar('draftbar'); } catch (x) { }
+    return;
     try {
       if (/^#\/(doc|item)\//.test(location.hash || '')) return;   // الفورم نفسه بيرجّع المسودة
       const dr = (Draft.list ? Draft.list() : []).filter(x => { const F = (x && x.F) || {}, L = F.lines || [], d = F.doc || {}; return L.some(l => ((l && l.description) || '').trim()) || !!d.doc_no || !!d.customer || !!d.eq_description; });
