@@ -120,6 +120,19 @@
     }
     return w.join(' ');
   };
+  // v572: نفس حماية الاسم المكرر، بس للمسار التاني («تعرّف بالكاميرا») اللي مش بيعدي على snSetName.
+  const brandCut = t => {
+    let w = String(t || '').replace(/\s+/g, ' ').trim().split(' ').filter(Boolean);
+    const seen = {};
+    for (let i = 0; i < w.length; i++) {
+      const B = w[i].toUpperCase().replace(/[^A-Z]/g, '');
+      if (!BRANDS_RX.test(B)) continue;
+      if (seen[B]) { w = w.slice(0, i); break; }
+      seen[B] = 1;
+    }
+    return w.join(' ');
+  };
+  const cleanName = t => brandCut(cutRepeats(String(t || ''))).split(' ').slice(0, 8).join(' ').trim();
   // v562: صنف واحد بس. لو الكادر فيه أكتر من علبة، الموديل بيرجّع اسمين ورا بعض —
   // بناخد أول بلوك متصل (من أول سطر لحد أول بارت أو علامة تجارية تانية)، وبحد أقصى ٦ كلمات.
   const BRANDS_RX = /^(CAT|CATERPILLAR|PERKINS|CUMMINS|DONALDSON|CTP|FLEETGUARD|BOSCH|KSB|SCHNEIDER|GATES|SKF)$/;
@@ -414,6 +427,7 @@
   V.parse = function (txt) {
     let o; try { o = JSON.parse(String(txt).replace(/^```json|```$/g, '').trim()); } catch (x) { throw new Error('الرد مش مفهوم'); }
     const f = {}; FIELDS.forEach(([k]) => { const x = o && o[k]; let v = '', c = 0; if (x && typeof x === 'object') { v = String(x.v == null ? '' : x.v).trim(); c = Math.max(0, Math.min(100, Math.round(+x.c || 0))); } else if (typeof x === 'string') { v = x.trim(); c = 50; } if (!v) c = 0; f[k] = { v, c }; });
+    if (f.name && f.name.v) f.name.v = cleanName(f.name.v);
     return f;
   };
 
@@ -492,7 +506,7 @@
     try { ST.web = Object.assign(await V.askWeb(f), lw); if (!Object.keys(ST.web).length) ST.err = 'مفيش صفحة أكدت بيانات الرقم ده. سيبهم فاضيين.'; } catch (x) { ST.err = 'البحث فشل: ' + (x.message || x) + (Object.keys(lw).length ? ' (المعروض من تصحيحك السابق)' : ''); }
     ST.webBusy = false; V.render();
   };
-  V.useWeb = k => { const w = ST.web[k]; if (!w) return; ST.f[k] = { v: w.v, c: w.c, web: w.learned ? { src: w.src, url: '' } : w }; V.render(); };
+  V.useWeb = k => { const w = ST.web[k]; if (!w) return; const vv = (k === 'name') ? cleanName(w.v) : w.v; ST.f[k] = { v: vv, c: w.c, web: w.learned ? { src: w.src, url: '' } : w }; V.render(); };
   V.webHtml = () => { const w = ST.web || {}, ks = Object.keys(w); if (!ks.length) return '';
     const L = Object.fromEntries(FIELDS.concat([['description', 'الوصف']]));
     return `<div class=card><div class=hd><b>من الإنترنت</b></div><div class=sm>مش بيتحط لوحده. دوس "استخدم" للي يعجبك. اللي ثقته أقل من ${SURE}% معلّم "تأكيد منك".</div>${ks.map(k => `<div class=ln><b>${L[k] || k}:</b> ${e(w[k].v)} ${conf(w[k].c)} ${w[k].c >= SURE ? '' : '<span class="bdg ask">تأكيد منك</span>'}<br>${w[k].learned ? '<span class="bdg ok">تعلّمت من تصحيحك</span>' : `<a class=sm href="${e(w[k].url)}" target=_blank rel=noopener>المصدر: ${e(w[k].src)}</a>`} ${k === 'description' ? '' : `<button class="btn sm sec" style="margin:0" onclick="Vision.useWeb('${k}')">استخدم</button>`}</div>`).join('')}</div>`; };
@@ -594,7 +608,7 @@ ${V.webHtml()}${V.actHtml()}${V.listHtml()}<input type=file id=vcamx accept="ima
   V.clearList = () => { V.list = []; V.render(); };
   V.mkDoc = t => { const h = H(), y = new Date().getFullYear(); if (!V.list.length) return; window.Extras.flags = null; h.S.F = { doc: { id: DB.uid(), isNew: true, doc_type: t, doc_year: y, doc_no: '', sys_no: '', doc_date: U.today(), revision: 1, customer: '', eq_description: '', maintenance_name: '', warehouse_name: '', confirm_name: '', receiver: '', vehicle_no: '', driver: '', vehicle_note: '' }, lines: V.list.map(x => Object.assign(h.blankLine(), { description: x.description, qty: x.qty, sn: x.sn, pn: x.pn })), orig: [], keep: true }; V.list = []; ST = null; const hs = '#/doc/new/' + t; if (location.hash === hs) h.route(); else location.hash = hs; };
   V.set = (k, v) => { const rd = (ST.read || {})[k]; ST.fixes = ST.fixes || {}; if (rd && rd.v) ST.fixes[k] = { from: rd.v, to: v.trim() }; ST.f[k] = { v, c: v.trim() ? 100 : 0, manual: true }; };
-  V.pick = inp => G(async () => { const f = inp.files[0]; if (!f) return; V.warm(); const _r0 = performance.now(); const b = await U.resizeImage(f, 640, 0.68); ST.rsMs = Math.round(performance.now() - _r0); ST.img = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(b); }); ST.res = null; ST.lib = null; ST.libErr = ''; ST.rate = false; ST.web = null; ST.ex = null; ST.read = null; ST.fixes = {}; FIELDS.forEach(([k]) => ST.f[k] = { v: '', c: 0 }); ST.err = ''; inp.value = ''; V.render(); if (V.keyOk() || (window.Local && LOC().downloaded() && LOC().mode() !== 'online')) await V.read(); });
+  V.pick = inp => G(async () => { const f = inp.files[0]; if (!f) return; V.warm(); const _r0 = performance.now(); const b = await U.resizeImage(f, 1200, 0.85); ST.rsMs = Math.round(performance.now() - _r0); ST.img = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(b); }); ST.res = null; ST.lib = null; ST.libErr = ''; ST.rate = false; ST.web = null; ST.ex = null; ST.read = null; ST.fixes = {}; FIELDS.forEach(([k]) => ST.f[k] = { v: '', c: 0 }); ST.err = ''; inp.value = ''; V.render(); if (V.keyOk() || (window.Local && LOC().downloaded() && LOC().mode() !== 'online')) await V.read(); });
   // ---------- ONE request per photo: text read + what-is-it + library match in a single call; cached; 429-safe ----------
   const CK = 'sg_vcache', hash = s => { let h = 2166136261, n = s.length; for (let i = 0; i < n; i += 7) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36) + n.toString(36); };
   V.cacheGet = k => { try { return (JSON.parse(localStorage.getItem(CK) || '{}')[k] || {}).d || null; } catch (x) { return null; } };

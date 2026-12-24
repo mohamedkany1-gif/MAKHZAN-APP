@@ -1,5 +1,5 @@
 (function () {
-  window.APP_VER = 'v570';
+  window.APP_VER = 'v574';
   const e = U.e, app = document.getElementById('app');
   const S = { items: [], ids: [], docs: [], lines: [], settings: {}, F: null, filter: 'all', q: '', iq: '', itype: '', sq: '', tplOpen: false };
   const A = window.A = window.A || {};
@@ -1398,7 +1398,7 @@
       const wo = x.F.doc.wo_type ? ((Forms.WO_TYPES[x.F.doc.wo_type] || {}).ar || '') : '';
       const title = (isEd ? 'تعديل ' : '') + tt + (x.F.doc.doc_no ? ' ' + x.F.doc.doc_no : '');
       const sub = (wo ? wo + ' · ' : '') + n + ' بنود';
-      return `<div class=drB id=draftcard><div class=drB-top><span class=drB-tag>مسودة محفوظة</span><span class=drB-time dir=ltr>${e(when)}</span></div><div class=drB-mid><b>${e(title)}</b><span>${e(sub)}</span></div><div class=drB-act><button class=drB-p onclick="A.restoreDraft('${x.type}')">استكمال</button><button class=drB-s onclick="A.dropDraft('${x.type}')">مسح</button></div></div>`;
+      return `<div class=drB id=draftcard><div class=drB-top><span class=drB-tag>إذن محفوظ</span><span class=drB-time dir=ltr>${e(when)}</span></div><div class=drB-mid><b>${e(title)}</b><span>${e(sub)}</span></div><div class=drB-act><button class=drB-p onclick="A.restoreDraft('${x.type}')">استكمال</button><button class=drB-s onclick="A.dropDraft('${x.type}')">حذف</button></div></div>`;
     }).join('') : '';
     const ym = U.today().slice(0, 7), month = S.docs.filter(d => (d.doc_date || '').slice(0, 7) === ym).length;
     const open = S.docs.filter(d => d.doc_type === 'custody').length;
@@ -1824,7 +1824,7 @@ ${qtyRow(l, i)}
         const ser = String(it.serial || '');
         const snHit = !!ser && snN(ser).indexOf(n) >= 0;
         const pnHit = n.length >= 3 && snN(it.part_no || it.model || '').indexOf(n) >= 0;
-        if (snHit || pnHit) out.push({ k: 'ex', id: it.id, name: it.name_ar || '', desc: String(it.descr || it.name_ar || ''), sn: ser, pn: it.part_no || '', ph: it.photo_path || '', src: 'خارجي', site: String(it.site || '') });
+        if (snHit || pnHit) out.push({ k: 'ex', id: it.id, name: it.name_ar || '', name_en: it.name_en || '', desc: String(it.descr || it.name_en || it.name_ar || ''), sn: ser, pn: it.part_no || '', ph: it.photo_path || '', src: 'خارجي', site: String(it.site || '') });
       });
     } catch (x) { }
     return out.slice(0, 20);
@@ -1902,10 +1902,20 @@ ${qtyRow(l, i)}
     let t = SNS.type || 'delivery';
     // المخازن الخارجية: لازم نعرف أي مخزن من الخمسة، وده بيتسجل في الإذن نفسه (wo_type)
     if (t === 'extwh') { const loc = SNS.loc || ((U.EXWH_LOCS || [])[0] || {}).code || ''; t = 'extwh.' + loc; }
+    // v572: بند الإذن كان بياخد الوصف العربي (فلتر هواء) بدل الاسم الانجليزي.
+    const ARRX = /[\u0600-\u06FF]/;
+    const enOf = c => {
+      const a1 = String(c.name || '').trim(), b1 = String(c.desc || '').trim(), e1 = String(c.name_en || '').trim();
+      if (e1 && /[A-Za-z]/.test(e1) && !ARRX.test(e1)) return e1;
+      const lat = v => /[A-Za-z]/.test(v) && !ARRX.test(v);
+      if (lat(a1)) return a1;
+      if (lat(b1)) return b1;
+      return a1 || b1;
+    };
     const lines = a.map(c => {
       const sers = snSers(c);
       return Object.assign(blankLine(), {
-        description: c.desc || c.name || '',
+        description: enOf(c),
         sn: sers.length ? sers.join(' / ') : '',
         pn: c.pn || '',
         qty: Math.max(1, Math.min(999, parseInt(c.qty, 10) || 1))
@@ -2109,16 +2119,28 @@ ${qtyRow(l, i)}
   // - أي جملة متكررة ورا بعض بتتشال (CAT OIL FILTER CAT OIL FILTER → CAT OIL FILTER)
   // - لو القراءة الجديدة نفس الموجود أو جزء منه، مفيش أي تغيير
   // - لو محمد كتب الاسم بإيده، القراءة بتظهر كاقتراح («استبدل») مش بتكتب فوقه
+  // v571: السبب الجذري إن الاسم في شاشة «إذن بالسريال» بييجي من خانة name بتاعة الموديل
+  // مباشرة (مش من nameFromLines)، فمكانش فيه أي حد بيمنع إن صنفين يتلزقوا في اسم واحد.
+  // دلوقتي أي علامة تجارية تتكرر = صنف تاني بيبدأ، والاسم بيقف عندها.
+  const NAME_BRANDS = /^(CAT|CATERPILLAR|PERKINS|CUMMINS|DONALDSON|CTP|FLEETGUARD|BOSCH|KSB|SCHNEIDER|GATES|SKF)$/;
   const dedupeName = v => {
     let t = String(v == null ? '' : v).replace(/\s+/g, ' ').trim();
     if (!t) return '';
-    const w = t.split(' ');
+    let w = t.split(' ');
+    const seen = {};
+    for (let i = 0; i < w.length; i++) {
+      const B = w[i].toUpperCase().replace(/[^A-Z]/g, '');
+      if (!NAME_BRANDS.test(B)) continue;
+      if (seen[B]) { w = w.slice(0, i); break; }   // CAT ... CAT = صنفين
+      seen[B] = 1;
+    }
+    t = w.join(' ');
     for (let n = Math.min(6, Math.floor(w.length / 2)); n >= 2; n--) {
       for (let i = 0; i + 2 * n <= w.length; i++) {
         if (w.slice(i, i + n).join(' ') === w.slice(i + n, i + 2 * n).join(' ')) { w.splice(i + n, n); i--; }
       }
     }
-    return w.join(' ').trim();
+    return w.slice(0, 8).join(' ').trim();
   };
   let NAME_TOUCH = false;
   const snSetName = v => {
@@ -3208,7 +3230,7 @@ ${dev ? '' : '<div class=lgl><span onclick="A.forgot()">كلم مدير المخ
       return dr.length > 0;
     } catch (x) { return false; }
   };
-  function showBar(id, txt, lbl, fn) {
+  function showBar(id, txt, lbl, fn, lbl2, fn2) {
     try {
       let b = document.getElementById(id);
       if (!b) {
@@ -3222,6 +3244,13 @@ ${dev ? '' : '<div class=lgl><span onclick="A.forgot()">كلم مدير المخ
         btn.style.cssText = 'background:#F5B942;color:#0F1B2D;border:0;border-radius:10px;padding:8px 12px;font:800 12px Cairo,sans-serif;flex:none';
         btn.onclick = ev => { try { ev.stopPropagation(); } catch (x) { } try { fn(); } catch (x) { } };
         b.appendChild(btn);
+      }
+      // v574: إجراء تاني جنبه (زي «حذف») عشان الشريط ما يبقاش بيجبره على حاجة واحدة
+      if (lbl2 && fn2) {
+        const btn2 = document.createElement('button'); btn2.textContent = lbl2;
+        btn2.style.cssText = 'background:transparent;color:#FF8A80;border:1px solid rgba(255,138,128,.55);border-radius:10px;padding:8px 12px;font:800 12px Cairo,sans-serif;flex:none';
+        btn2.onclick = ev => { try { ev.stopPropagation(); } catch (x) { } try { fn2(); } catch (x) { } };
+        b.appendChild(btn2);
       }
     } catch (x) { }
   }
@@ -3248,7 +3277,9 @@ ${dev ? '' : '<div class=lgl><span onclick="A.forgot()">كلم مدير المخ
       const dr = (Draft.list ? Draft.list() : []).filter(x => { const F = (x && x.F) || {}, L = F.lines || [], d = F.doc || {}; return L.some(l => ((l && l.description) || '').trim()) || !!d.doc_no || !!d.customer || !!d.eq_description; });
       if (!dr.length) return;
       const x = dr[0]; let when = ''; try { when = new Date(x.ts).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' }); } catch (e) { }
-      showBar('draftbar', 'فيه مسودة من ' + when + ' — تكملها؟', 'استكمال', () => { hideBar('draftbar'); try { A.restoreDraft(x.type); } catch (e) { } });
+      showBar('draftbar', 'فيه إذن محفوظ من ' + when + ' — تكمل؟', 'استكمال',
+        () => { hideBar('draftbar'); try { A.restoreDraft(x.type); } catch (e) { } },
+        'حذف', () => { hideBar('draftbar'); try { A.dropDraft(x.type); } catch (e) { } });
     } catch (x) { }
   }
   function checkBuild() {
