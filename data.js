@@ -839,6 +839,34 @@
     try { await DB.init(); } catch (e) { }
     return !!sb;
   }
+  // v632: تجهيز الكلاينت عند الطلب. قبل كده لو علم «أوفلاين» علق، أو التهيئة الأولانية فشلت،
+  // sb بيفضل null ومفيش أي محاولة اتصال، فكل زرار بيرمي «offline: no client» ومحمد عنده نت.
+  // دلوقتي بنحاول نبني الكلاينت فعلاً، ولو فشل بنقول السبب الحقيقي (نت ولا جلسة ولا صلاحيات).
+  DB.ready = async function () {
+    if (sb && DB.ws) return true;
+    let r = null;
+    try { r = await DB.init(); } catch (e) { r = null; }
+    if (sb && DB.ws) {
+      // الكلاينت اشتغل: علم الأوفلاين لو كان عالق بيتشال
+      try { if (DB.offline() && !DB.offManual()) DB.setOffline(false); } catch (e) { }
+      return true;
+    }
+    let off = false;
+    try { off = (navigator.onLine === false); } catch (e) { off = false; }
+    return { ok: false, off: off, needLogin: !!(r && r.needLogin), noAccess: !!(r && r.noAccess) };
+  };
+  DB.readyOrThrow = async function () {
+    const ok = await DB.ready();
+    if (ok === true) return true;
+    const net = !!(ok && ok.off);
+    const msg = net ? 'مفيش نت على الموبايل — جرّب تاني لما يرجع'
+      : (ok && ok.noAccess) ? 'الحساب ده مش مضاف للمخزن — كلم مدير المخزن'
+        : (ok && ok.needLogin) ? 'مش قادر أفتح جلسة على السيرفر دلوقتي — جرّب تاني بعد شوية'
+          : 'السيرفر مش جاهز دلوقتي — جرّب تاني بعد شوية';
+    const e = new Error(msg);
+    e.net = net; e.name = net ? 'NetworkError' : 'NotReady';
+    throw e;
+  };
 
   DB.save = async function (t, row, opts) {
     syncOff();
@@ -1111,6 +1139,14 @@
     snap.settings = await DB.getSettings();
     return snap;
   };
+  // v632: نسخة من اللي على الموبايل بالظبط — من غير أي طلب للسيرفر.
+  // «تصدير كامل (ZIP)» كان بينادي snapshot اللي بيسحب كل الجداول من السيرفر، فما كانش يشتغل أوفلاين.
+  DB.localSnapshot = function () {
+    const snap = {};
+    for (const t of TABLES) snap[t] = cloud ? (cGet()[t] || []).map(r => Object.assign({}, r)) : (D.t[t] || []).map(r => Object.assign({}, r));
+    snap.settings = cloud ? (cGet()._settings || {}) : (D.settings || {});
+    return snap;
+  };
   DB.makeBackup = async function (kind) {
     if (!cloud) {
       const snap = await DB.snapshot();
@@ -1120,6 +1156,7 @@
       if (auto.length > 14) { const drop = new Set(auto.slice(0, auto.length - 14).map(b => b.id)); D.backups = D.backups.filter(b => !drop.has(b.id)); }
       persist(); return id;
     }
+    await DB.readyOrThrow();
     return chk(await SBN().rpc('make_backup', { p_ws: DB.ws, p_kind: kind || 'manual' }));
   };
   DB.listBackups = async function () {
@@ -1128,6 +1165,7 @@
   };
   DB.getBackup = async function (id) {
     if (!cloud) return (D.backups.find(b => b.id === id) || {}).data;
+    await DB.readyOrThrow();
     return chk(await SBN().from('backups').select('data').eq('id', id).single()).data;
   };
   // Restore = put every row back as it was in the snapshot; rows created after it go to the trash (never hard-deleted).
@@ -1146,9 +1184,15 @@
     if (snap.settings) await DB.saveSettings(snap.settings);
     if (!cloud) persist();
   };
+  // v632: الرئيسية بتاخد أحدث نسخة من النظامين (جدول backups + نسخة الموبايل على الستوريدج).
+  // قبل كده كانت بتقرا الجدول بس، فلو الطلب اتأخر أو فشل البانر يفضل شايف حالة قديمة.
   DB.lastBackupAt = async function () {
-    const l = await DB.listBackups();
-    return l.length ? l[0].created_at : null;
+    let a = null, b = null;
+    try { const l = await DB.listBackups(); a = (l && l.length) ? l[0].created_at : null; } catch (e) { a = null; }
+    try { const i = DB.backupLast(); b = (i && (i.at || i.created_at)) || null; } catch (e) { b = null; }
+    if (!a) return b || null;
+    if (!b) return a;
+    try { return (new Date(b).getTime() > new Date(a).getTime()) ? b : a; } catch (e) { return a; }
   };
 
 
@@ -1808,6 +1852,20 @@
     const f = DB[k]; if (typeof f !== 'function' || NOGATE.has(k)) return;
     DB[k] = function () { const a = arguments, g = DB._gate; return g ? g.then(() => f.apply(DB, a), () => f.apply(DB, a)) : f.apply(DB, a); };
   });
+  // v632: التهيئة مرة واحدة بس. البوت بيعمل init وأول ضغطة على «نسخة دلوقتي» كانت بتعمل init تاني
+  // (أو تلاقي الكلاينت لسه ما اتعملش فترمي offline: no client). دلوقتي النداءين بيستنوا نفس الوعد.
+  let __initP = null;
+  const __init0 = DB.init;
+  DB.init = function () {
+    if (__initP) return __initP;
+    __initP = Promise.resolve().then(() => __init0()).then(r => {
+      // لو الكلاينت ما اتعملش (المكتبة ما نزلتش، نت فصل، مهلة) → المحاولة الجاية تعيد التهيئة،
+      // مش نفضل عالقين على أول فشل. لو الكلاينت اتعمل بنسيب الوعد متخزن.
+      if (!sb || !DB.ws) __initP = null;
+      return r;
+    }, e => { __initP = null; throw e; });
+    return __initP;
+  };
   window.DB = DB;
   setTimeout(upKick, 1200);
   // v630: نطلب من المتصفح/أندرويد ما يمسحش بيانات التطبيق من نفسه، وأول نسخة احتياطية بعد الفتح
@@ -1818,5 +1876,6 @@
   // الرجوع أونلاين: بنبعت سجل الأخطاء اللي اتجمّع والنت مقطوع
   try { window.addEventListener('online', () => { try { DB.flushErrors(); } catch (x) { } }); } catch (x) { }
 })();
+
 
 

@@ -1,5 +1,5 @@
 (function () {
-  window.APP_VER = 'v631';
+  window.APP_VER = 'v634';
   const e = U.e, app = document.getElementById('app');
   const S = { items: [], ids: [], docs: [], lines: [], settings: {}, F: null, filter: 'all', q: '', iq: '', itype: '', sq: '', tplOpen: false };
   const A = window.A = window.A || {};
@@ -246,7 +246,18 @@
   async function guard(fn) {
     let t = setTimeout(busyShow, 1500);
     try { return await fn(); }
-    catch (x) { console.error(x); try { alert('حصلت مشكلة: ' + (x.message || x) + '\nلو مفيش نت جرّب تاني لما يرجع.'); } catch (y) { } }
+    catch (x) {
+      console.error(x);
+      try {
+        // v632: «لو مفيش نت» ما تتقالش غير لو المشكلة شبكة فعلاً
+        let m = String((x && x.message) || x || '');
+        // v632: الرسالة الإنجليزي الداخلية ما توصلش لمحمد — بنستبدلها بالعربي
+        if (/^offline: no client$/i.test(m.trim())) m = 'السيرفر مش جاهز دلوقتي — جرّب تاني بعد شوية';
+        const notReady = /offline: no client|السيرفر مش جاهز|مش قادر أفتح جلسة/i.test(m);
+        const net = !notReady && (!!(x && x.net === true) || /failed to fetch|network|timed out|timeout/i.test(m));
+        alert('حصلت مشكلة: ' + m + (net ? '\nلو مفيش نت جرّب تاني لما يرجع.' : ''));
+      } catch (y) { }
+    }
     finally { clearTimeout(t); busyHide(); }
   }
   function applyData(r) {
@@ -2359,6 +2370,16 @@ ${qtyRow(l, i)}
     A.go('#/qr');
   };
 
+  // v629: البحث في شيت اختيار البنود (رئيسي + خارجي) بقى بنفس منطق بحث تبويب «خارجي» بالظبط:
+  // نفس الحقول (الاسم/الكاتيجوري/الوصف/السريال/الموديل/رقم الشغل/الملاحظات/المقاسات) ونفس التطبيع العربي
+  // (أ إ آ → ا، ى → ي، ة → ه، من غير تشكيل) — عشان سريال صنف الخارجي يتلاقى جوه الإذن زي ما بيتلاقى في التاب.
+  const PK_DIMS_RX = /([0-9][0-9.,]*\s*[Xx×*]\s*[0-9][0-9.,]*(?:\s*[Xx×*]\s*[0-9][0-9.,]*)?)/;
+  const pkDims = o => { try { const d = String((o && o.dims) || '').trim(); if (d) return d; const m = PK_DIMS_RX.exec(String((o && o.note) || '')); return m ? String(m[1]).replace(/\s+/g, ' ').trim() : ''; } catch (x) { return ''; } };
+  const pkNorm = v => String(v == null ? '' : v).toLowerCase().replace(/[أإآٱ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه').replace(/[\u064B-\u0652]/g, '');
+  // نص البحث لسطر في الشيت: الاسم + الوصف + السريالات + باقي حقول الصنف (زي exHay في الخارجي)
+  // v634: سريال الصنف الخارجي (خانة واحدة) — بيستخدم في البحث وفي بند الإذن
+  const extSns = r => { const s = String((r && r.serial) || '').trim(); return s ? [s] : []; };
+  const pkHay = (name, d, sns, r) => pkNorm([name, d, (sns || []).join(' '), r && r.serial, r && r.category, r && r.function_text, r && r.model, r && r.job_no, r && r.note, r && r.part_no, pkDims(r)].filter(Boolean).join(' '));
   let EQ_REFRESHED = false;
   A.pickStore = (mode) => {
     PQ = '';
@@ -2375,8 +2396,11 @@ ${qtyRow(l, i)}
       const eq = onlyExt ? [] : (S.equip || []).filter(r => !r.deleted_at);
       const ext = extSrc();
       const rows = [];
-      eq.forEach(r => rows.push({ kind: 'eq', r, name: (r.name_ar || '') + (r.name_en ? ' - ' + r.name_en : ''), d: PDESC(r), sns: PSN(r) }));
-      ext.forEach(r => rows.push({ kind: 'ext', r, name: r.name_ar || '', d: String(r.descr || r.name_en || r.name_ar || ''), sns: [] }));
+      eq.forEach(r => { const sns = PSN(r), nm = (r.name_ar || '') + (r.name_en ? ' - ' + r.name_en : ''), d = PDESC(r); rows.push({ kind: 'eq', r, name: nm, d, sns, hay: pkHay(nm, d, sns, r) }); });
+      // v629: صنف الخارجي كان بيتحط بسريالات فاضية (sns: []) — فالسريال مكانش داخل نص البحث خالص
+      // والبحث بالسريال جوه الإذن كان بيرجع «مفيش نتيجة». دلوقتي السريال (والباقي) داخل نص البحث.
+      // v634: سريال الصنف الخارجي كان بيتحط فاضي (sns: []) فمكانش بينزل في بند الإذن — بقى بينزل
+      ext.forEach(r => { const nm = r.name_ar || '', d = String(r.descr || r.name_en || r.name_ar || ''), sns = extSns(r); rows.push({ kind: 'ext', r, name: nm, d, sns, hay: pkHay(nm, d, sns, r) }); });
       list = rows; window.__PK = list; return list;
     };
     const card = (x) => {
@@ -2393,8 +2417,8 @@ ${qtyRow(l, i)}
       if (!el) return;
       if (LOADING) { el.innerHTML = '<div class="sm" style="padding:18px 2px;text-align:center">بيحمّل أصناف المخزن…</div>'; try { const c1 = document.getElementById('pkcnt'); if (c1) c1.textContent = '…'; } catch (x) { } return; }
       if (LERR) { el.innerHTML = '<div class=card style="margin:8px 0;padding:12px"><div class=sm style="text-align:center">' + e(LERR) + '</div><button class=btn style="margin:10px 0 0" onclick="A.pickRetry()">جرّب تاني</button></div>'; try { const c2 = document.getElementById('pkcnt'); if (c2) c2.textContent = ''; } catch (x) { } return; }
-      const q = PQ.trim().toLowerCase();
-      const show = (q ? list.filter(x => (x.name + ' ' + x.d + ' ' + (x.sns || []).join(' ')).toLowerCase().indexOf(q) >= 0) : list).slice(0, 5000);
+      const q = pkNorm(PQ.trim());
+      const show = (q ? list.filter(x => (x.hay || pkHay(x.name, x.d, x.sns, x.r)).indexOf(q) >= 0) : list).slice(0, 5000);
       // v512: رقم حقيقي من القايمة نفسها — «٣٠٠ صنف» ولما يبحث «١٤ من ٣٠٠»
       try { const c0 = document.getElementById('pkcnt'); if (c0) c0.textContent = q ? (show.length + ' من ' + list.length) : (list.length + ' صنف'); } catch (x) { }
       // v513: كروت زي الخارجي بالظبط (نفس eqg/eqc) للرئيسي والخارجي
@@ -2429,7 +2453,7 @@ ${qtyRow(l, i)}
     build(); draw();
     load(false);
   };
-  A.pickQ = v => { PQ = v || ''; const el = document.getElementById('pklist'); if (!el) return; if (window.__PKDRAW) return window.__PKDRAW(); const q = PQ.trim().toLowerCase(); const list = window.__PK || []; const show = (q ? list.filter(x => (x.name + ' ' + x.d + ' ' + (x.sns || []).join(' ')).toLowerCase().indexOf(q) >= 0) : list).slice(0, 80); el.innerHTML = show.length ? show.map(x => `<div class=ln onclick="A.pickAdd(${list.indexOf(x)})" style="display:flex;gap:10px;align-items:center;padding:11px 2px;border-bottom:1px solid var(--line);cursor:pointer"><div style="flex:1;min-width:0"><b style="font-size:14px">${e(x.name)}</b>${x.d && x.d !== x.name ? `<div class=sm style="font-size:11.5px;margin-top:2px" dir=ltr>${e(x.d.slice(0, 70))}</div>` : ''}${x.sns.length ? `<div class=sm style="font-size:11px;margin-top:2px" dir=ltr>SN: ${e(x.sns.slice(0, 3).join(', '))}</div>` : ''}</div><span style="font-size:22px;color:#0F1B2D">+</span></div>`).join('') : '<div class=sm style="padding:16px 2px">مفيش نتيجة.</div>'; };
+  A.pickQ = v => { PQ = v || ''; const el = document.getElementById('pklist'); if (!el) return; if (window.__PKDRAW) return window.__PKDRAW(); const q = pkNorm(PQ.trim()); const list = window.__PK || []; const show = (q ? list.filter(x => (x.hay || pkHay(x.name, x.d, x.sns, x.r)).indexOf(q) >= 0) : list).slice(0, 80); el.innerHTML = show.length ? show.map(x => `<div class=ln onclick="A.pickAdd(${list.indexOf(x)})" style="display:flex;gap:10px;align-items:center;padding:11px 2px;border-bottom:1px solid var(--line);cursor:pointer"><div style="flex:1;min-width:0"><b style="font-size:14px">${e(x.name)}</b>${x.d && x.d !== x.name ? `<div class=sm style="font-size:11.5px;margin-top:2px" dir=ltr>${e(x.d.slice(0, 70))}</div>` : ''}${x.sns.length ? `<div class=sm style="font-size:11px;margin-top:2px" dir=ltr>SN: ${e(x.sns.slice(0, 3).join(', '))}</div>` : ''}</div><span style="font-size:22px;color:#0F1B2D">+</span></div>`).join('') : '<div class=sm style="padding:16px 2px">مفيش نتيجة.</div>'; };
   A.pickAdd = idx => {
     const x = (window.__PK || [])[idx];
     if (!x) return;
@@ -2547,16 +2571,37 @@ ${qtyRow(l, i)}
   const saveBtnBusy = on => { try { const b = document.getElementById('saveBtn'); if (b) b.disabled = !!on; } catch (x) { } };
   // v515: رقم الإذن فريد على كل الأنواع (المحذوف في السلة مش بياخد الرقم)
   const noNorm = v => String(v == null ? '' : v).trim();
+  // v633: الرقم بيتفحص في الشاشة + الكاش المحلي + طابور الرفع.
+  // أوفلاين الإذن بيتحفظ في الطابور والكاش مش في السيرفر، فكان ممكن يتعمل إذنين بنفس الرقم
+  // والسيرفر يرفض التاني بعد ما النت يرجع.
+  function docsAllForNo() {
+    const out = [], seen = new Set();
+    const add = r => { if (!r || !r.id || seen.has(r.id)) return; seen.add(r.id); out.push(r); };
+    (S.docs || []).forEach(add);
+    try { ((window.DB && DB.cache) ? DB.cache('documents') : []).forEach(add); } catch (x) { }
+    try {
+      const q = JSON.parse(localStorage.getItem('sg_q') || '[]');
+      (Array.isArray(q) ? q : []).forEach(op => {
+        if (!op || op.t !== 'documents') return;
+        if (op.row && op.row.id) add(op.row);
+        else if (op.rows && op.rows.length) op.rows.forEach(add);
+      });
+    } catch (x) { }
+    return out;
+  }
   function noDup(no, selfId) {
     const n = noNorm(no); if (!n) return null;
-    const list = (S.docs || []).filter(d => !d.deleted_at && d.id !== selfId && noNorm(d.doc_no) === n);
+    const list = docsAllForNo().filter(d => !d.deleted_at && d.id !== selfId && noNorm(d.doc_no) === n);
     return list.length ? list[0] : null;
   }
   function noFree(no, selfId) {
     const digits = String(no == null ? '' : no).replace(/[^\d]/g, '');
     if (!digits) return '';
     let x = parseInt(digits, 10) || 0;
-    for (let i = 0; i < 5000; i++) { x++; const s = String(x); if (!noDup(s, selfId)) return s; }
+    // v633: قايمة الأرقام المتاخدة بتتحسب مرة واحدة بدل ٥٠٠٠ مرة (كانت بتخلي الحفظ بطيء)
+    const used = new Set();
+    docsAllForNo().forEach(d => { if (!d.deleted_at && d.id !== selfId) used.add(noNorm(d.doc_no)); });
+    for (let i = 0; i < 5000; i++) { x++; const s = String(x); if (!used.has(s)) return s; }
     return '';
   }
   A.chkNo = () => {
@@ -3030,8 +3075,8 @@ ${window.MZAI ? MZAI.settingsCard() : ''}
     const el = document.getElementById('bkinfo'); if (!el) return;
     const f = t => { try { return new Date(t).toLocaleString('ar-EG'); } catch (e) { return ''; } };
     const paint = i => {
-      if (!i || !i.at) { el.textContent = DB.bkErr ? ('مفيش نسخة على السيرفر — ' + String(DB.bkErr).slice(0, 60)) : 'مفيش نسخة على السيرفر لسه.'; return; }
-      el.textContent = 'آخر نسخة: ' + f(i.at) + ' · ' + (i.ops || 0) + ' عملية مستنية · ' + (i.drafts || 0) + ' مسودة' + (i.omitted ? ' (من غير صور)' : '');
+      if (!i || !i.at) { el.textContent = 'مفيش نسخة للطابور والمسودات لسه.' + (DB.bkErr ? (' — ' + String(DB.bkErr).slice(0, 60)) : '') + ' · النسخ الكاملة (الأذون والأصناف) في كارت «النسخ الاحتياطي» فوق.'; return; }
+      el.textContent = 'آخر نسخة للطابور والمسودات: ' + f(i.at) + ' · ' + (i.ops || 0) + ' عملية مستنية · ' + (i.drafts || 0) + ' مسودة' + (i.omitted ? ' (من غير صور)' : '');
     };
     paint(DB.backupLast ? DB.backupLast() : null);
     if (Date.now() - (A._bkAt || 0) < 60000) return;
@@ -3122,7 +3167,15 @@ ${window.MZAI ? MZAI.settingsCard() : ''}
   A.tplToggle = () => { if (!S.tplOpen && !confirm('ده الجزء الثابت من ورقة سيجما. متأكد إنك عايز تعدله؟')) return; S.tplOpen = !S.tplOpen; settings(); };
   A.saveTpl = () => guard(async () => { const t = {}; ['company_en', 'dept_en', 'branch', 'company_ar', 'dept_ar', 'confirm_name', 'receipt_phrase', 'footer_note'].forEach(k => t[k] = $('#t_' + k).value); S.settings.template = t; await DB.saveSettings(S.settings); S.tplOpen = false; toast('القالب اتحفظ'); settings(); });
   A.logo = inp => guard(async () => { const f = inp.files[0]; if (!f) return; const b = await U.resizeImage(f, 400); const url = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(b); }); S.settings.logo = url; await DB.saveSettings(S.settings); settings(); });
-  A.backupNow = () => guard(async () => { await DB.makeBackup('manual'); toast('النسخة اتعملت ✓'); settings(); });
+  A.backupNow = () => guard(async () => {
+    await DB.makeBackup('manual');
+    // v632: نفس اللحظة بتروح كمان لنسخة الموبايل (الطابور والمسودات) — النظامين مع بعض مش متخانقين
+    try { await DB.backupPush(true); } catch (e) { }
+    // v632: الرئيسية كانت بتفضل شايفة «لسه مفيش نسخة / متأخرة» لأن وقت النسخة كان متخزن في كاش ٦٠ ثانية
+    try { localStorage.setItem('sg_lb', new Date().toISOString()); } catch (e) { }
+    try { delete NETC.lastBackup; delete NETC.backups; } catch (e) { }
+    toast('النسخة اتعملت ✓'); settings();
+  });
   A.restore = id => askOnce('استعادة نسخة احتياطية', 'هترجّع كل البيانات زي ما كانت في النسخة دي. اللي اتضاف بعدها هيروح للسلة. هيتعمل نسخة قبل الاستعادة تلقائي. تكمل؟', () => guard(async () => { const snap = await DB.getBackup(id); await DB.applySnapshot(snap); await reload(); toast('اتعملت استعادة ✓'); settings(); }));
   A.restoreFile = inp => guard(async () => { const f = inp.files[0]; if (!f) return; let txt; if (/\.zip$/i.test(f.name)) { await Lib.load('jszip'); const z = await JSZip.loadAsync(await f.arrayBuffer()); txt = await z.file('data.json').async('string'); } else txt = await f.text(); const snap = JSON.parse(txt); if (!snap.documents || !snap.items) return alert('الملف مش نسخة صحيحة.'); if (!confirm(`نسخة فيها ${snap.documents.length} إذن و${snap.items.length} صنف. تستعيدها؟`)) return; await DB.applySnapshot(snap); await reload(); toast('اتعملت استعادة ✓'); settings(); });
   A.undel = (t, id) => guard(async () => {
@@ -3153,7 +3206,7 @@ ${window.MZAI ? MZAI.settingsCard() : ''}
     if (!n || !confirm(`هيضيف ${n} صنف. تكمل؟`)) return; await DB.saveMany('items', rows); await DB.saveMany('item_ids', idr); await reload(); toast(n + ' صنف اتضافوا'); items();
   });
   A.fullExport = () => guard(async () => {
-    toast('جارٍ تجهيز ملف التصدير…', 8000); await Lib.load('jszip'); const z = new JSZip(); const snap = await DB.snapshot(); z.file('data.json', JSON.stringify(snap));
+    toast('جارٍ تجهيز ملف التصدير…', 8000); await Lib.load('jszip'); const z = new JSZip(); const snap = DB.localSnapshot(); z.file('data.json', JSON.stringify(snap));
     z.file('items.xlsx', await flatXlsx(['الاسم', 'النوع', 'الموديل', 'المقاس', 'الأبعاد', 'Part No', 'SN / PN', 'الوصف', 'بيتستخدم في'], S.items.map(i => [i.name, i.item_type, i.model, i.size, i.dims, i.part_no, idsOf(i.id).filter(x => x.kind !== 'SECTION').map(x => x.kind + ':' + x.value).join(' | '), i.description, i.used_for]), 'Items'));
     z.file('all_lines.xlsx', await flatXlsx(['النوع', 'NO', 'السنة', 'مراجعة', 'التاريخ', 'العميل', 'بيان المعدة', 'بند', 'P.R', 'الوصف', 'عدد', 'متر', 'ك/طن', 'SN', 'PN'], S.docs.flatMap(d => linesOf(d.id).map(l => [(U.DOC_TYPES[d.doc_type] || {}).ar, d.doc_no, d.doc_year, d.revision, d.doc_date, d.customer, d.eq_description, l.line_no, l.pr, l.description, l.qty, l.meters, l.tons, l.sn, l.pn])), 'Lines'));
     // عدّ اللي ما اتحطش في الملف: التصدير ما يقولش «جاهز» وهو ناقص صور أو أذون
@@ -3655,5 +3708,6 @@ ${dev ? '' : '<div class=lgl><span onclick="A.forgot()">كلم مدير المخ
 
   boot();
 })();
+
 
 

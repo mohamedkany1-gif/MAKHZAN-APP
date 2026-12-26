@@ -1617,7 +1617,7 @@
     '  buildPermit{type,site,lines:[{name,qty,serial}]}  يجهز إذن: الكود بيدور على كل صنف في الكتالوج.',
     '      بيرجع resolved (اتحدد) · open (بنود محتاجة توضيح: options فيها الاختيارات، أو missing) · need.',
     '      لو رجع ok:false: اسأل سؤال واحد قصير من اللي رجع (أنهي مقاس/أنهي صنف/إذن إيه) ومتخمنش بنفسك.',
-    '      لو رجع ok:true: الشاشة اتفتحت بالبنود — قول له يراجعها ويحفظ بنفسه. ممنوع تقول إن الإذن اتحفظ.',
+    '      لو رجع ok:true والطلب فيه فعل تنفيذ (اعمل/نفّذ/سجّل/احفظ/جهّز): الكود بيحفظ الإذن على طول وبيرجّع لك رقمه — قول الرقم في سطر واحد، ومتقولش «راجعها واحفظ» ومتكررش الحفظ.',
     '      الأنواع: delivery (صرف مخزن) · entry (دخول) · return (مرتجع) · custody (عهدة) · site (تسليم موقع) · disassembly (طلب فك) · maintenance (صيانة/تصنيع) · wo (أمر شغل) · pr (طلب شراء) · extwh (مخزن خارجي — بنوده من معدات الموقع بس، فلازم موقع).',
     '  appAction{command}  تنفيذ أمر في التطبيق: فتح شاشة · صرف/استلام في الخارجي · ضيف/شيل بند في إذن مفتوح.',
     '  askUser{question}  تسأل محمد سؤال واحد واضح لما محتاج توضيح، بدل ما تخمّن.',
@@ -1627,7 +1627,8 @@
     '  learn{ar,en}  تسجّل اللي كني علّمك إياه (اسم عربي = اسم إنجليزي، أو معنى مصطلح) في دفتر التعلّم، وبيتستخدم في البحث بعد كده.',
     '',
     'قواعد لازم تلتزم بيها:',
-    '- ممنوع تقول إن إذن اتحفظ أو اتعمل. الحفظ بضغطة كني من شاشة الإذن.',
+    '- أوامر التنفيذ («اعمل · نفّذ · سجّل · احفظ · أضف · عدّل») بتنفّذها قايمة أوامر ثابتة في الكود قبل ما توصلك: لو الأمر على القايمة مش هتشوفه أصلاً. اللي يوصلك هو الكلام العادي والسؤال والصياغة اللي مش على القايمة — ساعتها اختار الأداة الصح وكمّل لآخر خطوة.',
+    '- الحذف (صنف أو إذن) لسه بكود المدير. ممنوع تحذف من الشات — قول له يكتب الكود في الشاشة.',
     '- ممنوع تخترع صنف مش في الكتالوج أو رقم إذن مش حقيقي.',
     '- «اعمل إذن رقم X» = نفّذ على طول بـ buildPermit. لو الرقم مستخدم: جملة واحدة باللي حصل + أول رقم فاضي اللي رجعته الأداة + استنى قراره.',
     '- «فين/افتح/دور على إذن رقم X» = openDoc. مش موجود: «مفيش إذن رقم X» + سؤال واحد. في السلة: قول إنه في السلة.',
@@ -1701,8 +1702,12 @@
   const lineEn = row => String((row && (row.name_en || row.descr || row.item_type || row.type_en)) || '').trim();
   const lineAr = row => String((row && (row.name_ar || row.name || row.item_type)) || '').trim();
   function permitName(row) {
-    const en = lineEn(row), ar = lineAr(row);
-    return { name: en || ar, ar: ar };
+    // v629: الاسم الحقيقي الأول. قبل كده لو الصنف مالوش name_en كان البند بياخد
+    // item_type («صنف») ويتحفظ بالإذن بالاسم الغلط.
+    const en = String((row && (row.name_en || row.descr)) || '').trim();
+    const ar = String((row && (row.name_ar || row.name)) || '').trim();
+    const fb = String((row && (row.item_type || row.type_en)) || '').trim();
+    return { name: en || ar || fb, ar: ar || en };
   }
   function permitResolve(l) {
     if (l.serial) {
@@ -1796,7 +1801,9 @@
     const raw = String(q || '');
     const t = U.norm(raw);
     if (!t || !/اذن/.test(t)) return null;
-    const no = docNoFromText(raw);
+    // v630: رقم صريح بس («رقم 500» / «إذن دخول 500»). القراءة الواسعة كانت بتاخد
+    // الكمية رقم إذن: «اعمل إذن دخول فيه 2 فلتر» بقت إذن رقم ٢.
+    const no = docNoInQ(raw) || '';
     if (!no) return null;
     // أوامر البحث الصريحة (دور/ابحث/فين) مالهاش مسار حتمي: بتروح للحلقة عشان السلة والتكرار
     if (/(دور|ابحث|بحث|فين|لاقي|هات|وريني|شوف)/.test(t)) return null;
@@ -1915,6 +1922,419 @@
     if (ty) return { no: PENDNO.no, type: ty };
     if (YESRE.test(t)) return { no: PENDNO.no, type: '' };
     return null;
+  }
+
+  /* ================= v629: قايمة الأوامر الثابتة — الفعل هو اللي بينفّذ ================= */
+  // كني: «علّموه الأوامر … مش هينفذ؟». القاعدة هنا: كل فعل تنفيذ ليه اللي بيعمله بالكود،
+  // والمطابقة على الفعل نفسه بعد U.norm — مش على «فهم» الموديل. الموديل بيفضل للكلام اللي
+  // مش على القايمة (سؤال، رأي، شرح، أو صياغة ملهاش فعل)، ولسه هو اللي يختار الأداة.
+  // التنفيذ كله في الكود: toolBuildPermit يبني، وexecSave يحفظ في قاعدة البيانات بنفس دالة
+  // شاشة الإذن (A.saveDoc) — يعني نفس التحققات ونفس الطابور ونفس الحفظ.
+  const EXEC_TTL = 6 * 60 * 1000;
+  let EXECPEND = null;                 // طلب تنفيذ ناقص حاجة واحدة: الرد الجاي بيكمّله وينفّذ
+  let EXECLAST = { at: 0, q: '' };      // آخر أمر تنفيذ — «نفّذ اللي فوق» بيرجع له
+  const ALIASK = 'mz_ai_cmd_alias';     // أوامر متعلَّمة: «لما أقول اقفل» = احفظ
+  const aliasGet = () => { try { const o = JSON.parse(localStorage.getItem(ALIASK) || '{}'); return (o && typeof o === 'object') ? o : {}; } catch (x) { return {}; } };
+  const aliasSet = (k, v) => { try { const o = aliasGet(); o[U.norm(k)] = String(v || ''); localStorage.setItem(ALIASK, JSON.stringify(o)); } catch (x) { } };
+  M.aliasList = () => aliasGet();
+  M.aliasClear = () => { try { localStorage.removeItem(ALIASK); } catch (x) { } };
+
+  // أفعال التنفيذ — كل واحد ليه وش بالظبط في الكود (شوف execRun تحت)
+  const V_MAKE = /(?:^|\s)(اعمل|اعملي|اعمله|اعملها|اعملو|اعمللي|جهز|جهزي|جهزه|جهزلي|جهزوه|انشئ|أنشئ|اصدر|أصدر|طلع|طلعلي|سجل|سجّل|نفذ|نفّذ|استلم|اصرف|صرف|سلم|سلّم|ارجع|رجّع)(?=\s|$)/;
+  const V_SAVE = /(?:^|\s)(احفظ|احفظه|احفظهم|احفظلي|احفظها|ثبت|ثبّت|اعتمد|اعتمده|اقفل|اقفله|خلاص كده|خلص)(?=\s|$)/;
+  const V_ADDITEM = /(?:^|\s)(ضيف|أضف|اضف|زود|أضيف|اضيف)(?=\s|$)/;
+  const V_EDIT = /(?:^|\s)(عدل|عدّل|غير|غيّر|صحح|صحّح)(?=\s|$)/;
+  const V_DEL = /(?:^|\s)(احذف|امسح|شيل|الغي|ألغي|الغيه)(?=\s|$)/;
+  const V_REPEAT = /^(?:نفذ|نفّذ|اعمل|كمّل|كمل)?\s*(?:اللي|اللى|الذي)\s*فوق$|^(?:اعمل\s*كده|اعمل\s*كدا|نفس\s*الحكايه|نفس\s*الحكاية|نفذها|نفّذها|كمّل|كمل|كملها|كمّلها)$/;
+  // كلمات مش أسماء أصناف — بتتشال قبل ما البند يتقري
+  const EXECW = /(?:^|\s)(اعمل|اعملي|اعمله|اعملها|اعملو|اعمللي|جهز|جهزي|جهزه|جهزلي|انشئ|أنشئ|اصدر|أصدر|طلع|طلعلي|سجل|سجّل|نفذ|نفّذ|احفظ|احفظه|احفظهم|ثبت|ثبّت|اعتمد|ضيف|أضف|اضف|زود|أضيف|عدل|عدّل|غير|غيّر|استلم|اصرف|صرف|سلم|سلّم|ارجع|رجّع|من فضلك|لو سمحت|بس|كده|كدا|علي طول|على طول|دلوقتي|حالا|حالاً)(?=\s|$)/g;
+
+  // بند أو بندين من كلامه — بنشيل فعل التنفيذ الأول وبعدها بنسيب docCmdLines تعمل شغلها
+  function execLines(q) {
+    try {
+      let s = String(q || '');
+      s = s.replace(EXECW, ' ').replace(/\s+/g, ' ').trim();
+      s = s.replace(/(?:^|\s)(لصنف|للمخزن|بكام|بـ)(?=\s|$)/g, ' ').replace(/\s+/g, ' ').trim();
+      const lines = docCmdLines(s);
+      // «فلو سويتش كمية 3»: الرقم اللي بعد «كمية» هو الكمية مش جزء من الاسم
+      return lines.map(l => {
+        const m2 = String(l.name || '').match(/^(.*?)\s*(?:كميه|كمية|عدد)\s*(\d{1,3})\s*$/);
+        if (m2 && m2[1]) return { name: m2[1].trim(), qty: parseInt(m2[2], 10) || l.qty };
+        return l;
+      });
+    } catch (x) { return []; }
+  }
+
+  // الفعل نفسه معروف؟ (من غير ما نبص على حالة الشاشة)
+  function isKnownCmd(txt) {
+    const s0 = U.norm(String(txt || ''));
+    if (!s0) return false;
+    return V_MAKE.test(s0) || V_SAVE.test(s0) || V_ADDITEM.test(s0) || V_EDIT.test(s0) || V_DEL.test(s0) || V_REPEAT.test(s0);
+  }
+
+  // هل الكلام فيه فعل تنفيذ أصلاً؟ (ده اللي بيسلّح وضع التنفيذ)
+  function hasExecVerb(t) {
+    const s = String(t || '');
+    if (V_REPEAT.test(s)) return true;
+    if (V_SAVE.test(s) && !/احفظ\s+(لي|النسخه|النسخة)/.test(s)) return true;
+    if (V_ADDITEM.test(s) && /صنف|معد[ةه]|بند|الاذن|اذن/.test(s)) return true;
+    if (V_EDIT.test(s) && /صنف|معد[ةه]|كارت|بيانات/.test(s)) return true;
+    if (V_MAKE.test(s)) {
+      // فعل تنفيذ + طلب إذن أو صنف = تنفيذ. «اعمل تقرير» مش إذن، بتروح للموديل.
+      if (/اذن|إذن|صرف|دخول|استلام|مرتجع|عهد|تسليم|فك|شراء|امر شغل/.test(s)) return true;
+      if (execLines(s).length) return true;
+    }
+    return false;
+  }
+
+  // قايمة الأفعال: بترجع الأمر اللي هيتنفذ، أو null يعني «مش أمر تنفيذ» ويروح للموديل
+  function execMatch(q, depth) {
+    const raw = String(q || '').trim();
+    if (!raw) return null;
+    const t = U.norm(raw);
+    if (!t) return null;
+    const d0 = depth || 0;
+    // «لما أقول كذا اعمل كذا» = تعليم أمر، مش تنفيذ
+    if (/^(لما|لو)\s+(اقول|قولت|قلت)/.test(t)) return null;
+    // سؤال مش أمر: «ازاي أعمل إذن صرف من الشاشة؟» شرح، مش تنفيذ.
+    // (لو طلب حقيقي بعلامة سؤال، بيروح للموديل وبرضه بيتحفظ — وضع التنفيذ شغال.)
+    if (/[?؟]/.test(raw)) return null;
+    if (/(^|\s)(ازاي|ازاى|إزاي|كيف|ليه|ليش|امتي|امتى|هل|ايه|إيه|كام|مين|فين)(\s|$)/.test(t)) return null;
+    // أمر متعلَّم بالحرف
+    if (d0 < 2) {
+      const al = aliasGet()[t];
+      if (al) { const a = execMatch(al, d0 + 1); if (a) return Object.assign({}, a, { learned: true }); }
+    }
+    // ٠) «نفّذ اللي فوق» = نفس آخر أمر تنفيذ
+    if (V_REPEAT.test(t)) {
+      if (EXECLAST.q && (Date.now() - EXECLAST.at) < EXEC_TTL) return { id: 'repeat', q: EXECLAST.q };
+      return null;
+    }
+    // ١) استكمال طلب ناقص: سؤال واحد اتسأل، وده جوابه.
+    // أمر جديد كامل («اعمل إذن دخول فيه 2 فلتر») بيلغي الاستكمال — قبل كده كان بياخد
+    // الرقم «2» من الكمية ويحفظه كرقم إذن.
+    if (EXECPEND && (Date.now() - EXECPEND.at) < EXEC_TTL && hasExecVerb(t) && /اذن|إذن/.test(t) && (execLines(raw).length || docTypeFromQ(raw))) EXECPEND = null;
+    if (EXECPEND && (Date.now() - EXECPEND.at) < EXEC_TTL) {
+      const ty = docTypeFromQ(raw);
+      if (EXECPEND.asked === 'no') {
+        const num = (raw.match(/\d{1,6}/) || [])[0] || '';
+        if (num) return { id: 'permit', type: EXECPEND.type || '', lines: EXECPEND.lines, site: EXECPEND.site || '', no: num, cont: true };
+        if (EXECPEND.free && /^(ايوه|ايوة|اه|تمام|ماشي|يلا|موافق|خلاص|اعمل|اللي بعده|اللى بعده|اللي بعديه|كمل|كمّل)$/.test(t)) {
+          return { id: 'permit', type: EXECPEND.type || '', lines: EXECPEND.lines, site: EXECPEND.site || '', no: EXECPEND.free, cont: true };
+        }
+      }
+      if (EXECPEND.asked === 'type' && ty) return { id: 'permit', type: ty, lines: EXECPEND.lines, site: EXECPEND.site || '', cont: true };
+      if (EXECPEND.asked === 'item' && !/[?؟]/.test(raw) && raw.split(/\s+/).length <= 8) {
+        const lines = (EXECPEND.lines || []).slice();
+        const want = EXECPEND.slot;
+        if (want !== undefined && lines[want]) lines[want] = { name: raw, qty: lines[want].qty || 1 };
+        else lines.push({ name: raw, qty: EXECPEND.qty || 1 });
+        return { id: 'permit', type: EXECPEND.type || '', lines: lines, site: EXECPEND.site || '', cont: true };
+      }
+      if (EXECPEND.asked === 'site') return { id: 'permit', type: EXECPEND.type || '', lines: EXECPEND.lines, site: raw, cont: true };
+    }
+    // ٢) حفظ الإذن المفتوح
+    if (V_SAVE.test(t) && !/احفظ\s+(النسخه|النسخة|ملف|pdf|اكسل)/.test(t)) {
+      const F = St().F;
+      if (F && F.doc) return { id: 'save' };
+      // مفيش إذن مفتوح: لو الرسالة فيها أصناف، يبقى هو بيقول «احفظ» على طلب فات
+      if (EXECLAST.q && /اذن/.test(EXECLAST.q)) return { id: 'repeat', q: EXECLAST.q };
+    }
+    // ٤-أ) إضافة صنف جديد في المخزن (قبل «ضيف بند» عشان مايتلخبطش)
+    if (V_ADDITEM.test(t) && /صنف|معد[ةه]/.test(t) && !/بند|الاذن|اذن/.test(t)) return { id: 'addItem', q: raw };
+    // ٣) بند في الإذن المفتوح: ضيف / شيل / كمية
+    if (V_ADDITEM.test(t) && /بند|الاذن|اذن/.test(t) && !/صنف\s+جديد|معد[ةه]\s+جديد/.test(t)) {
+      let nm = raw.replace(EXECW, ' ').replace(/(?:^|\s)(بند|بنود|في|فى|الاذن|اذن|علي|على|داخل|لصنف|للمخزن|ل|صنف|كميه|كمية|بكام|بـ)(?=\s|$)/g, ' ').replace(/\s+/g, ' ').trim();
+      let nq = qtyInQ(raw, []) || 1;
+      // «ضيف بند مضخة KSB 1» — الرقم في آخر الكلام كمية، مش جزء من اسم الصنف
+      const nmQ = nm.match(/^(.+?)\s+(\d{1,3})$/);
+      if (nmQ) { nm = nmQ[1].trim(); nq = parseInt(nmQ[2], 10) || nq; }
+      if (nm) return { id: 'line', op: 'add', name: nm, qty: nq };
+    }
+    if (V_DEL.test(t) && /بند|بنود/.test(t)) {
+      const nm = raw.replace(EXECW, ' ').replace(/(?:^|\s)(بند|بنود|في|فى|الاذن|اذن|من)(?=\s|$)/g, ' ').replace(/\s+/g, ' ').trim();
+      if (nm) return { id: 'line', op: 'del', name: nm };
+    }
+    const qm = t.match(/(?:خلي|خلى|عدل|غير)\s*(?:كميه|كمية|الكميه|الكمية|عدد)\s+(.+?)\s*(?:=|تبقي|يبقي|لـ|ل|الي|الى)?\s*(\d{1,3})\s*$/);
+    if (qm) return { id: 'line', op: 'qty', name: qm[1].trim(), qty: parseInt(qm[2], 10) };
+    // ٥) تعديل كارت صنف
+    if (V_EDIT.test(t) && /صنف|معد[ةه]|كارت|بيانات/.test(t) && !/اذن|إذن/.test(t)) return { id: 'edit', q: raw };
+    // ٦) الحذف: واقف على كود المدير — بنقوله السطر وبس، مش بنشرح
+    if (V_DEL.test(t) && /صنف|معد[ةه]|اذن|إذن/.test(t) && !/بند/.test(t)) return { id: 'del' };
+    // ٧) أمر إنشاء/تسجيل إذن
+    if (V_MAKE.test(t)) {
+      const ty = docTypeFromQ(raw);
+      const lines = execLines(raw);
+      // مفيش قراءة رقم هنا: «فيه 2 جاسكيت» الكمية مش رقم إذن. الرقم بييجي من «رقم X» في docCmd.
+      const no = '';
+      if (ty || lines.length || /اذن|إذن/.test(t)) {
+        if (!ty && !lines.length) return null;   // «اعمل تقرير» — مش إذن
+        return { id: 'permit', type: ty, lines: lines, site: '', no: no };
+      }
+    }
+    return null;
+  }
+
+  // v630: الأذون من كل مكان بيعرفه الجهاز — الشاشة، الكاش المحلي، وطابور الرفع.
+  // السبب: أوفلاين، الإذن بيتحفظ في الطابور والكاش مش في قاعدة البيانات، ففحص
+  // الشاشة لوحده كان بيقول «الرقم فاضي» ويسمح بإذن تاني بنفس الرقم، والسيرفر يرفضه بعدين.
+  function docsEverywhere() {
+    const out = [], seen = new Set();
+    const add = r => {
+      if (!r || !r.id || seen.has(r.id)) return;
+      seen.add(r.id); out.push(r);
+    };
+    (St().docs || []).forEach(add);
+    try { const c = (window.DB && DB.cache) ? DB.cache('documents') : []; (c || []).forEach(add); } catch (x) { }
+    try {
+      const q = JSON.parse(localStorage.getItem('sg_q') || '[]');
+      (Array.isArray(q) ? q : []).forEach(op => {
+        if (!op || op.t !== 'documents') return;
+        if (op.row && op.row.id) add(op.row);
+        else if (op.rows && op.rows.length) op.rows.forEach(add);
+      });
+    } catch (x) { }
+    return out;
+  }
+  // الرقم متاخد؟ (فريد على كل الأنواع — زي المطبّق)
+  function noTaken(no) {
+    const n = String(no == null ? '' : no).trim();
+    if (!n) return null;
+    const hit = docsEverywhere().find(d => !d.deleted_at && String(d.doc_no == null ? '' : d.doc_no).trim() === n);
+    return hit || null;
+  }
+  // أول رقم إذن فاضي — نفس قاعدة التطبيق: الرقم فريد على كل الأنواع.
+  // الشاشة بتقترح رقم نوعه هو بس، ولو مفيش أذون من النوع ده بيسيب الخانة فاضية،
+  // والحفظ بيسأل «تحفظه بدون رقم؟» — ده كان بيوقف التنفيذ. الكود بيحسب الرقم ويكمّل.
+  function nextFreeNo() {
+    const all = docsEverywhere();
+    const used = new Set(all.map(d => String(d.doc_no == null ? '' : d.doc_no).trim()).filter(Boolean));
+    let max = 0;
+    all.forEach(d => { const n = parseInt(String(d.doc_no == null ? '' : d.doc_no).replace(/[^\d]/g, ''), 10); if (!isNaN(n) && n > max) max = n; });
+    for (let i = max + 1; i < max + 2000; i++) { const v = String(i); if (!used.has(v)) return v; }
+    return '';
+  }
+
+  const waitMs = ms => new Promise(r => setTimeout(r, ms));
+  async function waitUntil(fn, ms) {
+    const end = Date.now() + ms;
+    while (Date.now() < end) { try { if (fn()) return true; } catch (x) { } await waitMs(120); }
+    return false;
+  }
+
+  // الحفظ الفعلي: نفس دالة الشاشة (A.saveDoc) — مش كتابة موازية.
+  // بنسكت confirm/alert بتاعت الشاشة عشان المساعد ما يفتحش نوافذ في نص الشات،
+  // وبنرجّع نص الرسالة لو الحفظ اتوقف (رصيد بالسالب، عدد ناقص…).
+  async function execSave(plan, q) {
+    const A0 = window.A;
+    if (!A0 || !A0.aiDraft || !A0.saveDoc) return { ok: false, text: 'شاشة الإذن مش جاهزة دلوقتي — افتح التطبيق وجرّب تاني.' };
+    const notes = [];
+    const oAlert = window.alert, oConfirm = window.confirm, oToast = window.toast;
+    let quiet = true;
+    window.alert = m => { const s = String(m || '').trim(); if (s) notes.push(s); };
+    window.confirm = m => { const s = String(m || '').trim(); if (s) notes.push(s); return false; };
+    window.toast = (m, d) => { if (!quiet) { try { oToast(m, d); } catch (x) { } } };
+    try {
+      // شاشة جديدة كل مرة: من غير كده الشاشة القديمة بتتاخد بنفس رقم الإذن
+      // (والحفظ بيبقى تعديل على إذن قديم بدل إذن جديد) — بالذات لما الحفظ يفضل في الطابور.
+      try { if (window.APP && window.APP.S) window.APP.S.F = null; } catch (x) { }
+      try { A0.aiDraft(plan.type, plan.loc, plan.lines, plan.site, plan.no); }
+      catch (x) { notes.push(String((x && x.message) || x)); }
+      // الشاشة بتترسم على مراحل (docForm بعدين البنود والرقم) — بنستنى البنود والرقم فعلاً،
+      // مش بس وجود الفورم، وإلا الحفظ بيسبق الرسم ويلاقي رقم فاضي.
+      const want = (plan.lines || []).length;
+      const t0 = Date.now();
+      const formOk = await waitUntil(() => {
+        const f = St().F;
+        if (!f || !f.doc) return false;
+        const ln = (f.lines || []).filter(l => String(l.description || '').trim()).length;
+        if (ln < want) return false;
+        return String(f.doc.doc_no || '').trim() !== '' || (Date.now() - t0) > 1800;
+      }, 7000);
+      if (!formOk) return { ok: false, text: 'مقدرتش أفتح شاشة الإذن — جرّب تاني.' };
+      // الرقم: لو الشاشة سيبته فاضي (مفيش أذون من النوع ده قبل كده) بنحسب أول رقم فاضي ونثبته
+      try {
+        const F1 = St().F;
+        if (F1 && F1.doc && !String(F1.doc.doc_no || '').trim()) {
+          const nx = nextFreeNo();
+          if (nx) { if (A0.useNo) A0.useNo(nx); else F1.doc.doc_no = nx; }
+        }
+      } catch (x) { }
+      // v630: الرقم متاخد في الكاش المحلي أو في طابور الرفع؟ بنوقف قبل ما نكتب أي حاجة.
+      // الرقم اللي كني قاله بنفسه: منحفظش ونقوله ونقترح اللي بعده.
+      // رقم حسبه الكود وطلع متاخد: ناخد أول رقم فاضي ونكمّل من غير ما نزعّجه.
+      try {
+        const Fn = St().F;
+        const cur = Fn && Fn.doc ? String(Fn.doc.doc_no || '').trim() : '';
+        if (cur && noTaken(cur)) {
+          const want = String(plan.no || '').trim();
+          if (want && want === cur) {
+            const free = nextFreeNo();
+            EXECPEND = { at: Date.now(), asked: 'no', type: plan.type, lines: plan.lines, site: plan.site, orig: String(q || ''), free: free };
+            try { St().F = null; } catch (x) { }
+            return {
+              ok: false,
+              text: 'رقم ' + cur + ' متاخد — معمول بيه إذن قبل كده (محفوظ على الجهاز أو في طابور الرفع).' +
+                (free ? ' أحفظه بـ ' + free + '؟' : ' قولي رقم تاني.')
+            };
+          }
+          const nx3 = nextFreeNo();
+          if (nx3 && nx3 !== cur) { if (A0.useNo) A0.useNo(nx3); else Fn.doc.doc_no = nx3; }
+        }
+      } catch (x) { }
+      const f0 = St().F;
+      const id = f0 && f0.doc && f0.doc.id;
+      const no0 = f0 && f0.doc ? String(f0.doc.doc_no || '') : '';
+      quiet = false;
+      await A0.saveDoc();
+      await waitUntil(() => { const d = (St().docs || []).find(x => x.id === id); return !!d; }, 5000);
+      let saved = (St().docs || []).find(x => x.id === id);
+      // الرقم كان مستخدم (بيانات الشاشة ممكن تكون قديمة): بنجيب رقم أعلى ونحفظ تاني مرة واحدة
+      if (!saved && notes.some(x => /مش متاح|معمول بيه/.test(x))) {
+        try {
+          const used = new Set((St().docs || []).map(d => String(d.doc_no || '').trim()));
+          let mx = 0; used.forEach(v => { const n = parseInt(v.replace(/[^\d]/g, ''), 10); if (!isNaN(n) && n > mx) mx = n; });
+          const nx2 = String(mx + 1);
+          const F2 = St().F;
+          if (F2 && F2.doc && !used.has(nx2)) {
+            F2.doc.doc_no = nx2;
+            notes.length = 0;
+            await A0.saveDoc();
+            await waitUntil(() => { const d = (St().docs || []).find(x => x.id === id); return !!d; }, 5000);
+            saved = (St().docs || []).find(x => x.id === id);
+          }
+        } catch (x) { }
+      }
+      if (!saved) {
+        const why = notes.find(x => x && !/^\s*$/.test(x)) || '';
+        return { ok: false, text: why ? why.split('\n')[0].trim() : 'الإذن ما اتحفظش.', notes: notes };
+      }
+      // الشاشة اتقفلت: الإذن بقى محفوظ، وأمر جديد لازم يبدأ من شاشة جديدة
+      try { St().F = null; } catch (x) { }
+      const n = (St().lines || []).filter(l => l.document_id === id && String(l.description || '').trim() && !l.struck).length;
+      const ty = AR(plan.type || saved.doc_type);
+      const no = String(saved.doc_no || no0 || '');
+      return {
+        ok: true, id: id, no: no, type: plan.type || saved.doc_type, lines: n,
+        text: 'عملت ' + ty + (no ? ' رقم ' + no : '') + (n ? ' — ' + plural(n, 'بند', 'بنود') : '') + ' · اتحفظ ✓'
+      };
+    } catch (x) {
+      return { ok: false, text: 'الحفظ وقف: ' + String((x && x.message) || x || ''), notes: notes };
+    } finally {
+      window.alert = oAlert; window.confirm = oConfirm; window.toast = oToast;
+    }
+  }
+
+  // تنفيذ الأمر اللي execMatch رجّعه. بيرجع { text, facts, docplan } أو null.
+  async function execRun(m, q) {
+    if (!m) return null;
+    if (m.id === 'repeat') {
+      const inner = execMatch(m.q, 0);
+      if (!inner) return null;
+      EXECLAST = { at: Date.now(), q: m.q };
+      return execRun(inner, m.q);
+    }
+    // ١) إذن: نبني بالكود، ولو كامل بنحفظه على طول
+    if (m.id === 'permit') {
+      const res = toolBuildPermit({ type: m.type || '', site: m.site || '', no: m.no || '', lines: m.lines || [] }, q, true);
+      if (!res) return null;
+      if (res.opened_existing) {
+        EXECPEND = null;
+        return { text: 'الرقم ' + res.doc_no + ' موجود بالفعل، فتحتهولك.', facts: JSON.stringify(res) };
+      }
+      if (res.ok && res.draft && res.draft.length) {
+        EXECPEND = null;
+        const plan = PENDDOC; PENDDOC = null;
+        if (plan && plan.lines && plan.lines.length) {
+          const sv = await execSave(plan, q);
+          return { text: sv.text, facts: JSON.stringify({ saved: sv.ok, doc_no: sv.no, lines: sv.lines }) };
+        }
+      }
+      if (res.ok && !(res.draft || []).length) {
+        // إذن من غير بنود: الشاشة بتتفتح فاضية والرقم يتثبت — الحفظ لسه ناقص بنود
+        const plan = PENDDOC; PENDDOC = null;
+        if (plan) { try { A.aiDraft(plan.type, plan.loc, [], plan.site, plan.no); } catch (x) { } }
+        EXECPEND = null;
+        return { text: 'فتحتلك ' + (res.type_ar || 'إذن') + (res.doc_no ? ' رقم ' + res.doc_no : '') + ' — قول البنود وأنا أحفظه.', facts: JSON.stringify(res) };
+      }
+      // ناقص حاجة واحدة: سؤال واحد، والرد الجاي بينفّذ
+      if (res.need === 'type') {
+        EXECPEND = { at: Date.now(), asked: 'type', type: '', lines: m.lines || execLines(q), site: m.site || '', orig: String(q || '') };
+        return { text: 'إذن إيه؟ دخول ولا صرف ولا مرتجع؟' + (res.doc_no ? ' (رقم ' + res.doc_no + ')' : ''), facts: JSON.stringify(res) };
+      }
+      if (res.need === 'site') {
+        EXECPEND = { at: Date.now(), asked: 'site', type: m.type, lines: m.lines || execLines(q), orig: String(q || '') };
+        return { text: 'أنهي موقع؟ ' + extSites().list.map(x => x.site).join(' · '), facts: JSON.stringify(res) };
+      }
+      if (res.need === 'clarify') {
+        const o = (res.open || [])[0] || {};
+        const opts = (o.options || []).slice(0, 4).map(x => x.name).filter(Boolean);
+        EXECPEND = { at: Date.now(), asked: 'item', type: PERMIT && PERMIT.type, lines: m.lines || [], site: m.site || '', slot: (m.lines || []).findIndex(l => U.norm(l.name) === U.norm(o.asked || '')), qty: o.qty || 1, orig: String(q || '') };
+        if (o.status === 'qty') return { text: '«' + (o.asked || 'البند') + '» بكام؟', facts: JSON.stringify(res) };
+        if (o.status === 'missing') return { text: '«' + (o.asked || 'البند') + '» مش في الكتالوج — اكتب اسمه زي ما هو في شاشة المخزن.', facts: JSON.stringify(res) };
+        return { text: (o.asked ? '«' + o.asked + '»' : 'البند') + (opts.length ? ' — أنهي واحد؟ ' + opts.join(' / ') : ' — أنهي واحد؟'), facts: JSON.stringify(res) };
+      }
+      return null;
+    }
+    // ٢) احفظ الإذن المفتوح
+    if (m.id === 'save') {
+      const F = St().F;
+      if (!F || !F.doc) return { text: 'مفيش إذن مفتوح أحفظه — قول «اعمل إذن» الأول.' };
+      const plan = {
+        type: F.doc.doc_type, site: String(F.doc.site || ''),
+        loc: String(F.doc.wo_type || ''), no: String(F.doc.doc_no || ''),
+        lines: (F.lines || []).filter(l => String(l.description || '').trim()).map(l => ({ name: l.description, qty: l.qty, sn: l.sn }))
+      };
+      if (!plan.lines.length) return { text: 'الإذن المفتوح مفيهوش بنود — ضيف صنف الأول وأنا أحفظه.' };
+      const sv = await execSave(plan, q);
+      return { text: sv.text, facts: JSON.stringify({ saved: sv.ok, doc_no: sv.no }) };
+    }
+    // ٣) بند في الإذن المفتوح
+    if (m.id === 'line') {
+      const r = A.aiLine(m.op, m.name, m.qty || 0);
+      if (r && r.ok) {
+        if (m.op === 'add') return { text: 'ضفت ' + String(r.name || m.name) + ' ×' + (r.qty || m.qty) + ' في الإذن.', facts: JSON.stringify(r) };
+        if (m.op === 'qty') return { text: 'خليت كمية ' + String(r.name || m.name) + ' = ' + r.qty + '.', facts: JSON.stringify(r) };
+        return { text: 'شلت ' + String(r.name || m.name) + ' من الإذن.', facts: JSON.stringify(r) };
+      }
+      if (r && r.why === 'مفيش إذن مفتوح') return { text: 'مفيش إذن مفتوح — قول «اعمل إذن دخول» وأنا أفتحه وأضيف البند.', facts: JSON.stringify(r) };
+      return { text: 'مفيش بند بالاسم ده في الإذن المفتوح.', facts: JSON.stringify(r) };
+    }
+    // ٤) صنف جديد
+    if (m.id === 'addItem') {
+      const nm = String(q || '').replace(EXECW, ' ').replace(/(?:^|\s)(صنف|معد[ةه]|جديد|جديده|جديدة|في|فى|المخزن|المخزني|علي|على|موديل)(?=\s|$)/g, ' ').replace(/\s+/g, ' ').trim();
+      if (!nm) return { text: 'اسم الصنف الجديد إيه؟' };
+      const r = await toolAddItem({ name_ar: nm }, q);
+      if (r && r.ok) return { text: 'ضفت ' + String(r.added || nm) + ' في المخزن ✓', facts: JSON.stringify(r) };
+      if (r && r.exists) return { text: '«' + r.exists + '» موجود في المخزن — أعدّله ولا ده صنف تاني؟', facts: JSON.stringify(r) };
+      return { text: (r && (r.note || r.err)) ? String(r.note || r.err) : 'الإضافة ما تمتش.', facts: JSON.stringify(r) };
+    }
+    // ٥) تعديل كارت صنف — نفس أداة الموديل
+    if (m.id === 'edit') {
+      const r = await toolEditItem({}, q);
+      if (r && r.ok) return { text: 'عدّلت ' + String(r.field || '') + ' في ' + String(r.item || 'الصنف') + ': من «' + String(r.from || '') + '» لـ «' + String(r.to || '') + '» ✓', facts: JSON.stringify(r) };
+      if (r && r.clarify) return { text: String(r.clarify) + ' ' + (r.options || []).join(' / '), facts: JSON.stringify(r) };
+      return { text: String((r && (r.note || r.err)) || 'التعديل ما تمش.'), facts: JSON.stringify(r) };
+    }
+    // ٦) الحذف: واقف على كود المدير زي ما هو
+    if (m.id === 'del') return { text: 'الحذف بكود المدير — من شاشة الصنف، اكتب الكود وأنا أمسحه من قاعدة البيانات.', facts: '{"need":"manager_code"}' };
+    return null;
+  }
+
+  // تعليم أمر جديد: «لما أقول اقفل اعمل احفظ» — بيتخزن وبيتستخدم بعد كده
+  function learnCmd(q) {
+    const raw = String(q || '').trim();
+    const t = U.norm(raw);
+    const m = t.match(/^(?:لما|لو)\s+(?:اقول|اقولك|قولت|قلت)\s+(.{2,30}?)\s*(?:يعني|يبقي|معناها|معناه|اعمل|نفذ|نفّذ|سجل|سجّل)\s*(.+)$/);
+    if (!m) return null;
+    const key = String(m[1] || '').trim().replace(/^["'«»]|["'«»]$/g, '').trim();
+    const act = String(m[2] || '').trim();
+    if (!key || !act) return null;
+    // التحقق من الفعل نفسه (مش من حالة الشاشة): «اقفل الشغل» = احفظ مسموح تتعلمها
+    // حتى لو مفيش إذن مفتوح دلوقتي.
+    if (!isKnownCmd(act)) return { text: 'فهمت إن «' + key + '» معناها «' + act + '» — بس الأمر ده مش على القايمة. قولها بفعل من دول: اعمل · نفّذ · سجّل · أضف · احفظ · عدّل.' };
+    aliasSet(key, act);
+    return { text: 'تمام، حفظتها: «' + key + '» = ' + act + '. هعملها بالكود من غير ما أفكر.', facts: '{"learned":"' + key + '"}' };
   }
 
   /* ================= أدوات: الخارجي · الأذون · العمليات · الجرد ================= */
@@ -2583,7 +3003,7 @@
     return { status: 'choose', asked: l.name, why: 'أكتر من معدة مطابقة', options: best.slice(0, 5).map(x => ({ name: String(x.r.name_ar || x.r.name_en || ''), serial: String(x.r.serial || ''), qty: extQty(x.r) })) };
   }
 
-  function toolBuildPermit(a, q) {
+  function toolBuildPermit(a, q, strictNo) {
     PERMIT_TOUCHED = true;
     const args = a || {};
     if (!PERMIT || args.reset || (Date.now() - PERMIT.at) > PERMIT_TTL) PERMIT = { at: Date.now(), type: '', site: '', lines: [], open: [], no: '', year: '' };
@@ -2625,7 +3045,9 @@
       counts: { resolved: PERMIT.lines.length, open: PERMIT.open.length }
     };
     // رقم الإذن اللي قاله بنفسه: فريد على كل الأنواع (نفس قاعدة التطبيق) — مفيش فتح مسودة برقم مستخدم
-    let noIn = String(args.no || args.doc_no || '').trim() || docNoFromText(args.text || '') || docNoFromText(String(q || '')) || '';
+    // strictNo: مسار التنفيذ حدد الرقم بنفسه — ممنوع نقرا رقم من الكلام
+    // («فيه 2 جاسكيت» كان بياخد ٢ رقم إذن).
+    let noIn = String(args.no || args.doc_no || '').trim() || (strictNo ? '' : (docNoFromText(args.text || '') || docNoFromText(String(q || '')) || ''));
     // الرقم اللي اتسأل عليه قبل كده (كان طلب إذن برقم من غير نوع) — لو جوابه نوع بس
     if (!noIn && PENDNO.no && (Date.now() - PENDNO.at) < 3 * 60 * 1000 && docTypeFromQ(String(q || ''))) { noIn = PENDNO.no; PENDNO = { no: '', at: 0 }; }
     const yrIn = String(args.year || '').trim() || yearFromText(args.text || '') || yearFromText(String(q || '')) || '';
@@ -4017,6 +4439,19 @@
     }
     const continuedDoc = docClarificationReply(q);
     if (continuedDoc) q = continuedDoc;
+    // v629: قايمة الأوامر الثابتة — تعليم أمر جديد الأول، وبعده مطابقة الفعل نفسه.
+    // المطابقة بالكود، مش بتخمين الموديل: «اعمل/نفّذ/سجّل/احفظ/أضف/عدّل/احذف» لكل واحد وش ثابت.
+    const LEARNED = learnCmd(q);
+    if (LEARNED) {
+      MSG.push({ r: 'a', t: LEARNED.text, ts: nowTime(), src: '', warn: [], warnN: [] });
+      saveMsgs(); M.chatPage(); return;
+    }
+    const EXECNOW = hasExecVerb(U.norm(q));
+    const EC = execMatch(q);
+    if ((EC || EXECNOW) && !(EC && EC.id === 'repeat')) {
+      const orig = (EC && EC.cont && EXECPEND && EXECPEND.orig) ? (EXECPEND.orig + ' ' + String(q)) : String(q);
+      EXECLAST = { at: Date.now(), q: orig };
+    }
     if (BUSY) return;
     BUSY = true; M._resetCache(); BRIEF.fresh = false;
     M.chatPage();
@@ -4129,10 +4564,24 @@
           if (PENDOPEN) { const op = PENDOPEN; PENDOPEN = null; try { M.nav('#/doc/' + op.id); } catch (x) { } }
         }
       }
+      // v629: قايمة الأفعال — التنفيذ والحفظ بالكود، من غير أي نداء للموديل
+      else if (EC) {
+        const er = await execRun(EC, q);
+        if (er && er.text) { answer = er.text; facts = er.facts || ''; M._lastRun = { facts: facts, tools: 0, calls: 0 }; }
+      }
       // v571: أي سؤال توضيح اتفتح من الكود بيسلّح الرقم، فأي رد بعده بيكمّل نفس المسودة
       try {
         if (!DOCPLAN && PERMIT && PERMIT.no && PERMIT.open && PERMIT.open.length) PENDNO = { no: String(PERMIT.no), at: Date.now() };
       } catch (x) { }
+      // v629: مسودة كاملة جوه أمر تنفيذ = بتتحفظ بالكود قبل ما أي كلام يطلع.
+      // نفس دالة الحفظ بتاعة الشاشة (A.saveDoc) — يعني نفس التحققات والطابور والسيرفر.
+      if (!err && EXECNOW && DOCPLAN && (DOCPLAN.lines || []).length) {
+        const plan = DOCPLAN; DOCPLAN = null; DOCPLAN_CARD = null;
+        const sv = await execSave(plan, q);
+        answer = sv.text; src = '';
+        facts = facts || JSON.stringify({ saved: sv.ok, doc_no: sv.no, lines: sv.lines });
+        M._lastRun = { facts: facts, tools: 0, calls: 0 };
+      }
       if (answer) {
         // v561: المسار الحتمي — نفس مراجعة الأرقام، ومن غير أي نداء
         try {
