@@ -134,6 +134,8 @@
       if (c === 'PGRST204' || c === '42703' || /column .* does not exist|Could not find the/i.test(m)) throw new Error('نسخة السيرفر ناقصة عمود، فالحفظ اترفض.');
       if (c === '22P02' || /invalid input syntax/i.test(m)) throw new Error('فيه قيمة مكتوبة بشكل غلط (زي رقم مكان نص)، فالحفظ اترفض.');
       if (c === 'PGRST301' || c === '401' || /JWT expired|invalid JWT/i.test(m)) throw new Error('الجلسة انتهت. سجّل دخول تاني.');
+      // v643: كود 20 = AbortError من المتصفح (الطلب اتقطع والسيرفر لسه شغال) — مش رفض من السيرفر
+      if (c === '20' || /abort/i.test(m)) throw new Error('السيرفر لسه بيكمّل العملية — الطلب خد وقت أطول من المسموح. استنى شوية وشوف النتيجة قبل ما تجرّب تاني.');
       throw new Error('السيرفر رفض الحفظ (كود ' + (c || '؟') + '). جرّب تاني.');
     }
     return r.data;
@@ -180,7 +182,10 @@
       const alive = () => { try { if (DB.offline() && !DB.offManual()) { DB.setOffline(false); window.dispatchEvent(new Event('offrecover')); } } catch (x) { } };
       if (/\/storage\/v1\//.test(String(u && u.url || u))) return fetch(u, o).then(r => { if (r) alive(); return r; });
       // v501: ٦ ثواني بدل ٣٠ — الطلب الميت ما يعلّقش الشاشة، وبعدها بنرجع للكاش فورًا
-      const ac = new AbortController(), tm = setTimeout(() => ac.abort(), 6000);
+      // v643: make_backup بيلقط الجداول كلها على السيرفر وبياخد أكتر من ٦ ثواني، فكان بيتقطع من هنا
+      // والسيرفر يكمل ويكتب النسخة والتطبيق يقول «فشل» (AbortError كود 20). النسخة ليها ٦٠ ثانية.
+      const LONG = /\/rest\/v1\/rpc\/make_backup(?:\?|$)/.test(String((u && u.url) || u || ''));
+      const ac = new AbortController(), tm = setTimeout(() => ac.abort(), LONG ? 60000 : 6000);
       if (o && o.signal) o.signal.addEventListener('abort', () => ac.abort());
       return fetch(u, Object.assign({}, o, { signal: ac.signal })).then(r => { if (r) alive(); return r; }).finally(() => clearTimeout(tm));
     };
@@ -272,7 +277,8 @@
       const hasTok = () => { try { return Object.keys(localStorage).some(k => /^sb-.*-auth-token/.test(k) && localStorage.getItem(k)); } catch (e) { return true; } };
       if (!hasTok()) {
         try { localStorage.removeItem(CK); } catch (e) { }
-        try { localStorage.removeItem(QK); } catch (e) { }        // الطابور نفسه في IndexedDB
+        // v645: الطابور ما يتمسحش من localStorage غير لو فيه نسخة في IndexedDB — لو مفيش، يتساب زي ما هو
+        try { const q = await DB.kvGet('offq'); if (q) localStorage.removeItem(QK); } catch (e) { }
         const ss = (await SBN().auth.getSession()).data.session;
         if (ss && ss.access_token) { try { await SBN().auth.setSession({ access_token: ss.access_token, refresh_token: ss.refresh_token }); } catch (e) { } }
       }
@@ -465,7 +471,7 @@
   const phPut = (name, data) => { try { return KV.put('ph:' + name, data); } catch (e) { return Promise.resolve(false); } };
   const phGetOne = async name => { try { return await KV.get('ph:' + name); } catch (e) { return null; } };
   // v629: بترجع نتيجة كتابة الطابور (false = الكتابة فشلت)
-  const enq = op => { const a = qGet().filter(x => !(x.t === op.t && x.id === op.id && x.op === op.op)); a.push(op); return qSet(a); };
+  const enq = op => { const a = qGet().filter(x => !(x.t === op.t && x.id === op.id && x.op === op.op)); a.push(op); const ok = qSet(a); if (ok === false) { try { DB.qFail = Date.now(); } catch (e) { } } return ok; };
   // v539: الرسالة لازم تعرف إيه اللي دخل الطابور — عشان الشاشة تفرّق بين شغل المستخدم وإعدادات داخلية
   const offFire = (t, id) => {
     let tt = t || '';
@@ -1217,6 +1223,7 @@
   };
   DB.listBackups = async function () {
     if (!cloud) return D.backups.map(b => ({ id: b.id, created_at: b.created_at, kind: b.kind, row_counts: b.row_counts })).reverse();
+    await DB.readyOrThrow();   // v643: زي getBackup — ما نقراش قبل ما العميل والمساحة يبقوا جاهزين
     return chk(await SBN().from('backups').select('id,created_at,kind,row_counts').eq('workspace_id', DB.ws).order('created_at', { ascending: false }).limit(60));
   };
   DB.getBackup = async function (id) {
@@ -1246,6 +1253,7 @@
     let a = null, b = null;
     try { const l = await DB.listBackups(); a = (l && l.length) ? l[0].created_at : null; } catch (e) { a = null; }
     try { const i = DB.backupLast(); b = (i && (i.at || i.created_at)) || null; } catch (e) { b = null; }
+    if (!a && !b) { try { const c = localStorage.getItem('sg_lb'); if (c) return c; } catch (e) { } }
     if (!a) return b || null;
     if (!b) return a;
     try { return (new Date(b).getTime() > new Date(a).getTime()) ? b : a; } catch (e) { return a; }
@@ -1872,6 +1880,14 @@
     } catch (e) { }
   };
   DB.backupLast = function () { try { return JSON.parse(localStorage.getItem(BKK) || 'null'); } catch (e) { return null; } };
+  // v642: وقت النسخة بيتسجل على الجهاز لحظة ما «نسخة دلوقتي» تنجح — عشان البانر ما يعتمدش على استعلام
+  // تاني ممكن يفشل أو يرجع فاضي (جدول backups أو رفع ملف النسخة). اللي اتعمل فعلًا هو اللي بيتعرض.
+  DB.backupMark = function (at, ops, drafts) {
+    const t = at || now();
+    try { localStorage.setItem(BKK, JSON.stringify({ at: t, ops: +ops || 0, drafts: +drafts || 0, local: true })); } catch (e) { }
+    try { localStorage.setItem('sg_lb', t); } catch (e) { }
+    return t;
+  };
   DB.backupInfo = async function () {
     try {
       const o = await getObj(bkPath());

@@ -1,5 +1,5 @@
 (function () {
-  window.APP_VER = 'v640';
+  window.APP_VER = 'v645';
   const e = U.e, app = document.getElementById('app');
   const S = { items: [], ids: [], docs: [], lines: [], settings: {}, F: null, filter: 'all', q: '', iq: '', itype: '', sq: '', tplOpen: false };
   const A = window.A = window.A || {};
@@ -14,7 +14,8 @@
     if (c && Date.now() - c.t < ttl) return c.v;
     const inflight = '~' + k;
     if (NETC[inflight]) return NETC[inflight];
-    const p = (async () => { try { const v = await fn(); NETC[k] = { t: Date.now(), v }; return v; } catch (x) { return c ? c.v : null; } finally { delete NETC[inflight]; } })();
+    // v643: النتيجة الفاضية ما تتخزّنش — كانت بتفضل «مفيش نسخ لسه» دقيقتين (SET_TTL) بعد قراءة فشلت بدري
+    const p = (async () => { try { const v = await fn(); if (Array.isArray(v) && !v.length) { delete NETC[k]; } else NETC[k] = { t: Date.now(), v }; return v; } catch (x) { return c ? c.v : null; } finally { delete NETC[inflight]; } })();
     NETC[inflight] = p;
     return p;
   };
@@ -1018,7 +1019,8 @@
   const DKEY = 'sg_drafts', AKEY = 'sg_autosave';
   const Draft = {
     on() { try { return localStorage.getItem(AKEY) !== '0'; } catch (x) { return true; } },
-    set(v) { try { localStorage.setItem(AKEY, v ? '1' : '0'); } catch (x) { } if (!v) this.clearAll(); },
+    // v645: «إيقاف» ما بيمسحش المسودات — بينقلها للسلة، وترجع بزرار استعادة زي أي مسودة محذوفة
+    set(v) { try { localStorage.setItem(AKEY, v ? '1' : '0'); } catch (x) { } if (!v) { try { this.list().forEach(x => this.toTrash(x.type)); } catch (x) { } } },
     all() { try { return JSON.parse(localStorage.getItem(DKEY) || '{}') || {}; } catch (x) { return {}; } },
     write(o) { try { localStorage.setItem(DKEY, JSON.stringify(o)); } catch (x) { } try { DB.kvPut(DKEY, JSON.stringify(o)); } catch (x) { } },
     async sync() {
@@ -1418,10 +1420,11 @@
     // never wait for the server to draw the home screen: show the last known backup time now, refresh it behind
     let lb = null; try { lb = localStorage.getItem('sg_lb') || null; } catch (x) { }
     netCached('lastBackup', 60000, () => DB.lastBackupAt()).then(v => {
-      try { if (v) localStorage.setItem('sg_lb', v); else localStorage.removeItem('sg_lb'); } catch (x) { }
+      // v642: ما نمسحش وقت النسخة لو الاستعلام رجع فاضي أو فشل — اللي اتعمل فعلًا هو الحقيقة
+      try { if (v) localStorage.setItem('sg_lb', v); } catch (x) { }
       // v479: وقت النسخة الاحتياطية بيتحدث في الكارت نفسه — إعادة رسم الرئيسية كلها بعد ثانية من الفتح
       // كانت بتستبدل الصفحة تحت صباع محمد، فالضغطة اللي بيبدأها في اللحظة دي بتضيع وبيضطر يدوس تاني وتالت.
-      if ((v || null) !== lb && (location.hash || '#/home').replace(/^#\/?/, '').split('/')[0] === 'home') {
+      if (v && v !== lb && (location.hash || '#/home').replace(/^#\/?/, '').split('/')[0] === 'home') {
         lb = v || null;
         // v501: مفيش استبدال لكارت تحت صبعه — بنستنى لحد ما يبطل يلمس
         if (Date.now() - (window.__LAST_TAP || 0) < 900) { try { setTimeout(() => { try { if ((location.hash || '#/home').indexOf('#/home') === 0) route(); } catch (x) { } }, 950); } catch (x) { } return; }
@@ -2999,7 +3002,8 @@ ${!i.isNew ? Extras.timeline(i) : ''}
     await DB.saveMany('item_ids', rows); const keep = new Set(rows.map(r => r.id)); const gone = [...IF.origIds].filter(o => !keep.has(o)); await Promise.all(gone.map(o => DB.remove('item_ids', o)));
     const queued = (DB.queuedCount || 0) > q0;
     quickApply({ items: mergeRows(S.items, [Object.assign({}, i, { created_at: i.created_at || new Date().toISOString() })]), ids: mergeRows(S.ids.filter(x => !gone.includes(x.id)), rows) });
-    toast(queued ? 'اتحفظ على الموبايل — هيتسجل لما النت يرجع' : 'اتحفظ ✓', queued ? 7000 : 2400); A.go('#/items');
+    const qf = !!(DB.qFail && Date.now() - DB.qFail < 8000);
+    toast(qf ? 'مش قادر أحفظ على الموبايل — المساحة على التليفون مليانة. فضّي مساحة وجرّب تاني' : queued ? 'اتحفظ على الموبايل — هيتسجل لما النت يرجع' : 'اتحفظ ✓', qf ? 9000 : queued ? 7000 : 2400); A.go('#/items');
   });
   A.delItem = () => {
     const it = (IF && IF.item) || {};
@@ -3050,7 +3054,7 @@ ${!i.isNew ? Extras.timeline(i) : ''}
     const pendCard = ''; // الكارت ده اتشال بناءً على طلبه: الرفع بيحصل لوحده
     const cards = `
 ${pendCard}${Extras.settingsCard()}
-<div class=card><div class=hd><b>النسخ الاحتياطي</b><span class=sm>${bl.length ? 'آخر: ' + new Date(bl[0].created_at).toLocaleString('ar-EG') : 'مفيش'}</span></div>
+<div class=card><div class=hd><b>النسخ الاحتياطي</b><span class=sm>${(() => { let loc = null; try { const i = DB.backupLast(); loc = (i && (i.at || i.created_at)) || null; } catch (e) { } const all = [bl.length ? bl[0].created_at : null, loc].filter(Boolean).sort((x, y) => new Date(y) - new Date(x)); return all.length ? 'آخر: ' + new Date(all[0]).toLocaleString('ar-EG') : 'مفيش'; })()}</span></div>
 <div class=sm style="margin:6px 0">نسخة تلقائية يومية + نسخة قبل أي استعادة. الأذون المحذوفة بتروح للسلة بس.</div>
 <button class="btn sm" onclick="A.backupNow()">نسخة دلوقتي</button><button class="btn sm sec" onclick="A.fullExport()">تصدير كامل (ZIP)</button>
 <div style="margin-top:8px"><b style="font-size:13px">استعادة</b>${bl.slice(0, 8).map(b => `<div class=ln>${new Date(b.created_at).toLocaleString('ar-EG')} <span class=sm>${e(b.kind)} · ${b.row_counts ? b.row_counts.documents + ' إذن / ' + b.row_counts.items + ' صنف' : ''}</span> <button class="btn sm sec" style="float:left;margin:0" onclick="A.restore('${b.id}')">استعادة</button></div>`).join('') || '<div class=sm>مفيش نسخ لسه.</div>'}
@@ -3139,6 +3143,8 @@ ${window.MZAI ? MZAI.settingsCard() : ''}
   // v640: «نسخة دلوقتي» بتعمل الاتنين على طول (السيرفر + الموبايل) — من غير أي سؤال
   A.backupNow = () => guard(async () => {
     await DB.makeBackup('manual');
+    // v642: وقت النسخة يتسجل على الجهاز فورًا — البانر وكارت الإعدادات بيقروا من نفس الحقيقة دي
+    try { DB.backupMark(new Date().toISOString()); } catch (e) { }
     try { await DB.backupPush(true); } catch (e) { }
     try { await bkPhoneFile(); } catch (e) { }
     try { localStorage.setItem('sg_lb', new Date().toISOString()); } catch (e) { }
@@ -3148,7 +3154,7 @@ ${window.MZAI ? MZAI.settingsCard() : ''}
   const bkPhoneFile = async () => {
     const txt = DB.backupFile();
     if (!txt) throw new Error('مفيش بيانات');
-    await U.download(new Blob([txt], { type: 'application/json' }), 'makhzan-backup-' + new Date().toISOString().slice(0, 10) + '.json');
+    await U.download(new Blob([txt], { type: 'application/json' }), 'makhzan-queue-' + new Date().toISOString().slice(0, 10) + '.json');
   };
   A.restore = id => askOnce('استعادة نسخة احتياطية', 'هترجّع كل البيانات زي ما كانت في النسخة دي. اللي اتضاف بعدها هيروح للسلة. هيتعمل نسخة قبل الاستعادة تلقائي. تكمل؟', () => guard(async () => { const snap = await DB.getBackup(id); await DB.applySnapshot(snap); await reload(); toast('اتعملت استعادة ✓'); settings(); }));
   A.restoreFile = inp => guard(async () => { const f = inp.files[0]; if (!f) return; let txt; if (/\.zip$/i.test(f.name)) { await Lib.load('jszip'); const z = await JSZip.loadAsync(await f.arrayBuffer()); txt = await z.file('data.json').async('string'); } else txt = await f.text(); const snap = JSON.parse(txt); if (!snap.documents || !snap.items) { if (Array.isArray(snap.queue) || snap.drafts) { if (!confirm('ده ملف نسخة الطابور والمسودات. أرجّع اللي فيه؟')) return; const r = DB.backupMerge(snap); toast('اترجعت ' + ((r && r.ops) || 0) + ' عملية و' + ((r && r.drafts) || 0) + ' مسودة', 5000); try { DB.flush().catch(() => { }); } catch (e) { } settings(); return; } return alert('الملف مش نسخة صحيحة.'); } if (!confirm(`نسخة فيها ${snap.documents.length} إذن و${snap.items.length} صنف. تستعيدها؟`)) return; await DB.applySnapshot(snap); await reload(); toast('اتعملت استعادة ✓'); settings(); });
@@ -3183,19 +3189,15 @@ ${window.MZAI ? MZAI.settingsCard() : ''}
     toast('جارٍ تجهيز ملف التصدير…', 8000); await Lib.load('jszip'); const z = new JSZip(); const snap = DB.localSnapshot(); z.file('data.json', JSON.stringify(snap));
     z.file('items.xlsx', await flatXlsx(['الاسم', 'النوع', 'الموديل', 'المقاس', 'الأبعاد', 'Part No', 'SN / PN', 'الوصف', 'بيتستخدم في'], S.items.map(i => [i.name, i.item_type, i.model, i.size, i.dims, i.part_no, idsOf(i.id).filter(x => x.kind !== 'SECTION').map(x => x.kind + ':' + x.value).join(' | '), i.description, i.used_for]), 'Items'));
     z.file('all_lines.xlsx', await flatXlsx(['النوع', 'NO', 'السنة', 'مراجعة', 'التاريخ', 'العميل', 'بيان المعدة', 'بند', 'P.R', 'الوصف', 'عدد', 'متر', 'ك/طن', 'SN', 'PN'], S.docs.flatMap(d => linesOf(d.id).map(l => [(U.DOC_TYPES[d.doc_type] || {}).ar, d.doc_no, d.doc_year, d.revision, d.doc_date, d.customer, d.eq_description, l.line_no, l.pr, l.description, l.qty, l.meters, l.tons, l.sn, l.pn])), 'Lines'));
-    // عدّ اللي ما اتحطش في الملف: التصدير ما يقولش «جاهز» وهو ناقص صور أو أذون
+    // عدّ اللي ما اتحطش في الملف: التصدير ما يقولش «جاهز» وهو ناقص أذون
     const miss = [];
     for (const d of S.docs) {
       const nm = `permits/${d.doc_type}_${d.doc_no || 'draft'}_${d.doc_year}_r${d.revision || 1}.xlsx`;
       try { z.file(nm, await Sheet.exportDocXlsx(d, linesOf(d.id), S.settings, printItem)); }
       catch (x) { miss.push(nm + ' — ' + String((x && x.message) || x).slice(0, 80)); }
     }
-    const paths = new Set(S.docs.map(d => d.photo_path).concat(S.items.map(i => i.photo_path)).filter(Boolean));
-    for (const p of paths) {
-      const nm = 'photos/' + p.split('/').pop();
-      try { const u = await DB.photoUrl(p); const b = await (await fetch(u)).blob(); if (!b || !b.size) throw new Error('الملف فاضي'); z.file(nm, b); }
-      catch (x) { miss.push(nm + ' — ' + String((x && x.message) || x).slice(0, 80)); }
-    }
+    // v644: الصور مش في الزيب (بيانات بس). photo_path في data.json زي ما هو،
+    // ولما يترجع الملف على تليفون تاني الصور بتتحمّل من السيرفر بالمسار ده.
     if (miss.length) z.file('missing.txt', 'مش موجود في التصدير (' + miss.length + '):\n' + miss.join('\n'));
     U.download(await z.generateAsync({ type: 'blob' }), 'sigma-store-export-' + U.today() + '.zip');
     toast(miss.length ? ('اتعمل التصدير، بس ناقص ' + miss.length + ' حاجة — قايمتها في missing.txt') : 'التصدير جاهز ✓', miss.length ? 9000 : 2400);
