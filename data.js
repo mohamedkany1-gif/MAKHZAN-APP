@@ -348,6 +348,8 @@
     // v629: بنسجّل وقت الكتابة، والنسخة الاحتياطية بتتحفظ بنفس الوقت — عشان نعرف مين الأحدث عند الفتح
     try { if (ok) localStorage.setItem(QTS, String(t)); } catch (e) { }
     try { KV.put('offq', JSON.stringify({ ts: t, a: a })); } catch (e) { }
+    // v630: الطابور اتغير؟ بنجهز نسخة احتياطية بعد شوية (لو أونلاين)
+    try { bkSoon(); } catch (e) { }
     return ok;
   };
   // v629: عند الفتح بناخد الأحدث بين نسخة localStorage ونسخة IndexedDB، مش بس لما localStorage يبقى فاضي
@@ -636,7 +638,7 @@
   try {
     if (typeof navigator !== 'undefined' && navigator.onLine === false) DB.setOffline(true);
     window.addEventListener('offline', () => { try { DB.setOffline(true); } catch (e) { } });
-    window.addEventListener('online', () => { try { DB.flush().catch(() => { }); } catch (e) { } });
+    window.addEventListener('online', () => { try { DB.flush().catch(() => { }); } catch (e) { } try { bkSoon(); } catch (e) { } });
   } catch (e) { }
 
   // النسخة المحلية من الجداول (بتتكتب كل مرة بنقرا من السيرفر)
@@ -1566,6 +1568,41 @@
   };
 
   // حفظ نسخة محلية من أي صورة اترفعت، عشان تفتح من غير نت من أول لحظة
+  // v631: صورة مصغّرة للكارت — بتتفك برّه الـmain thread وبمقاس صغير، وبتتكاش في الرام وعلى الجهاز.
+  // قبل كده كارت القايمة كان بيعرض الصورة الأصلية (مثلاً 1600×1200 = 1.9 مليون بكسل لكل كارت)،
+  // والفك بيحصل على الـmain thread وقت التمرير فالفرم بيقف. دلوقتي 320 بكسل عرض = 77 ألف بكسل.
+  const TH_W = 320, TH_MEM = new Map();
+  DB.phThumb = async function (path, w) {
+    const key = String(path || ''); if (!key) return '';
+    const W = +w || TH_W;
+    const ck = 'th:' + key + ':' + W;
+    try { const m = TH_MEM.get(ck); if (m) return m; } catch (e) { }
+    try {
+      const hit = await KV.get(ck);
+      if (hit && typeof hit !== 'string' && hit.size) { const u = blobUrl(ck, hit); if (TH_MEM.size > 300) TH_MEM.clear(); TH_MEM.set(ck, u); return u; }
+    } catch (e) { }
+    let src = '';
+    try { src = await DB.phLocalOnly(key); } catch (e) { src = ''; }
+    if (!src) return '';
+    let small = null;
+    try {
+      if (typeof createImageBitmap === 'function' && typeof document !== 'undefined' && document.createElement) {
+        const blob = await (await fetch(src)).blob();
+        const bmp = await createImageBitmap(blob, { resizeWidth: W, resizeQuality: 'low' });
+        const cv = document.createElement('canvas');
+        cv.width = bmp.width; cv.height = bmp.height;
+        const cx = cv.getContext('2d');
+        cx.drawImage(bmp, 0, 0);
+        try { bmp.close(); } catch (e) { }
+        small = await new Promise(res => { try { cv.toBlob(b => res(b || null), 'image/webp', 0.8); } catch (e) { res(null); } });
+      }
+    } catch (e) { small = null; }
+    if (!small) return src;   // مفيش دعم/فشل: نرجع الأصل زي الأول
+    try { await KV.put(ck, small); } catch (e) { }
+    const u = blobUrl(ck, small);
+    try { if (TH_MEM.size > 300) TH_MEM.clear(); if (u) TH_MEM.set(ck, u); } catch (e) { }
+    return u || src;
+  };
   DB.pbSave = function (key, blob) { try { return KV.put('pb2:' + key, blob); } catch (x) { } };
   DB.pbDel = function (key) { try { return KV.put('pb2:' + key, null); } catch (x) { } };
   // نسخة من الصورة تتكتب جوه الصفحة نفسها، فتظهر من غير أي طلب للسيرفر
@@ -1653,6 +1690,115 @@
       return u;
     } catch (x) { return ''; }
   };
+  // ---------- v630: نسخة احتياطية للطابور والمسودات ----------
+  // الطابور والمسودات بيترفعوا كملف JSON في نفس الـStorage (equip-img/backup/...) كل ما الطابور يتغير وهو أونلاين،
+  // وفيه كمان نسخة ينزلها على الموبايل بنفسه. الاستعادة يدوية دايمًا — مفيش أي استعادة تلقائية.
+  const BKK = 'sg_bklast', DEVV = 'sg_dev', DKEYB = 'sg_drafts';
+  // مسار ثابت للمساحة (مش مربوط بالجهاز): لو بيانات الموبايل اتمسحت، رقم الجهاز بيتغيّر
+  // والنسخة القديمة كانت هتبقى مش موجودة. كده أي جهاز يلاقي آخر نسخة.
+  const bkPath = () => 'backup/' + (DB.ws || 'ws') + '/latest.json';
+  DB.devId = function () {
+    try { let v = localStorage.getItem(DEVV); if (!v) { v = uid(); localStorage.setItem(DEVV, v); } return v; } catch (e) { return 'dev'; }
+  };
+  const bkBody = function () {
+    let drafts = null;
+    try { drafts = JSON.parse(localStorage.getItem(DKEYB) || 'null'); } catch (e) { drafts = null; }
+    let q = qGet() || [], omit = false;
+    try {
+      if (JSON.stringify(q).length > 6000000) {
+        // طابور قديم فيه صور مخزّنة جوه العنصر وحجمه كبير: بنشيل الصور ونقول كده في الملف
+        q = q.map(o => { if (!o || !o.data) return o; const c = Object.assign({}, o); delete c.data; return c; });
+        omit = true;
+      }
+    } catch (e) { }
+    return { v: 1, at: now(), dev: DB.devId(), ws: DB.ws, ops: q.length, photos_omitted: omit, queue: q, drafts: drafts };
+  };
+  const putObj = async (path, text) => {
+    const C = window.ERP_CONFIG || {};
+    const tok = await DB.sessionToken();
+    if (!tok) throw new Error(NO_SESSION);
+    const ac = new AbortController(), tm = setTimeout(() => { try { ac.abort(); } catch (e) { } }, 60000);
+    let r;
+    try {
+      r = await fetch(C.SUPABASE_URL + '/storage/v1/object/equip-img/' + String(path).replace(/^\/+/, ''), {
+        method: 'POST',
+        headers: { apikey: C.SUPABASE_ANON_KEY, Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json', 'x-upsert': 'true' },
+        body: text,
+        signal: ac.signal
+      });
+    } finally { clearTimeout(tm); }
+    if (!r || !r.ok) throw new Error('backup ' + ((r && r.status) || 'net'));
+    return true;
+  };
+  const getObj = async path => {
+    const C = window.ERP_CONFIG || {};
+    const tok = await DB.sessionToken();
+    if (!tok) throw new Error(NO_SESSION);
+    const ac = new AbortController(), tm = setTimeout(() => { try { ac.abort(); } catch (e) { } }, 20000);
+    let r;
+    try {
+      r = await fetch(C.SUPABASE_URL + '/storage/v1/object/equip-img/' + String(path).replace(/^\/+/, ''), {
+        headers: { apikey: C.SUPABASE_ANON_KEY, Authorization: 'Bearer ' + tok },
+        cache: 'no-store',
+        signal: ac.signal
+      });
+    } finally { clearTimeout(tm); }
+    if (!r || !r.ok) throw new Error('backup ' + ((r && r.status) || 'net'));
+    return JSON.parse(await r.text());
+  };
+  let BK_T = 0, BK_SIG = '', BK_BUSY = false, BK_AT = 0;
+  DB.bkErr = '';
+  DB.backupPush = async function (force) {
+    if (!cloud || DB.offline() || !DB.ws) return false;
+    if (BK_BUSY) return false;
+    if (!force && BK_AT && Date.now() - BK_AT < 15000) return false;
+    let body; try { body = bkBody(); } catch (e) { return false; }
+    const sig = String(body.ops) + '|' + (body.queue || []).map(o => (o.t + ':' + o.id + ':' + o.op)).join(',') + '|' + JSON.stringify(body.drafts || {}).length;
+    if (!force && sig === BK_SIG) return false;
+    BK_BUSY = true;
+    try {
+      await putObj(bkPath(), JSON.stringify(body));
+      BK_SIG = sig; BK_AT = Date.now(); DB.bkErr = '';
+      try { localStorage.setItem(BKK, JSON.stringify({ at: body.at, ops: body.ops, drafts: body.drafts ? Object.keys(body.drafts).length : 0, dev: body.dev, omitted: !!body.photos_omitted })); } catch (e) { }
+      return true;
+    } catch (e) { DB.bkErr = String((e && e.message) || e || ''); return false; }
+    finally { BK_BUSY = false; }
+  };
+  const bkSoon = () => {
+    try {
+      clearTimeout(BK_T);
+      const w = Math.max(8000, 15000 - (Date.now() - BK_AT));
+      BK_T = setTimeout(() => { try { DB.backupPush(); } catch (e) { } }, w);
+    } catch (e) { }
+  };
+  DB.backupLast = function () { try { return JSON.parse(localStorage.getItem(BKK) || 'null'); } catch (e) { return null; } };
+  DB.backupInfo = async function () {
+    try {
+      const o = await getObj(bkPath());
+      if (!o || !o.at) return null;
+      const info = { at: o.at, ops: (+o.ops || (o.queue || []).length), drafts: o.drafts ? Object.keys(o.drafts).length : 0, dev: o.dev || '', omitted: !!o.photos_omitted };
+      try { localStorage.setItem(BKK, JSON.stringify(info)); } catch (e) { }
+      return info;
+    } catch (e) { DB.bkErr = String((e && e.message) || e || ''); return null; }
+  };
+  DB.backupRestore = async function () {
+    const o = await getObj(bkPath());
+    if (!o || !Array.isArray(o.queue)) throw new Error('مفيش نسخة على السيرفر');
+    const key = x => x.t + '|' + x.id + '|' + x.op;
+    const cur = qGet() || [], have = new Set(cur.map(key));
+    let added = 0;
+    o.queue.forEach(x => { if (!x || !x.t || !x.id || !x.op) return; if (have.has(key(x))) return; cur.push(x); have.add(key(x)); added++; });
+    if (added) qSet(cur);
+    let dAdd = 0;
+    try {
+      const curD = JSON.parse(localStorage.getItem(DKEYB) || '{}') || {};
+      const inD = o.drafts || {};
+      Object.keys(inD).forEach(k => { const a = inD[k], b = curD[k]; if (a && (!b || (a.ts || 0) > (b.ts || 0))) { curD[k] = a; dAdd++; } });
+      if (dAdd) { try { localStorage.setItem(DKEYB, JSON.stringify(curD)); } catch (e) { } try { DB.kvPut(DKEYB, JSON.stringify(curD)); } catch (e) { } }
+    } catch (e) { }
+    return { ops: added, drafts: dAdd, at: o.at, omitted: !!o.photos_omitted };
+  };
+  DB.backupFile = function () { return JSON.stringify(bkBody(), null, 1); };
   DB.resetDemo = function () { localStorage.removeItem(KEY); location.reload(); };
   DB._demoData = () => D;
   // fast boot: the app opens from the saved copy while sign-in and sync run in the background; any data call waits for that (DB._gate)
@@ -1664,6 +1810,9 @@
   });
   window.DB = DB;
   setTimeout(upKick, 1200);
+  // v630: نطلب من المتصفح/أندرويد ما يمسحش بيانات التطبيق من نفسه، وأول نسخة احتياطية بعد الفتح
+  try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => { }); } catch (e) { }
+  setTimeout(() => { try { DB.backupPush(); } catch (e) { } }, 9000);
   setTimeout(() => { try { upWatch(); } catch (x) { } }, 2600);
   setInterval(() => { try { upWatch(); } catch (x) { } }, 20000);
   // الرجوع أونلاين: بنبعت سجل الأخطاء اللي اتجمّع والنت مقطوع

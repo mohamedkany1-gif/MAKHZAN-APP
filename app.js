@@ -1,5 +1,5 @@
 (function () {
-  window.APP_VER = 'v628';
+  window.APP_VER = 'v631';
   const e = U.e, app = document.getElementById('app');
   const S = { items: [], ids: [], docs: [], lines: [], settings: {}, F: null, filter: 'all', q: '', iq: '', itype: '', sq: '', tplOpen: false };
   const A = window.A = window.A || {};
@@ -424,12 +424,14 @@
     if (!onlyLayout) {
       document.querySelectorAll('img[data-p]:not([data-loaded])').forEach(im => {
         const path = im.dataset.p; if (!path) return;
-        const cached = PERF.photoUrls.get(path);
+        // v631: صور الكروت بتاخد مصغّرة (320 بكسل) مفكوكة برّه الـmain thread — باقي الشاشات زي ما هي
+        const th = !!im.dataset.th, ck = th ? (path + '#t') : path;
+        const cached = PERF.photoUrls.get(ck);
         if (cached) { im.src = cached; im.dataset.loaded = '1'; return; }
         // العلامة بتتحط بعد ما الصورة توصل فعلاً، عشان اللي يفشل يتجرّب تاني في الرسمة اللي بعدها
         // الرسم بياخد من الموبايل بس. التحميل من السيرفر بيحصل من زرار التحميل، مش من فتح البرنامج
-        if (!PERF.photoJobs.has(path)) PERF.photoJobs.set(path, Promise.resolve(DB.phLocalOnly ? DB.phLocalOnly(path) : '').then(u => { if (u) PERF.photoUrls.set(path, u); return u || ''; }).catch(() => '').finally(() => { PERF.photoJobs.delete(path); }));
-        PERF.photoJobs.get(path).then(u => {
+        if (!PERF.photoJobs.has(ck)) PERF.photoJobs.set(ck, Promise.resolve(th && DB.phThumb ? DB.phThumb(path) : (DB.phLocalOnly ? DB.phLocalOnly(path) : '')).then(u => { if (u) PERF.photoUrls.set(ck, u); return u || ''; }).catch(() => '').finally(() => { PERF.photoJobs.delete(ck); }));
+        PERF.photoJobs.get(ck).then(u => {
           if (!im.isConnected) return;
           if (u) { im.src = u; im.dataset.loaded = '1'; try { const id0 = im.dataset.id; if (id0 && DB.phOkSet) DB.phOkSet(id0); } catch (x) { } return; }
           if (im.dataset.fb) { im.src = im.dataset.fb; im.dataset.loaded = '1'; im.removeAttribute('data-p'); return; }
@@ -438,7 +440,7 @@
           try { im.style.background = '#EEF1F6'; im.title = 'الصورة مش متحمّلة — اضغط لإعادة المحاولة'; } catch (x) { }
           im.onclick = ev => {
             try { ev.preventDefault(); ev.stopPropagation(); } catch (x) { }
-            try { delete im.dataset.miss; delete im.dataset.loaded; im.onclick = null; im.style.background = ''; PERF.photoUrls.delete(path); hydrate(); } catch (x) { }
+            try { delete im.dataset.miss; delete im.dataset.loaded; im.onclick = null; im.style.background = ''; PERF.photoUrls.delete(ck); hydrate(); } catch (x) { }
           };
         });
       });
@@ -2870,7 +2872,13 @@ ${others.length ? `<div class=card><b>نسخ تانية بنفس الرقم</b>$
     setPage(top('جميع المعدات', S.items.length + ' صنف') + `<div style="padding:10px 14px 0"><div class=sm style="margin:0 0 8px;line-height:1.7"><b>الأصناف (الصفحة دي):</b> اللي عندك في المخزن فعلاً، بالـ SN/PN وحركته ومكانه.</div><div style="margin-bottom:8px"><span class=chip onclick="A.go('#/equip')" style="margin:0">مكتبة المعدات ←</span> <span class=sm>شرح وصور للتعريف بالمعدة (مش مخزونك).</span></div>${Extras.qrBtn()}<input placeholder="اسم، موديل، مقاس، SN، PN ..." value="${e(S.iq)}" oninput="A.iq(this.value)"><div style="margin-top:6px"><span class="chip ${!S.itype ? 'on' : ''}" onclick="A.it('')">الكل</span>${types.map(t => `<span class="chip ${S.itype === t ? 'on' : ''}" data-t="${e(t)}" onclick="A.it(this.dataset.t)">${e(t)}</span>`).join('')}</div></div><div class=grid id=il>${itemCards(list)}</div><button class=btn onclick="A.go('#/item/new')">+ صنف جديد</button>`, 'items');
   }
   const itemText = i => [i.name, i.item_type, i.model, i.size, i.dims, i.part_no, i.description, i.used_for].concat(idsOf(i.id).map(x => x.value)).join(' ');
-  function itemCards(list) { return list.map(i => `<div class=big style="padding:0;overflow:hidden;text-align:right" onclick="A.go('#/item/${i.id}')">${i.photo_path ? `<img class=ph data-p="${e(i.photo_path)}" style="height:100px;border-radius:0">` : '<div class=ph style="height:100px;display:flex;align-items:center;justify-content:center;color:#5d6a8a"><svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="5" width="14" height="14" rx="2" width="30"/><path d="M5 10h14M10 5v14"/></svg></div>'}<div style="padding:8px;font-size:12px;line-height:1.5"><b style="font-size:15px;border:0;color:inherit;padding:0">${e(i.name)}</b><br><span class=sm>${e([i.item_type, i.model, i.size].filter(Boolean).join(' · '))}</span>${Extras.stat(i)}</div></div>`).join('') || '<div class=card style="grid-column:1/3"><div class=sm>مفيش أصناف. ضيف أول صنف.</div></div>'; }
+  function itemCards(list) {
+    // v631: فهرس أرصدة واحد للرسمة كلها بدل ما كل كارت يلف على كل البنود (نفس الشكل بالظبط)
+    try { if (window.Extras && Extras.begin) Extras.begin(); } catch (x) { }
+    try {
+      return list.map(i => `<div class=big style="padding:0;overflow:hidden;text-align:right" onclick="A.go('#/item/${i.id}')">${i.photo_path ? `<img class=ph data-p="${e(i.photo_path)}" data-th=1 loading=lazy decoding=async style="height:100px;border-radius:0">` : '<div class=ph style="height:100px;display:flex;align-items:center;justify-content:center;color:#5d6a8a"><svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="5" width="14" height="14" rx="2" width="30"/><path d="M5 10h14M10 5v14"/></svg></div>'}<div style="padding:8px;font-size:12px;line-height:1.5"><b style="font-size:15px;border:0;color:inherit;padding:0">${e(i.name)}</b><br><span class=sm>${e([i.item_type, i.model, i.size].filter(Boolean).join(' · '))}</span>${Extras.stat(i)}</div></div>`).join('') || '<div class=card style="grid-column:1/3"><div class=sm>مفيش أصناف. ضيف أول صنف.</div></div>';
+    } finally { try { if (window.Extras && Extras.end) Extras.end(); } catch (x) { } }
+  }
   A.iq = v => { S.iq = v; clearTimeout(PERF.timers.iq); PERF.timers.iq = setTimeout(() => { let list = S.items.slice(); if (S.itype) list = list.filter(i => i.item_type === S.itype); if (v.trim()) list = list.map(i => [i, U.fuzzy(v, itemText(i))]).filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]).map(x => x[0]); const box = $('#il'); if (box) { box.innerHTML = itemCards(list); hydrate(); } }, 180); };
   A.it = t => { S.itype = t; items(); };
 
@@ -3011,11 +3019,46 @@ ${window.Vision ? Vision.settingsCard() : ''}
 <input id=trq placeholder="ابحث برقم الإذن أو النوع أو العميل" oninput="A.trq(this.value)" style="margin-bottom:8px">
 <div id=trlist style="max-height:52vh;overflow:auto;-webkit-overflow-scrolling:touch;border:1px solid #eef1f6;border-radius:12px;padding:2px 6px">${trashList(dd, di, de, S.trq || '', S.trN || 300)}</div></div>
 
+<div class=card><b>نسخة احتياطية / استعادة</b><div class=sm id=bkinfo style="margin:6px 0">جارٍ القراءة…</div><button class="btn sm" onclick="A.bkSave()">حفظ نسخة على الموبايل</button><button class="btn sm sec" onclick="A.bkRestore()">استعادة من السيرفر</button></div>
 ${window.MZAI ? MZAI.settingsCard() : ''}
 <div class=card style="text-align:center"><b>عن البرنامج</b><div class=sm style="margin:6px 0">MAKHZAN ERP · الإصدار 75 · بناء ${e(window.APP_VER || '')}</div><img src="sig.png" alt="توقيع" style="width:200px;max-width:72%;height:auto;display:block;margin:10px auto 2px"><div class=sm>توقيع المسؤول</div><div class=sm style="margin-top:8px;color:#8a94a6">برنامج المخزن · نسخة الموبايل · 2026</div></div>
 <div class=card><b>الحفظ التلقائي للمسودات</b><div class=sm style="margin:4px 0">أي إذن جديد بيتحفظ لوحده على الموبايل وانت بتكتب، من غير نت. لو البرنامج اتقفل أو النت قطع، تفتحه تاني وتلاقي زرار يرجّعك لنفس النقطة.</div><div class=ln>الحالة: <b>${Draft.on() ? 'شغال' : 'متوقف'}</b><button class="btn sm ${Draft.on() ? 'sec' : ''}" style="float:left;margin:0" onclick="A.draftToggle()">${Draft.on() ? 'إيقاف' : 'تشغيل'}</button></div>${Draft.list().length ? `<div class=sm style="margin-top:6px">مسودات محفوظة دلوقتي: ${Draft.list().length}</div>` : '<div class=sm style="margin-top:6px">مفيش مسودات محفوظة دلوقتي.</div>'}</div>
-`; setPage(A.acctPage(cards), 'settings');
+`; setPage(A.acctPage(cards), 'settings'); try { A.bkInfo(); } catch (x) { }
   }
+  // v630: نسخة احتياطية للطابور والمسودات — على السيرفر وعلى الموبايل (الاستعادة يدوية دايمًا)
+  A.bkInfo = async () => {
+    const el = document.getElementById('bkinfo'); if (!el) return;
+    const f = t => { try { return new Date(t).toLocaleString('ar-EG'); } catch (e) { return ''; } };
+    const paint = i => {
+      if (!i || !i.at) { el.textContent = DB.bkErr ? ('مفيش نسخة على السيرفر — ' + String(DB.bkErr).slice(0, 60)) : 'مفيش نسخة على السيرفر لسه.'; return; }
+      el.textContent = 'آخر نسخة: ' + f(i.at) + ' · ' + (i.ops || 0) + ' عملية مستنية · ' + (i.drafts || 0) + ' مسودة' + (i.omitted ? ' (من غير صور)' : '');
+    };
+    paint(DB.backupLast ? DB.backupLast() : null);
+    if (Date.now() - (A._bkAt || 0) < 60000) return;
+    A._bkAt = Date.now();
+    try { paint(await DB.backupInfo()); } catch (e) { }
+  };
+  A.bkSave = () => guard(async () => {
+    let txt = '';
+    try { txt = DB.backupFile(); } catch (e) { }
+    if (!txt) { toast('مش قادر أجهّز النسخة'); return; }
+    try {
+      await U.download(new Blob([txt], { type: 'application/json' }), 'makhzan-backup-' + new Date().toISOString().slice(0, 10) + '.json');
+      toast('النسخة اتحفظت في التنزيلات');
+    } catch (e) { toast('مش قادر أنزّل الملف: ' + String((e && e.message) || e).slice(0, 80)); }
+  });
+  A.bkRestore = () => guard(async () => {
+    const f = t => { try { return new Date(t).toLocaleString('ar-EG'); } catch (e) { return ''; } };
+    let info = null;
+    try { info = await DB.backupInfo(); } catch (e) { info = null; }
+    if (!info || !info.at) { toast('مفيش نسخة على السيرفر' + (DB.bkErr ? ': ' + String(DB.bkErr).slice(0, 60) : '')); return; }
+    if (!confirm('هيترجع الطابور (' + (info.ops || 0) + ' عملية) والمسودات (' + (info.drafts || 0) + ') من نسخة ' + f(info.at) + '.\nاللي على الموبايل هيفضل زي ما هو، والنسخة بتتضاف عليه. تكمل؟')) return;
+    let r = null;
+    try { r = await DB.backupRestore(); } catch (e) { toast('الاستعادة فشلت: ' + String((e && e.message) || e).slice(0, 80)); return; }
+    toast('اترجعت ' + ((r && r.ops) || 0) + ' عملية و' + ((r && r.drafts) || 0) + ' مسودة');
+    try { DB.flush().catch(() => { }); } catch (e) { }
+    settings();
+  });
   A.syncNow = () => guard(async () => {
     toast('جارٍ رفع اللي مستني على السيرفر…', 8000);
     let n = 0;
@@ -3040,7 +3083,7 @@ ${window.MZAI ? MZAI.settingsCard() : ''}
     out: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg>',
     chev: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg>'
   };
-  const SECS = [['cloud', 'إدارة المستخدمين', 'user'], ['late', 'تنبيه العهدة المتأخرة', 'bell'], ['backup', 'النسخ الاحتياطي والاستعادة', 'save'], ['draft', 'الحفظ التلقائي للمسودات', 'disk'], ['tpl', 'قالب الطباعة', 'doc'], ['xl', 'إكسيل (استيراد وتصدير)', 'xl'], ['vision', 'التعرف على الصور', 'cam'], ['trash', 'السلة', 'bin'], ['ai', 'MAKHZAN AI', 'spark'], ['acct', 'الحساب والأمان', 'user'], ['about', 'عن البرنامج', 'user']];
+  const SECS = [['cloud', 'إدارة المستخدمين', 'user'], ['late', 'تنبيه العهدة المتأخرة', 'bell'], ['backup', 'النسخ الاحتياطي والاستعادة', 'save'], ['bk2', 'نسخة احتياطية / استعادة', 'save'], ['draft', 'الحفظ التلقائي للمسودات', 'disk'], ['tpl', 'قالب الطباعة', 'doc'], ['xl', 'إكسيل (استيراد وتصدير)', 'xl'], ['vision', 'التعرف على الصور', 'cam'], ['trash', 'السلة', 'bin'], ['ai', 'MAKHZAN AI', 'spark'], ['acct', 'الحساب والأمان', 'user'], ['about', 'عن البرنامج', 'user']];
   const SECK = { late: 'تنبيه العهدة', backup: 'النسخ الاحتياطي', tpl: 'قالب الطباعة', xl: 'إكسيل', vision: 'الصور', trash: 'السلة', acct: 'الحساب' };
   A.secT = k => {
     S.secOpen = S.secOpen || {}; S.secOpen[k] = !S.secOpen[k];
@@ -3051,7 +3094,7 @@ ${window.MZAI ? MZAI.settingsCard() : ''}
   };
   A.acctPage = function (cards) {
     const tmp = document.createElement('div'); tmp.innerHTML = cards; const by = {};
-    const kw = { late: ['تنبيه العهدة'], draft: ['الحفظ التلقائي'], about: ['عن البرنامج'], backup: ['النسخ الاحتياطي'], tpl: ['قالب الطباعة'], xl: ['إكسيل'], vision: ['تمييز الصور', 'التعرف على الصور'], trash: ['السلة'], ai: ['MAKHZAN AI'], acct: ['الحساب'] };
+    const kw = { late: ['تنبيه العهدة'], draft: ['الحفظ التلقائي'], about: ['عن البرنامج'], backup: ['النسخ الاحتياطي'], bk2: ['نسخة احتياطية / استعادة'], tpl: ['قالب الطباعة'], xl: ['إكسيل'], vision: ['تمييز الصور', 'التعرف على الصور'], trash: ['السلة'], ai: ['MAKHZAN AI'], acct: ['الحساب'] };
     Array.from(tmp.children).forEach(c => { const tx = (c.querySelector('b') || c).textContent || ''; const k = Object.keys(kw).find(k => kw[k].some(w => tx.indexOf(w) >= 0)); if (k) by[k] = (by[k] || '') + c.outerHTML; else by.other = (by.other || '') + c.outerHTML; });
     const cloud = DB.mode === 'cloud'; S.secOpen = S.secOpen || {}; by.cloud = A.cloudCard();
     const rows = SECS.filter(s => by[s[0]]).map(s => (s[0] === 'ai' && window.MZAI) ? MZAI.acctRow() : `<div class="acr${S.secOpen[s[0]] ? ' on' : ''}" id=acr_${s[0]} onclick="A.secT('${s[0]}')"><span class=aci>${AI[s[2]]}</span><span class=acl>${s[1]}</span><span class=acc>${AI.chev}</span></div><div class=acb id=acs_${s[0]} ${S.secOpen[s[0]] ? '' : 'hidden'} style="${S.secOpen[s[0]] ? '' : 'display:none'}">${by[s[0]]}</div>`).join('');

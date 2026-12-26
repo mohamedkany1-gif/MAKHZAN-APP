@@ -37,13 +37,44 @@
       return n === a || n.includes(a) || t === a;
     });
   };
+  // ---------- v631: فهرس أرصدة واحد لكل رسمة ----------
+  // قبل كده كل كارت في قايمة المخزن كان بيلف على كل الأرقام (SN) وكل الأذون وكل البنود عشان يحسب رصيده،
+  // فالقايمة كانت O(أصناف × بنود). دلوقتي الفهرس بيتبني مرة واحدة (O(بنود + أرقام)) وكل كارت بياخد رصيده منه.
+  let BX = null;
+  X.begin = function () {
+    const s = S() || {}, docs = s.docs || [], lines = s.lines || [], ids = s.ids || [];
+    const dm = new Map(docs.map(d => [d.id, d]));
+    const byId = new Map(), bySn = new Map(), byName = new Map(), snById = new Map();
+    const push = (m, k, v) => { const a = m.get(k); if (a) a.push(v); else m.set(k, [v]); };
+    for (let i = 0; i < lines.length; i++) {
+      const l = lines[i];
+      if (!l || l.struck) continue;
+      const d = dm.get(l.document_id); if (!d) continue;
+      const k = dirOf(d.doc_type); if (k === 'n') continue;
+      const row = { k: k, qty: U.num(l.qty) || 0, sn: l.sn || '', d: d, l: l, ix: i };
+      if (l.item_id) push(byId, l.item_id, row);
+      if (l.sn) push(bySn, U.norm(l.sn), row);
+      const nm = U.norm(l.description);
+      if (nm && nm.length >= 3) push(byName, nm, row);
+    }
+    for (let i = 0; i < ids.length; i++) {
+      const z = ids[i];
+      if (!z || !z.item_id || !z.value) continue;
+      if (z.kind === 'SECTION' || z.kind === 'SHELF') continue;
+      push(snById, z.item_id, { sn: U.norm(z.value), val: String(z.value) });
+    }
+    BX = { byId: byId, bySn: bySn, byName: byName, snById: snById };
+    return BX;
+  };
+  X.end = function () { BX = null; };
   X.keyOf = function (item, extra) {
     const k = { ids: new Set(), names: new Set(), sns: new Set(), vals: [] };
     const add = i => {
       if (!i) return;
       if (i.id) k.ids.add(i.id);
       addName(k.names, i.name_ar); addName(k.names, i.name_en); addName(k.names, i.name); addName(k.names, i.descr);
-      (S().ids || []).forEach(z => { if (z.item_id === i.id && z.value && z.kind !== 'SECTION' && z.kind !== 'SHELF') { k.sns.add(U.norm(z.value)); k.vals.push(String(z.value)); } });
+      if (BX) { const a = BX.snById.get(i.id); if (a) for (let j = 0; j < a.length; j++) { k.sns.add(a[j].sn); k.vals.push(a[j].val); } }
+      else (S().ids || []).forEach(z => { if (z.item_id === i.id && z.value && z.kind !== 'SECTION' && z.kind !== 'SHELF') { k.sns.add(U.norm(z.value)); k.vals.push(String(z.value)); } });
     };
     add(item); (extra || []).forEach(add);
     return k;
@@ -63,7 +94,22 @@
   // opt.skipDoc: استثني إذن (معاينة قبل الحفظ أو قبل الحذف)
   // opt.pending: بنود لسه ما اتحفظتش [{doc_type, description, qty, sn, item_id, struck}]
   X.balance = function (key, opt) {
-    const s = S(), o = opt || {}, dm = new Map((s.docs || []).map(d => [d.id, d]));
+    const s = S(), o = opt || {};
+    // v631: لو الفهرس شغال (وقت رسم القايمة) بنحسب من غير أي لف على كل البنود
+    if (BX && !o.skipDoc && !o.pending) {
+      const set = new Set();
+      if (key) {
+        key.ids.forEach(id => { const a = BX.byId.get(id); if (a) for (let i = 0; i < a.length; i++) set.add(a[i]); });
+        key.sns.forEach(v => { const a = BX.bySn.get(v); if (a) for (let i = 0; i < a.length; i++) set.add(a[i]); });
+        key.names.forEach(v => { const a = BX.byName.get(v); if (a) for (let i = 0; i < a.length; i++) set.add(a[i]); });
+      }
+      const rows = Array.from(set).sort((a, b) => a.ix - b.ix);
+      let inn = 0, out = 0;
+      for (let i = 0; i < rows.length; i++) { if (rows[i].k === 'in') inn += rows[i].qty; else if (rows[i].k === 'out') out += rows[i].qty; }
+      inn = r3(inn); out = r3(out);
+      return { moved: rows.length, rows: rows, inn: inn, out: out, net: r3(inn - out), sns: [...new Set(rows.map(r => r.sn).filter(Boolean).concat((key && key.vals) || []))] };
+    }
+    const dm = new Map((s.docs || []).map(d => [d.id, d]));
     const rows = [];
     for (const l of (s.lines || [])) {
       if (l.struck) continue;
@@ -2738,5 +2784,6 @@ ${jardHead()}<tbody id=jbody></tbody>${jardFoot(rows, diffs)}
   X.has = k => ['overdue', 'report', 'label', 'qr', 'pscan', 'jard', 'shapes', 'shelves', 'shelf', 'ident', 'ext'].includes(k);
   X.go = h => { stopCam(); if (h[0] === 'overdue') return overdue(); if (h[0] === 'report') return report(); if (h[0] === 'label') return label(h[1]); if (h[0] === 'qr') return qr(); if (h[0] === 'pscan') return pscan(); if (h[0] === 'jard') return jard(); if (h[0] === 'shapes') return shapes(); if (h[0] === 'ident') return ident(); if (h[0] === 'ext') { if (h[1] === 'new') return exNewPage(h[2] ? decodeURIComponent(h[2]) : ''); if (h[1] === 'site') return exSitePage(decodeURIComponent(h[2] || '')); if (h[1] === 'sitem') return exSeedPage(decodeURIComponent(h[2] || '')); if (h[1] === 'list') return exListPage(); if (h[1] === 'item') return exItemPage(decodeURIComponent(h[2] || '')); if (h[1] === 'moves') return exMovesPage(h[2] || 'all'); if (h[1] === 'docs') return exDocsPage(); return extPage(); } if (h[0] === 'shelves') return shelves(); if (h[0] === 'shelf') return shelf(decodeURIComponent(h[1])); };
 })();
+
 
 
