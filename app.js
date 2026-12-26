@@ -1,5 +1,5 @@
 (function () {
-  window.APP_VER = 'v636';
+  window.APP_VER = 'v638';
   const e = U.e, app = document.getElementById('app');
   const S = { items: [], ids: [], docs: [], lines: [], settings: {}, F: null, filter: 'all', q: '', iq: '', itype: '', sq: '', tplOpen: false };
   const A = window.A = window.A || {};
@@ -268,6 +268,31 @@
       } catch (y) { }
     }
     finally { clearTimeout(t); busyHide(); }
+  }
+  // v638: نفس شكل askOnce بالظبط، بس بتلات اختيارات (فين تحفظ النسخة)
+  function askPick(t1, m1, opts) {
+    const wrap = document.createElement('div');
+    wrap.style.cssText = 'position:fixed;inset:0;z-index:2147483600;background:rgba(15,27,45,.55);display:flex;align-items:center;justify-content:center;padding:22px';
+    wrap.innerHTML = '<div style="background:#fff;border-radius:18px;max-width:340px;width:100%;padding:18px 16px 12px;text-align:center;box-shadow:0 18px 50px rgba(15,27,45,.35)">'
+      + '<div id=dct style="font-size:17px;font-weight:800;color:#0F1B2D;margin-bottom:6px"></div>'
+      + '<div id=dcm style="font-size:13px;color:#475569;line-height:1.7;margin-bottom:14px"></div>'
+      + '<div id=dcb></div>'
+      + '<button id=dc2 style="width:100%;border:1px solid #cbd5e1;border-radius:12px;background:#fff;color:#0F1B2D;font-weight:700;font-size:16px;padding:12px;margin-top:2px">إلغاء</button></div>';
+    document.body.appendChild(wrap);
+    popFrom(wrap);
+    const q = id => wrap.querySelector('#' + id);
+    q('dct').textContent = t1; q('dcm').innerHTML = m1;
+    const close = () => { if (wrap.parentNode) wrap.parentNode.removeChild(wrap); };
+    q('dc2').onclick = close;
+    const box = q('dcb');
+    opts.forEach((o, i) => {
+      const b = document.createElement('button');
+      b.style.cssText = 'width:100%;border:0;border-radius:12px;font-weight:800;font-size:16px;padding:13px;margin-bottom:8px;'
+        + (i === 0 ? 'background:#0F1B2D;color:#fff' : 'background:#eef2f7;color:#0F1B2D');
+      b.textContent = o.t;
+      b.onclick = () => { close(); o.fn(); };
+      box.appendChild(b);
+    });
   }
   function applyData(r) {
     try { if ((r[0] || []).length || (r[2] || []).length) window.__READY = 1; } catch (x) { }
@@ -3056,10 +3081,12 @@ ${!i.isNew ? Extras.timeline(i) : ''}
     const cards = `
 ${sessCard()}${pendCard}${Extras.settingsCard()}
 <div class=card><div class=hd><b>النسخ الاحتياطي</b><span class=sm>${bl.length ? 'آخر: ' + new Date(bl[0].created_at).toLocaleString('ar-EG') : 'مفيش'}</span></div>
-<div class=sm style="margin:6px 0">نسخة تلقائية يومية + نسخة قبل أي استعادة. الأذون المحذوفة بتروح للسلة بس.</div>
+<div class=sm style="margin:6px 0">نسخة تلقائية يومية + نسخة قبل أي استعادة. بتختار تحفظها فين: <b style="font-weight:800">على الموبايل</b> أو <b style="font-weight:800">على السيرفر</b>. الأذون المحذوفة بتروح للسلة بس.</div>
 <button class="btn sm" onclick="A.backupNow()">نسخة دلوقتي</button><button class="btn sm sec" onclick="A.fullExport()">تصدير كامل (ZIP)</button>
-<div style="margin-top:8px"><b style="font-size:13px">استعادة</b>${bl.slice(0, 8).map(b => `<div class=ln>${new Date(b.created_at).toLocaleString('ar-EG')} <span class=sm>${e(b.kind)} · ${b.row_counts ? b.row_counts.documents + ' إذن / ' + b.row_counts.items + ' صنف' : ''}</span> <button class="btn sm sec" style="float:left;margin:0" onclick="A.restore('${b.id}')">استعادة</button></div>`).join('') || '<div class=sm>مفيش نسخ لسه.</div>'}
-<div class=sm style="margin-top:6px">أو من ملف:</div><input type=file accept=".json,.zip" onchange="A.restoreFile(this)"></div></div>
+<div class=sm id=bkinfo style="margin:8px 0 2px">جارٍ القراءة…</div>
+<div class=sm style="margin:0 0 2px"><span onclick="A.bkRestore()" style="text-decoration:underline;cursor:pointer">استعادة الطابور والمسودات من السيرفر</span></div>
+<div style="margin-top:8px"><b style="font-size:13px">استعادة من السيرفر</b>${bl.slice(0, 8).map(b => `<div class=ln>${new Date(b.created_at).toLocaleString('ar-EG')} <span class=sm>${e(b.kind)} · ${b.row_counts ? b.row_counts.documents + ' إذن / ' + b.row_counts.items + ' صنف' : ''}</span> <button class="btn sm sec" style="float:left;margin:0" onclick="A.restore('${b.id}')">استعادة</button></div>`).join('') || '<div class=sm>مفيش نسخ لسه.</div>'}
+<div class=sm style="margin-top:8px"><b style="font-size:13px">استعادة من الموبايل</b></div><div class=sm style="margin-top:4px">من ملف (ZIP أو JSON):</div><input type=file accept=".json,.zip" onchange="A.restoreFile(this)"></div></div>
 <div class=card><div class=hd><b>قالب الطباعة (الثابت)</b><button class="btn sm sec" onclick="A.tplToggle()">${S.tplOpen ? 'قفل' : 'تعديل'}</button></div>
 ${['company_en', 'dept_en', 'branch', 'company_ar', 'dept_ar', 'confirm_name', 'receipt_phrase', 'footer_note'].map(k => `<label>${{ company_en: 'اسم الشركة EN', dept_en: 'القسم EN', branch: 'الفرع', company_ar: 'اسم الشركة AR', dept_ar: 'القسم AR', confirm_name: 'CONFIRM', receipt_phrase: 'جملة الاستلام', footer_note: 'ملحوظة آخر الورقة' }[k]}</label><textarea rows=1 ${lock} id=t_${k}>${e(T[k])}</textarea>`).join('')}
 <div style="margin-top:6px"><label>اللوجو</label><img src="${e(S.settings.logo || 'logo.png')}" style="height:50px"><input type=file accept="image/*" ${lock} onchange="A.logo(this)"></div>
@@ -3073,7 +3100,6 @@ ${window.Vision ? Vision.settingsCard() : ''}
 <input id=trq placeholder="ابحث برقم الإذن أو النوع أو العميل" oninput="A.trq(this.value)" style="margin-bottom:8px">
 <div id=trlist style="max-height:52vh;overflow:auto;-webkit-overflow-scrolling:touch;border:1px solid #eef1f6;border-radius:12px;padding:2px 6px">${trashList(dd, di, de, S.trq || '', S.trN || 300)}</div></div>
 
-<div class=card><b>نسخة احتياطية / استعادة</b><div class=sm id=bkinfo style="margin:6px 0">جارٍ القراءة…</div><button class="btn sm" onclick="A.bkSave()">حفظ نسخة على الموبايل</button><button class="btn sm sec" onclick="A.bkRestore()">استعادة من السيرفر</button></div>
 ${window.MZAI ? MZAI.settingsCard() : ''}
 <div class=card style="text-align:center"><b>عن البرنامج</b><div class=sm style="margin:6px 0">MAKHZAN ERP · الإصدار 75 · بناء ${e(window.APP_VER || '')}</div><img src="sig.png" alt="توقيع" style="width:200px;max-width:72%;height:auto;display:block;margin:10px auto 2px"><div class=sm>توقيع المسؤول</div><div class=sm style="margin-top:8px;color:#8a94a6">برنامج المخزن · نسخة الموبايل · 2026</div></div>
 <div class=card><b>الحفظ التلقائي للمسودات</b><div class=sm style="margin:4px 0">أي إذن جديد بيتحفظ لوحده على الموبايل وانت بتكتب، من غير نت. لو البرنامج اتقفل أو النت قطع، تفتحه تاني وتلاقي زرار يرجّعك لنفس النقطة.</div><div class=ln>الحالة: <b>${Draft.on() ? 'شغال' : 'متوقف'}</b><button class="btn sm ${Draft.on() ? 'sec' : ''}" style="float:left;margin:0" onclick="A.draftToggle()">${Draft.on() ? 'إيقاف' : 'تشغيل'}</button></div>${Draft.list().length ? `<div class=sm style="margin-top:6px">مسودات محفوظة دلوقتي: ${Draft.list().length}</div>` : '<div class=sm style="margin-top:6px">مفيش مسودات محفوظة دلوقتي.</div>'}</div>
@@ -3084,8 +3110,8 @@ ${window.MZAI ? MZAI.settingsCard() : ''}
     const el = document.getElementById('bkinfo'); if (!el) return;
     const f = t => { try { return new Date(t).toLocaleString('ar-EG'); } catch (e) { return ''; } };
     const paint = i => {
-      if (!i || !i.at) { el.textContent = (window.DB && DB.noSession && DB.noSession() ? 'مفيش جلسة دخول — سجّل دخول عشان النسخة تتعمل.' : 'مفيش نسخة للطابور والمسودات لسه.') + (DB.bkErr ? (' — ' + String(DB.bkErr).slice(0, 60)) : '') + ' · النسخ الكاملة (الأذون والأصناف) في كارت «النسخ الاحتياطي» فوق.'; return; }
-      el.textContent = 'آخر نسخة للطابور والمسودات: ' + f(i.at) + ' · ' + (i.ops || 0) + ' عملية مستنية · ' + (i.drafts || 0) + ' مسودة' + (i.omitted ? ' (من غير صور)' : '');
+      if (!i || !i.at) { el.textContent = (window.DB && DB.noSession && DB.noSession() ? 'مفيش جلسة دخول — سجّل دخول عشان النسخة تتعمل.' : 'مفيش نسخة للطابور والمسودات لسه.') + (DB.bkErr ? (' — ' + String(DB.bkErr).slice(0, 60)) : ''); return; }
+      el.textContent = 'الطابور والمسودات: آخر نسخة ' + f(i.at) + ' · ' + (i.ops || 0) + ' عملية مستنية · ' + (i.drafts || 0) + ' مسودة' + (i.omitted ? ' (من غير صور)' : '');
     };
     paint(DB.backupLast ? DB.backupLast() : null);
     if (Date.now() - (A._bkAt || 0) < 60000) return;
@@ -3137,7 +3163,7 @@ ${window.MZAI ? MZAI.settingsCard() : ''}
     out: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg>',
     chev: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg>'
   };
-  const SECS = [['cloud', 'إدارة المستخدمين', 'user'], ['late', 'تنبيه العهدة المتأخرة', 'bell'], ['backup', 'النسخ الاحتياطي والاستعادة', 'save'], ['bk2', 'نسخة احتياطية / استعادة', 'save'], ['draft', 'الحفظ التلقائي للمسودات', 'disk'], ['tpl', 'قالب الطباعة', 'doc'], ['xl', 'إكسيل (استيراد وتصدير)', 'xl'], ['vision', 'التعرف على الصور', 'cam'], ['trash', 'السلة', 'bin'], ['ai', 'MAKHZAN AI', 'spark'], ['acct', 'الحساب والأمان', 'user'], ['about', 'عن البرنامج', 'user']];
+  const SECS = [['cloud', 'إدارة المستخدمين', 'user'], ['late', 'تنبيه العهدة المتأخرة', 'bell'], ['backup', 'النسخ الاحتياطي والاستعادة', 'save'], ['draft', 'الحفظ التلقائي للمسودات', 'disk'], ['tpl', 'قالب الطباعة', 'doc'], ['xl', 'إكسيل (استيراد وتصدير)', 'xl'], ['vision', 'التعرف على الصور', 'cam'], ['trash', 'السلة', 'bin'], ['ai', 'MAKHZAN AI', 'spark'], ['acct', 'الحساب والأمان', 'user'], ['about', 'عن البرنامج', 'user']];
   const SECK = { late: 'تنبيه العهدة', backup: 'النسخ الاحتياطي', tpl: 'قالب الطباعة', xl: 'إكسيل', vision: 'الصور', trash: 'السلة', acct: 'الحساب' };
   A.secT = k => {
     S.secOpen = S.secOpen || {}; S.secOpen[k] = !S.secOpen[k];
@@ -3148,7 +3174,7 @@ ${window.MZAI ? MZAI.settingsCard() : ''}
   };
   A.acctPage = function (cards) {
     const tmp = document.createElement('div'); tmp.innerHTML = cards; const by = {};
-    const kw = { late: ['تنبيه العهدة'], draft: ['الحفظ التلقائي'], about: ['عن البرنامج'], backup: ['النسخ الاحتياطي'], bk2: ['نسخة احتياطية / استعادة'], tpl: ['قالب الطباعة'], xl: ['إكسيل'], vision: ['تمييز الصور', 'التعرف على الصور'], trash: ['السلة'], ai: ['MAKHZAN AI'], acct: ['الحساب'] };
+    const kw = { late: ['تنبيه العهدة'], draft: ['الحفظ التلقائي'], about: ['عن البرنامج'], backup: ['النسخ الاحتياطي'], tpl: ['قالب الطباعة'], xl: ['إكسيل'], vision: ['تمييز الصور', 'التعرف على الصور'], trash: ['السلة'], ai: ['MAKHZAN AI'], acct: ['الحساب'] };
     Array.from(tmp.children).forEach(c => { const tx = (c.querySelector('b') || c).textContent || ''; const k = Object.keys(kw).find(k => kw[k].some(w => tx.indexOf(w) >= 0)); if (k) by[k] = (by[k] || '') + c.outerHTML; else by.other = (by.other || '') + c.outerHTML; });
     const cloud = DB.mode === 'cloud'; S.secOpen = S.secOpen || {}; by.cloud = A.cloudCard();
     const rows = SECS.filter(s => by[s[0]]).map(s => (s[0] === 'ai' && window.MZAI) ? MZAI.acctRow() : `<div class="acr${S.secOpen[s[0]] ? ' on' : ''}" id=acr_${s[0]} onclick="A.secT('${s[0]}')"><span class=aci>${AI[s[2]]}</span><span class=acl>${s[1]}</span><span class=acc>${AI.chev}</span></div><div class=acb id=acs_${s[0]} ${S.secOpen[s[0]] ? '' : 'hidden'} style="${S.secOpen[s[0]] ? '' : 'display:none'}">${by[s[0]]}</div>`).join('');
@@ -3176,17 +3202,33 @@ ${window.MZAI ? MZAI.settingsCard() : ''}
   A.tplToggle = () => { if (!S.tplOpen && !confirm('ده الجزء الثابت من ورقة سيجما. متأكد إنك عايز تعدله؟')) return; S.tplOpen = !S.tplOpen; settings(); };
   A.saveTpl = () => guard(async () => { const t = {}; ['company_en', 'dept_en', 'branch', 'company_ar', 'dept_ar', 'confirm_name', 'receipt_phrase', 'footer_note'].forEach(k => t[k] = $('#t_' + k).value); S.settings.template = t; await DB.saveSettings(S.settings); S.tplOpen = false; toast('القالب اتحفظ'); settings(); });
   A.logo = inp => guard(async () => { const f = inp.files[0]; if (!f) return; const b = await U.resizeImage(f, 400); const url = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(b); }); S.settings.logo = url; await DB.saveSettings(S.settings); settings(); });
-  A.backupNow = () => guard(async () => {
-    await DB.makeBackup('manual');
-    // v632: نفس اللحظة بتروح كمان لنسخة الموبايل (الطابور والمسودات) — النظامين مع بعض مش متخانقين
-    try { await DB.backupPush(true); } catch (e) { }
-    // v632: الرئيسية كانت بتفضل شايفة «لسه مفيش نسخة / متأخرة» لأن وقت النسخة كان متخزن في كاش ٦٠ ثانية
+  // v638: «نسخة دلوقتي» بتسأل الأول: فين تحفظ؟
+  A.backupNow = () => askPick('نسخة دلوقتي', 'تحفظها فين؟<br>السيرفر: نسخة كاملة (أذون وأصناف) + الطابور والمسودات.<br>الموبايل: ملف على الجهاز بالطابور والمسودات.', [
+    { t: 'الاتنين (السيرفر والموبايل)', fn: () => doBk('both') },
+    { t: 'على السيرفر', fn: () => doBk('server') },
+    { t: 'على الموبايل', fn: () => doBk('phone') }
+  ]);
+  const bkPhoneFile = async () => {
+    const txt = DB.backupFile();
+    if (!txt) throw new Error('مفيش بيانات');
+    await U.download(new Blob([txt], { type: 'application/json' }), 'makhzan-backup-' + new Date().toISOString().slice(0, 10) + '.json');
+  };
+  const doBk = where => guard(async () => {
+    let sOk = false, pOk = false;
+    if (where !== 'phone') {
+      await DB.makeBackup('manual');
+      try { await DB.backupPush(true); } catch (e) { }
+      sOk = true;
+    }
+    if (where !== 'server') { try { await bkPhoneFile(); pOk = true; } catch (e) { } }
+    // v632: وقت النسخة يتحدث في الرئيسية فورًا (كان في كاش ٦٠ ثانية)
     try { localStorage.setItem('sg_lb', new Date().toISOString()); } catch (e) { }
     try { delete NETC.lastBackup; delete NETC.backups; } catch (e) { }
-    toast('النسخة اتعملت ✓'); settings();
+    toast(sOk && pOk ? 'النسخة اتعملت ✓ على السيرفر وعلى الموبايل' : sOk ? 'النسخة اتعملت على السيرفر ✓' : (pOk ? 'النسخة اتحفظت في التنزيلات ✓' : 'مش قادر أحفظ النسخة'), 5000);
+    settings();
   });
   A.restore = id => askOnce('استعادة نسخة احتياطية', 'هترجّع كل البيانات زي ما كانت في النسخة دي. اللي اتضاف بعدها هيروح للسلة. هيتعمل نسخة قبل الاستعادة تلقائي. تكمل؟', () => guard(async () => { const snap = await DB.getBackup(id); await DB.applySnapshot(snap); await reload(); toast('اتعملت استعادة ✓'); settings(); }));
-  A.restoreFile = inp => guard(async () => { const f = inp.files[0]; if (!f) return; let txt; if (/\.zip$/i.test(f.name)) { await Lib.load('jszip'); const z = await JSZip.loadAsync(await f.arrayBuffer()); txt = await z.file('data.json').async('string'); } else txt = await f.text(); const snap = JSON.parse(txt); if (!snap.documents || !snap.items) return alert('الملف مش نسخة صحيحة.'); if (!confirm(`نسخة فيها ${snap.documents.length} إذن و${snap.items.length} صنف. تستعيدها؟`)) return; await DB.applySnapshot(snap); await reload(); toast('اتعملت استعادة ✓'); settings(); });
+  A.restoreFile = inp => guard(async () => { const f = inp.files[0]; if (!f) return; let txt; if (/\.zip$/i.test(f.name)) { await Lib.load('jszip'); const z = await JSZip.loadAsync(await f.arrayBuffer()); txt = await z.file('data.json').async('string'); } else txt = await f.text(); const snap = JSON.parse(txt); if (!snap.documents || !snap.items) { if (Array.isArray(snap.queue) || snap.drafts) { if (!confirm('ده ملف نسخة الطابور والمسودات. أرجّع اللي فيه؟')) return; const r = DB.backupMerge(snap); toast('اترجعت ' + ((r && r.ops) || 0) + ' عملية و' + ((r && r.drafts) || 0) + ' مسودة', 5000); try { DB.flush().catch(() => { }); } catch (e) { } settings(); return; } return alert('الملف مش نسخة صحيحة.'); } if (!confirm(`نسخة فيها ${snap.documents.length} إذن و${snap.items.length} صنف. تستعيدها؟`)) return; await DB.applySnapshot(snap); await reload(); toast('اتعملت استعادة ✓'); settings(); });
   A.undel = (t, id) => guard(async () => {
     await DB.restore(t, id);
     if (t === 'documents') await DB.restoreWhere('document_lines', 'document_id', id);

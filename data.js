@@ -1859,9 +1859,9 @@
       return info;
     } catch (e) { DB.bkErr = String((e && e.message) || e || ''); return null; }
   };
-  DB.backupRestore = async function () {
-    const o = await getObj(bkPath());
-    if (!o || !Array.isArray(o.queue)) throw new Error('مفيش نسخة على السيرفر');
+  // v638: نفس الدمج بيتنفذ من نسخة السيرفر ومن ملف على الموبايل
+  DB.backupMerge = function (o) {
+    if (!o || !Array.isArray(o.queue)) throw new Error('مفيش نسخة في الملف');
     const key = x => x.t + '|' + x.id + '|' + x.op;
     const cur = qGet() || [], have = new Set(cur.map(key));
     let added = 0;
@@ -1875,6 +1875,11 @@
       if (dAdd) { try { localStorage.setItem(DKEYB, JSON.stringify(curD)); } catch (e) { } try { DB.kvPut(DKEYB, JSON.stringify(curD)); } catch (e) { } }
     } catch (e) { }
     return { ops: added, drafts: dAdd, at: o.at, omitted: !!o.photos_omitted };
+  };
+  DB.backupRestore = async function () {
+    const o = await getObj(bkPath());
+    if (!o || !Array.isArray(o.queue)) throw new Error('مفيش نسخة على السيرفر');
+    return DB.backupMerge(o);
   };
   DB.backupFile = function () { return JSON.stringify(bkBody(), null, 1); };
   DB.resetDemo = function () { localStorage.removeItem(KEY); location.reload(); };
