@@ -139,6 +139,14 @@
     return r.data;
   }
 
+  // v635: حالة الجلسة — عشان الشاشة تقول «مفيش جلسة» بدل ما تقول «مفيش نت» وهي مش عارفة
+  const NOSK = 'sg_nosess';
+  DB.noSession = () => { try { return localStorage.getItem(NOSK) === '1'; } catch (e) { return false; } };
+  DB.setNoSession = on => {
+    try { if (on) localStorage.setItem(NOSK, '1'); else localStorage.removeItem(NOSK); } catch (e) { }
+    try { window.dispatchEvent(new Event('sess')); } catch (e) { }
+  };
+
   DB.init = async function () {
     try { await DB.loadCache(); } catch (e) { }
     if (!cloud) {
@@ -157,7 +165,7 @@
     }
     const st = n => { try { DB.step && DB.step(n); } catch (x) { } };
     st('تحميل مكتبة السيرفر');
-    try { await window.Lib.load('supabase'); } catch (x) { return { ok: false, needLogin: true }; }
+    try { await window.Lib.load('supabase'); } catch (x) { return { ok: false, needLogin: true, lib: true }; }
     // a stuck tab can hold the browser's auth lock forever and freeze every other tab: wait 6s at most, then go on without it
     let lockBroken = false;
     const lock = async (name, acquireTimeout, fn) => {
@@ -176,37 +184,49 @@
       if (o && o.signal) o.signal.addEventListener('abort', () => ac.abort());
       return fetch(u, Object.assign({}, o, { signal: ac.signal })).then(r => { if (r) alive(); return r; }).finally(() => clearTimeout(tm));
     };
-    // جوه الـAPK: التوكن بيتخزن مشفّر في خزنة أندرويد بدل نص عادي — ولو أي حاجة فشلت بنرجع للتخزين العادي
+    // v636: الجلسة بتتحفظ في localStorage **الأول** (ده اللي سوبابيز بتستخدمه افتراضيًا وبيشتغل دايمًا)،
+    // والخزنة المشفّرة بتاخد نسخة زيادة بس. قبل كده الخزنة كانت الأساس: لو رجعت فاضي أو '' أو قيمة
+    // مش JSON صالح، سوبابيز تعتبر «مفيش جلسة» وتشيلها — وده اللي حصل مع محمد بعد دخول ناجح.
     const SECST = (function () {
-      try {
-        const S = window.MakhzanSec;
-        if (!S || !S.ready || !S.ready()) return undefined;
-        return {
-          getItem(k) {
-            try { const v = S.get(k); if (v != null) return v; } catch (e) { }
-            try { return localStorage.getItem(k); } catch (e) { return null; }
-          },
-          setItem(k, v) {
-            try { if (S.set(k, v)) { try { localStorage.removeItem(k); } catch (e) { } return; } } catch (e) { }
-            try { localStorage.setItem(k, v); } catch (e) { }
-          },
-          removeItem(k) {
-            try { S.del(k); } catch (e) { }
-            try { localStorage.removeItem(k); } catch (e) { }
-          }
-        };
-      } catch (e) { return undefined; }
+      const vault = () => { try { const S = window.MakhzanSec; return (S && S.ready && S.ready()) ? S : null; } catch (e) { return null; } };
+      const lsGet = k => { try { const v = localStorage.getItem(k); return (v == null || v === '') ? null : v; } catch (e) { return null; } };
+      const lsSet = (k, v) => { try { localStorage.setItem(k, v); return true; } catch (e) { return false; } };
+      const okJson = v => { if (v == null || v === '') return false; const t = String(v).trim(); if (!t) return false; try { JSON.parse(t); return true; } catch (e) { return false; } };
+      const vGet = k => { const S = vault(); if (!S) return null; try { const v = S.get(k); return okJson(v) ? String(v) : null; } catch (e) { return null; } };
+      const vSet = (k, v) => { const S = vault(); if (!S) return; try { S.set(k, v); } catch (e) { } };
+      const vDel = k => { const S = vault(); if (!S) return; try { S.del(k); } catch (e) { } };
+      return {
+        getItem(k) {
+          const a = lsGet(k);
+          if (a) return a;
+          // النسخة النصية مش موجودة (أول تشغيل بعد تحديث، أو الجهاز مسحها): بنجرب الخزنة،
+          // وبنسأل هل القيمة JSON صالح — أي حاجة تانية بتتجاهل عشان ما تتحسبش «مفيش جلسة» بالغلط.
+          const b = vGet(k);
+          if (b) { lsSet(k, b); return b; }
+          return null;
+        },
+        setItem(k, v) {
+          const ok = lsSet(k, v);
+          // لو localStorage رفض (مساحة/وضع خاص) بنعتمد على الخزنة، وإلا بنحفظ النسختين
+          if (!ok || okJson(v)) vSet(k, v);
+        },
+        removeItem(k) {
+          try { localStorage.removeItem(k); } catch (e) { }
+          vDel(k);
+        }
+      };
     })();
     sb = window.supabase.createClient(C.SUPABASE_URL, C.SUPABASE_ANON_KEY, { auth: { lock, storage: SECST, persistSession: true, autoRefreshToken: true }, global: { fetch: tfetch } });
     st('قراءة الجلسة');
     const s = (await SBN().auth.getSession()).data.session;
-    if (!s) return { ok: false, needLogin: true };
+    if (!s) { try { DB.setNoSession(true); } catch (e) { } return { ok: false, needLogin: true }; }
     DB.user = s.user;
     st('تجهيز مساحة العمل');
     const b = await SBN().rpc('bootstrap_workspace', { p_name: 'Sigma' });
     if (b.error && /no access/i.test(b.error.message || '')) return { ok: false, noAccess: true };
     DB.ws = chk(b);
     try { const m = await SBN().from('members').select('role').eq('user_id', s.user.id).limit(1); DB.isAdmin = !!(m.data && m.data[0] && m.data[0].role === 'admin'); } catch (x) { DB.isAdmin = false; }
+    try { DB.setNoSession(false); } catch (e) { }
     return { ok: true };
   };
   // login by NAME: the name maps to an internal email behind the scenes (Arabic names are hex-encoded)
@@ -245,6 +265,19 @@
       if (!bad) { const x = new Error('مفيش اتصال بالسيرفر دلوقتي'); x.net = true; throw x; }
       throw new Error('الاسم أو كلمة السر غلط');
     }
+    // v636: الدخول نجح — بس لازم نتأكد إن الجلسة اتخزنت على الجهاز فعلاً.
+    // لو المخزن رفض (localStorage مليان)، بنفضّي كاش الجداول القديم (النسخة الحقيقية في IndexedDB)
+    // وبنعيد كتابة الجلسة، بدل ما محمد يدخل ويكتشف بعد الـreload إنه برّه تاني.
+    try {
+      const hasTok = () => { try { return Object.keys(localStorage).some(k => /^sb-.*-auth-token/.test(k) && localStorage.getItem(k)); } catch (e) { return true; } };
+      if (!hasTok()) {
+        try { localStorage.removeItem(CK); } catch (e) { }
+        try { localStorage.removeItem(QK); } catch (e) { }        // الطابور نفسه في IndexedDB
+        const ss = (await SBN().auth.getSession()).data.session;
+        if (ss && ss.access_token) { try { await SBN().auth.setSession({ access_token: ss.access_token, refresh_token: ss.refresh_token }); } catch (e) { } }
+      }
+      try { DB.setNoSession(false); } catch (e) { }
+    } catch (e) { }
   };
   DB.changePassword = async function (pw) { if (!cloud) return; const r = await SBN().auth.updateUser({ password: pw }); if (r.error) throw new Error('مقدرتش أغيّر كلمة السر. جرّب كلمة أقوى أو سجّل دخول تاني.'); };
   // admin only (the server checks the role again; these are not hidden-button security)
@@ -853,7 +886,7 @@
     }
     let off = false;
     try { off = (navigator.onLine === false); } catch (e) { off = false; }
-    return { ok: false, off: off, needLogin: !!(r && r.needLogin), noAccess: !!(r && r.noAccess) };
+    return { ok: false, off: off, needLogin: !!(r && r.needLogin), noAccess: !!(r && r.noAccess), lib: !!(r && r.lib) };
   };
   DB.readyOrThrow = async function () {
     const ok = await DB.ready();
@@ -861,7 +894,8 @@
     const net = !!(ok && ok.off);
     const msg = net ? 'مفيش نت على الموبايل — جرّب تاني لما يرجع'
       : (ok && ok.noAccess) ? 'الحساب ده مش مضاف للمخزن — كلم مدير المخزن'
-        : (ok && ok.needLogin) ? 'مش قادر أفتح جلسة على السيرفر دلوقتي — جرّب تاني بعد شوية'
+        : (ok && ok.needLogin && ok.lib) ? 'مش قادر أفتح جلسة على السيرفر دلوقتي — جرّب تاني بعد شوية'
+          : (ok && ok.needLogin) ? 'مفيش جلسة دخول على الجهاز — اضغط «تسجيل الدخول»'
           : 'السيرفر مش جاهز دلوقتي — جرّب تاني بعد شوية';
     const e = new Error(msg);
     e.net = net; e.name = net ? 'NetworkError' : 'NotReady';
@@ -1265,7 +1299,7 @@
     chkImg(blob);
     // كل رفع لازم يكون بتوكن جلسة المستخدم — المفتاح العام لوحده مبقاش مسموح بيه على الباسكت
     const tok = await DB.sessionToken();
-    if (!tok) throw new Error(NO_SESSION);
+    if (!tok) { try { DB.setNoSession(true); } catch (e) { } throw new Error(NO_SESSION); }
     // جوه الـAPK: الرفع بيتسلم للجزء الـnative فيكمّل في الخلفية — بشرط إن الجسر نسخة 2
     // (النسخة 2 هي اللي بتاخد توكن الجلسة؛ النسخ القديمة كانت بتبعت المفتاح العام، فبنتجاهلها
     //  وبنرفع من الصفحة زي v406).
@@ -1760,7 +1794,7 @@
   const putObj = async (path, text) => {
     const C = window.ERP_CONFIG || {};
     const tok = await DB.sessionToken();
-    if (!tok) throw new Error(NO_SESSION);
+    if (!tok) { try { DB.setNoSession(true); } catch (e) { } throw new Error(NO_SESSION); }
     const ac = new AbortController(), tm = setTimeout(() => { try { ac.abort(); } catch (e) { } }, 60000);
     let r;
     try {
@@ -1777,7 +1811,7 @@
   const getObj = async path => {
     const C = window.ERP_CONFIG || {};
     const tok = await DB.sessionToken();
-    if (!tok) throw new Error(NO_SESSION);
+    if (!tok) { try { DB.setNoSession(true); } catch (e) { } throw new Error(NO_SESSION); }
     const ac = new AbortController(), tm = setTimeout(() => { try { ac.abort(); } catch (e) { } }, 20000);
     let r;
     try {
@@ -1847,7 +1881,7 @@
   DB._demoData = () => D;
   // fast boot: the app opens from the saved copy while sign-in and sync run in the background; any data call waits for that (DB._gate)
   DB.raw = { list: DB.list, getSettings: DB.getSettings };
-  const NOGATE = new Set(['init', 'login', 'logout', 'nameToEmail', 'kvPut', 'kvGet', 'step', 'raw', 'resetDemo', 'uid', 'now', 'pbSave', 'pbDel', 'phGet', 'phSave', 'phTrim', 'phDel', 'phIdGet', 'phIdSave', 'phIdPath', 'photoLocal', 'photoUrl']);
+  const NOGATE = new Set(['init', 'noSession', 'setNoSession', 'login', 'logout', 'nameToEmail', 'kvPut', 'kvGet', 'step', 'raw', 'resetDemo', 'uid', 'now', 'pbSave', 'pbDel', 'phGet', 'phSave', 'phTrim', 'phDel', 'phIdGet', 'phIdSave', 'phIdPath', 'photoLocal', 'photoUrl']);
   Object.keys(DB).forEach(k => {
     const f = DB[k]; if (typeof f !== 'function' || NOGATE.has(k)) return;
     DB[k] = function () { const a = arguments, g = DB._gate; return g ? g.then(() => f.apply(DB, a), () => f.apply(DB, a)) : f.apply(DB, a); };

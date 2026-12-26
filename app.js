@@ -1,5 +1,5 @@
 (function () {
-  window.APP_VER = 'v634';
+  window.APP_VER = 'v636';
   const e = U.e, app = document.getElementById('app');
   const S = { items: [], ids: [], docs: [], lines: [], settings: {}, F: null, filter: 'all', q: '', iq: '', itype: '', sq: '', tplOpen: false };
   const A = window.A = window.A || {};
@@ -241,6 +241,15 @@
   // أي عملية بتاخد وقت: بعد ثانية ونص بنطلّع شارة «بيشتغل…» عشان الشاشة ما تبانش واقفة
   // الشارة ما تقعدش على الشاشة للأبد: لو العملية علّقت (نت واقف) بتغيّر كلامها وبعدين تختفي لوحدها
   let BST = 0, BST2 = 0;
+  // v635: مفيش جلسة دخول = الرفع والنسخ الاحتياطي واقفين. بنقولها بصراحة في الرئيسية والإعدادات
+  // بدل ما البرنامج يفضل شغال على الكاش ويقول «اتحفظ» وهو مش بيرفع.
+  const sessCard = () => {
+    let no = false;
+    try { no = !!(window.DB && DB.noSession && DB.noSession()); } catch (x) { no = false; }
+    if (!no) return '';
+    return `<div class=card style="border-color:#ff6b76"><b style="color:#ff6b76">مفيش جلسة دخول — الرفع والنسخ الاحتياطي واقفين</b><div class=sm style="margin:6px 0">البرنامج شغال على نسخة محفوظة على الموبايل. اللي بتسجله بيتحفظ هنا بس، ومش بيروح للسيرفر لحد ما تسجّل دخول.</div><button class=btn onclick="A.loginNow()">تسجيل الدخول</button></div>`;
+  };
+  A.loginNow = () => { LG_FIELDS = true; loginScreen('مفيش جلسة دخول على الجهاز. اكتب الاسم وكلمة السر.'); };
   const busyShow = () => { try { if (document.getElementById('busybar')) return; const d = document.createElement('div'); d.id = 'busybar'; d.style.cssText = 'position:fixed;z-index:2147483600;left:50%;transform:translateX(-50%);bottom:calc(110px + var(--nbh,0px));background:#0F1B2D;color:#fff;font:700 12.5px/1 system-ui;padding:11px 16px;border-radius:14px;box-shadow:0 8px 22px rgba(0,0,0,.3);direction:rtl'; d.textContent = 'بيشتغل…'; document.body.appendChild(d); clearTimeout(BST); clearTimeout(BST2); BST = setTimeout(() => { const b = document.getElementById('busybar'); if (b) b.textContent = (navigator.onLine === false ? 'مفيش نت… بنحاول' : 'لسه بيحاول…'); }, 12000); BST2 = setTimeout(() => { busyHide(); }, 45000); } catch (x) { } };
   const busyHide = () => { try { clearTimeout(BST); clearTimeout(BST2); BST = 0; BST2 = 0; const d = document.getElementById('busybar'); if (d) d.remove(); } catch (x) { } };
   async function guard(fn) {
@@ -253,7 +262,7 @@
         let m = String((x && x.message) || x || '');
         // v632: الرسالة الإنجليزي الداخلية ما توصلش لمحمد — بنستبدلها بالعربي
         if (/^offline: no client$/i.test(m.trim())) m = 'السيرفر مش جاهز دلوقتي — جرّب تاني بعد شوية';
-        const notReady = /offline: no client|السيرفر مش جاهز|مش قادر أفتح جلسة/i.test(m);
+        const notReady = /offline: no client|السيرفر مش جاهز|مش قادر أفتح جلسة|مفيش جلسة دخول/i.test(m);
         const net = !notReady && (!!(x && x.net === true) || /failed to fetch|network|timed out|timeout/i.test(m));
         alert('حصلت مشكلة: ' + m + (net ? '\nلو مفيش نت جرّب تاني لما يرجع.' : ''));
       } catch (y) { }
@@ -1441,7 +1450,7 @@
     const ops = recent.map(d => { const ls = linesOf(d.id).filter(l => !l.struck), l0 = ls[0] || {}, k = dirk(d.doc_type); return `<div class=op onclick="A.go('#/doc/${d.id}')"><span class="tpb ${k === 'in' ? 'i' : 'o'}">${e((U.DOC_TYPES[d.doc_type] || {}).ar || '')}</span><div><b>${e(l0.description || d.eq_description || d.customer || ('إذن ' + (d.doc_no || '')))}</b><span class=g>${e(d.doc_no || '')} · ${ls.length} بند${l0.sn ? ' · SN ' + e(l0.sn) : ''} · ${e(U.fmtDate(d.doc_date))}</span></div></div>`; }).join('');
     const nm = ownerName(), initial = 'K';
     const tl = recent.map(d => { const ls = linesOf(d.id).filter(l => !l.struck), l0 = ls[0] || {}, k = dirk(d.doc_type); return `<div class=hv-it onclick="A.go('#/doc/${d.id}')"><div class="hv-dot ${k === 'in' ? 'i' : 'o'}">${k === 'in' ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 11l5 5 5-5"/></svg>' : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21V9M7 13l5-5 5 5"/></svg>'}</div><div class=hv-c><span class=hv-k>${e(U.fmtDate(d.doc_date))}</span><b>${e(l0.description || d.eq_description || d.customer || ('إذن ' + (d.doc_no || '')))}</b><div class=hv-g>${e((U.DOC_TYPES[d.doc_type] || {}).ar || '')}${d.doc_no ? ' · ' + e(d.doc_no) : ''} · ${ls.length} بند${l0.sn ? ' · SN ' + e(l0.sn) : ''}</div></div></div>`; }).join('');
-    setPage(`<div class=hv><div class=hv-top><div><small>المخزن الرئيسي</small><h1>أهلاً يا ${e(nm)}</h1></div><div class="hv-av${netDown() ? ' off' : ''}" onclick="A.netTgl()"><span class=av-k>${initial}</span><i class=av-d></i></div></div>${draftCard}
+    setPage(`${sessCard()}<div class=hv><div class=hv-top><div><small>المخزن الرئيسي</small><h1>أهلاً يا ${e(nm)}</h1></div><div class="hv-av${netDown() ? ' off' : ''}" onclick="A.netTgl()"><span class=av-k>${initial}</span><i class=av-d></i></div></div>${draftCard}
 <div class=hv-sr onclick="A.go('#/search')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><span>دوّر على صنف أو إذن أو SN</span></div>
 <div class=hv-big><div class="hv-card in" onclick="A.psFor('entry')"><div class=hv-cic><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.6v12"/><path d="M5.6 8.8 12 15.2l6.4-6.4"/><path d="M5.4 20h13.2"/></svg></div><b>استلام</b><span>صوّر المعدة وسجّلها في المخزن</span></div><div class="hv-card out" onclick="A.psFor('delivery')"><div class=hv-cic><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21.4v-12"/><path d="M5.6 15.2 12 8.8l6.4 6.4"/><path d="M5.4 4h13.2"/></svg></div><b>تسليم</b><span>صوّر المعدة وسلّمها للعميل</span></div></div>
 <input type=file id=impf accept=".xlsx" hidden onchange="A.importDoc(this)">
@@ -3045,7 +3054,7 @@ ${!i.isNew ? Extras.timeline(i) : ''}
     try { PEND = (window.DB && DB.pending) ? DB.pending() : 0; PENDINFO = (window.DB && DB.pendingInfo) ? DB.pendingInfo() : []; } catch (x) { PEND = 0; PENDINFO = []; }
     const pendCard = ''; // الكارت ده اتشال بناءً على طلبه: الرفع بيحصل لوحده
     const cards = `
-${pendCard}${Extras.settingsCard()}
+${sessCard()}${pendCard}${Extras.settingsCard()}
 <div class=card><div class=hd><b>النسخ الاحتياطي</b><span class=sm>${bl.length ? 'آخر: ' + new Date(bl[0].created_at).toLocaleString('ar-EG') : 'مفيش'}</span></div>
 <div class=sm style="margin:6px 0">نسخة تلقائية يومية + نسخة قبل أي استعادة. الأذون المحذوفة بتروح للسلة بس.</div>
 <button class="btn sm" onclick="A.backupNow()">نسخة دلوقتي</button><button class="btn sm sec" onclick="A.fullExport()">تصدير كامل (ZIP)</button>
@@ -3075,7 +3084,7 @@ ${window.MZAI ? MZAI.settingsCard() : ''}
     const el = document.getElementById('bkinfo'); if (!el) return;
     const f = t => { try { return new Date(t).toLocaleString('ar-EG'); } catch (e) { return ''; } };
     const paint = i => {
-      if (!i || !i.at) { el.textContent = 'مفيش نسخة للطابور والمسودات لسه.' + (DB.bkErr ? (' — ' + String(DB.bkErr).slice(0, 60)) : '') + ' · النسخ الكاملة (الأذون والأصناف) في كارت «النسخ الاحتياطي» فوق.'; return; }
+      if (!i || !i.at) { el.textContent = (window.DB && DB.noSession && DB.noSession() ? 'مفيش جلسة دخول — سجّل دخول عشان النسخة تتعمل.' : 'مفيش نسخة للطابور والمسودات لسه.') + (DB.bkErr ? (' — ' + String(DB.bkErr).slice(0, 60)) : '') + ' · النسخ الكاملة (الأذون والأصناف) في كارت «النسخ الاحتياطي» فوق.'; return; }
       el.textContent = 'آخر نسخة للطابور والمسودات: ' + f(i.at) + ' · ' + (i.ops || 0) + ' عملية مستنية · ' + (i.drafts || 0) + ' مسودة' + (i.omitted ? ' (من غير صور)' : '');
     };
     paint(DB.backupLast ? DB.backupLast() : null);
@@ -3553,6 +3562,12 @@ ${dev ? '' : '<div class=lgl><span onclick="A.forgot()">كلم مدير المخ
         } else if (r && r.noAccess) { done(); return noAcc(); }
         else if (bad === 'pw') { done(); LG_FIELDS = true; return loginScreen('الدخول التلقائي مش شغال دلوقتي. اكتب الاسم وكلمة السر.'); }
         // مفيش رسائل: الحرف بيتحول أحمر لوحده، وبنحاول تاني في صمت
+        else if (r && r.needLogin && !r.lib) {
+          // v635: مفيش جلسة — النقطة ما تتلوّنش أحمر (دي مش مشكلة نت)، والشريط في الرئيسية بيقول السبب
+          try { DB.setNoSession(true); } catch (x) { }
+          SYNC_TRY = 20;
+          try { toast('مفيش جلسة دخول — الرفع واقف. اضغط «تسجيل الدخول» في الرئيسية.', 7000); } catch (x) { }
+        }
         else if (!(r && r.ok)) { SYNC_TRY++; netSet(false); if (!offNow() && SYNC_TRY <= 12) setTimeout(sync, Math.min(60000, 5000 * Math.pow(2, Math.min(SYNC_TRY - 1, 4)))); }
       } catch (x) { console.warn('background sync', x); }
       clearTimeout(wd);
