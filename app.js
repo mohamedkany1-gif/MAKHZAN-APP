@@ -2279,7 +2279,12 @@ ${qtyRow(l, i)}
     const nm = String(f.name || '').trim();
     if (!nm) { toast('اكتب اسم الصنف الأول'); return; }
     const it = { id: DB.uid(), name: nm, part_no: String(f.pn || '').trim(), description: String(f.desc || '').trim() || nm, item_type: '', model: '', size: '', created_at: DB.now ? DB.now() : undefined };
-    try { await DB.saveMany('items', [it]); } catch (x) { try { toast('اتسجل على الموبايل — هيتزامن لما النت يرجع'); } catch (y) { } }
+    // v629: رفض السيرفر ما يتقالش عليه «اتسجل» — بنوقف وبنقول السبب والفورم بيفضل زي ما هو
+    try { await DB.saveMany('items', [it]); }
+    catch (x) {
+      try { toast('مش قادر أسجّل الصنف: ' + String((x && x.message) || x).slice(0, 90), 9000); } catch (y) { }
+      return;
+    }
     try { (S.items = S.items || []).push(it); } catch (x) { }
     // v434: موقع الملصق (ZONE 2 · S13-B2) بيتحفظ في خانة المكان بتاعة الصنف
     try {
@@ -3607,4 +3612,5 @@ ${dev ? '' : '<div class=lgl><span onclick="A.forgot()">كلم مدير المخ
 
   boot();
 })();
+
 

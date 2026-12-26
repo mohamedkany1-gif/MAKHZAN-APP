@@ -5,7 +5,7 @@
 // بينزّل نسخة جديدة وبياخد السيطرة (نفس السلوك القديم).
 // صور الكتالوج ليها كاش مستقل، وبتتأكد من نفسها كل 6 ساعات بس.
 
-const V = 'sigma-store-v628';
+const V = 'sigma-store-v629';   // v629: اسم كاش جديد عشان التحديث يوصل للموبايل
 
 const FILES = [
   'index.html','app.css','config.js','logo.png','iso.png',
@@ -224,4 +224,5 @@ self.addEventListener('fetch', event => {
     }
   })());
 });
+
 

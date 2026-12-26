@@ -315,7 +315,7 @@
   // ---------- وضع الأوفلاين (offline mode) ----------
   // The home avatar toggles it. Reads come from the last copy saved on the phone,
   // writes go to the phone and wait in a queue that is pushed when the connection is back.
-  const OFFK = 'sg_off', QK = 'sg_q', CK = 'sg_cache';
+  const OFFK = 'sg_off', QK = 'sg_q', CK = 'sg_cache', QTS = 'sg_q_ts';
   const lsJ = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k) || 'null'); return v == null ? d : v; } catch (e) { return d; } };
   let LSFULL = 0;
   // v501: المساحة اتملت؟ بنمسح النسخ القديمة من الصور (ph:/phid:) الأول ونحاول تاني
@@ -343,8 +343,30 @@
   DB.pending = () => lsJ(QK, []).length;
   const qGet = () => lsJ(QK, []);
   // الطابور بيتكتب في مكانين: localStorage (سريع) و IndexedDB (بيتسجل على القرص فورًا لو الموبايل اتطفي)
-  const qSet = a => { const ok = lsW(QK, a); try { KV.put('offq', JSON.stringify(a)); } catch (e) { } return ok; };
-  try { KV.get('offq').then(v => { if (v && !qGet().length) { try { const a = JSON.parse(v); if (Array.isArray(a) && a.length) lsW(QK, a); } catch (e) { } } }); } catch (e) { }
+  const qSet = a => {
+    const t = Date.now(), ok = lsW(QK, a);
+    // v629: بنسجّل وقت الكتابة، والنسخة الاحتياطية بتتحفظ بنفس الوقت — عشان نعرف مين الأحدث عند الفتح
+    try { if (ok) localStorage.setItem(QTS, String(t)); } catch (e) { }
+    try { KV.put('offq', JSON.stringify({ ts: t, a: a })); } catch (e) { }
+    return ok;
+  };
+  // v629: عند الفتح بناخد الأحدث بين نسخة localStorage ونسخة IndexedDB، مش بس لما localStorage يبقى فاضي
+  try {
+    KV.get('offq').then(v => {
+      if (!v) return;
+      let a = null, ts = 0;
+      try {
+        const o = JSON.parse(v);
+        if (Array.isArray(o)) a = o;                                   // نسخة قديمة من غير وقت
+        else if (o && Array.isArray(o.a)) { a = o.a; ts = +o.ts || 0; }
+      } catch (e) { return; }
+      if (!a || !a.length) return;
+      let lts = 0; try { lts = +localStorage.getItem(QTS) || 0; } catch (e) { lts = 0; }
+      if (ts > lts || (!lts && !qGet().length)) {
+        try { lsW(QK, a); localStorage.setItem(QTS, String(ts || Date.now())); } catch (e) { }
+      }
+    });
+  } catch (e) { }
   // v511: كاش الجداول بقى في IndexedDB (من غير حد ٥ ميجا) والقراءة من الذاكرة عشان الواجهة تفضل sync
   // قبل كده كان localStorage: مع ٣٠٠ صنف خارجي + الرئيسي + الأذون كان بيتعدّى الحد، فالكتابة كانت بترجع false
   // في صمت (cRows كان بيتجاهلها) — فالمخزن الرئيسي كان بيفضل فاضي أوفلاين والخارجي بيفضل نسخة قديمة.
@@ -404,9 +426,11 @@
     c[t] = a; return cSet(c);
   };
   const cRow = (t, row) => { const c = cGet(); const a = c[t] || []; const i = a.findIndex(r => r.id === row.id); if (i >= 0) a[i] = Object.assign({}, a[i], row); else { row.created_at = row.created_at || now(); a.push(row); } c[t] = a; cSet(c); };
-  const phPut = (name, data) => { try { KV.put('ph:' + name, data); } catch (e) { } };
+  // v629: بترجع نتيجة الكتابة عشان نعرف الصورة اتحفظت فعلًا ولا لأ
+  const phPut = (name, data) => { try { return KV.put('ph:' + name, data); } catch (e) { return Promise.resolve(false); } };
   const phGetOne = async name => { try { return await KV.get('ph:' + name); } catch (e) { return null; } };
-  const enq = op => { const a = qGet().filter(x => !(x.t === op.t && x.id === op.id && x.op === op.op)); a.push(op); qSet(a); };
+  // v629: بترجع نتيجة كتابة الطابور (false = الكتابة فشلت)
+  const enq = op => { const a = qGet().filter(x => !(x.t === op.t && x.id === op.id && x.op === op.op)); a.push(op); return qSet(a); };
   // v539: الرسالة لازم تعرف إيه اللي دخل الطابور — عشان الشاشة تفرّق بين شغل المستخدم وإعدادات داخلية
   const offFire = (t, id) => {
     let tt = t || '';
@@ -473,7 +497,16 @@
     }
     return { r: { error: { message: 'تعذر الحفظ' } }, dropped: dropped };
   };
-  DB.flush = async function (force) {
+  // v629: انتظار متزايد بين محاولات الرفع: 30 ثانية بتتضاعف لحد سقف 30 دقيقة، ومعاها jitter بسيط
+  // عشان كذا عنصر ما يضربوش السيرفر في نفس اللحظة. الحساب من عدد محاولات العنصر (att).
+  const UP_BASE = 30000, UP_CAP = 1800000;
+  const backoffMs = n => {
+    const d = Math.min(UP_CAP, UP_BASE * Math.pow(2, Math.max(0, +n || 0)));
+    return Math.min(UP_CAP, d + Math.floor(Math.random() * Math.min(5000, Math.max(1, Math.round(d / 4)))));
+  };
+  // v629: لفة رفع واحدة بس في نفس الوقت — التايمر (25 ثانية) والأحداث كانوا بيعملوا لفتين فوق بعض.
+  let FLUSHING = null;
+  const flushRun = async function (force) {
     if (!cloud || DB.offline()) return 0;
     let a = qGet(); if (!a.length) return 0;
     // v503: الطابور ما يبدأش رفع قبل ما كلاينت السيرفر يبقى موجود.
@@ -484,13 +517,29 @@
       if (!sb) return 0;
     }
     // «ارفع دلوقتي» بيمسح علامة التعليق ويجرّب كل حاجة من جديد
-    if (force) { a = a.map(o => { const c = Object.assign({}, o); delete c.stuck; delete c.bad; delete c.err; return c; }); qSet(a); }
+    if (force) { a = a.map(o => { const c = Object.assign({}, o); delete c.stuck; delete c.bad; delete c.err; delete c.nextAt; delete c.att; delete c.dup; return c; }); qSet(a); }
     let done = 0;
+    // v629: عمليات اتخطت اللفة دي — أي حذف/تعديل لنفس الصف يستنى الرفع بتاعه
+    const skipped = new Set();
+    const sk = o => { try { skipped.add(o.t + '|' + o.id); } catch (e) { } };
     for (const op of a) {
       if (!sb) return done;   // v503: الكلاينت اختفى في النص — نوقف بهدوء بدل ما نعلّم العنصر فشل
       // المرفوض بيتعاد لوحده كل دقيقتين، مش بيقف مستني زرار
-      if (op.stuck && !force && Date.now() - (+op.last || 0) < 120000) continue;
-      let r, err = '';
+      if (op.stuck && !force && Date.now() - (+op.last || 0) < 120000) { sk(op); continue; }
+      // v629: العنصر اللي لسه في وقت انتظاره ما يتحاولش دلوقتي
+      if (!force && op.nextAt && +op.nextAt > Date.now()) { sk(op); continue; }
+      // v629: إذن مكرر اتسجل قبل كده على السيرفر — مش بنعيده لوحده، بس «ارفع دلوقتي» لسه بيعيده.
+      // ولو فيه حذف مستني لنفس الصف، الرفع بيتشال والحذف يتنفّذ بدل ما يفضل مستني للأبد.
+      if (op.dup && !force) {
+        if (op.op === 'up' && op.row && qGet().some(x => x.t === op.t && x.id === op.id && (x.op === 'del' || x.op === 'harddel'))) {
+          qSet(qGet().filter(x => !(x.t === op.t && x.id === op.id && x.op === 'up')));
+          continue;
+        }
+        sk(op); continue;
+      }
+      // v629: الحذف/التعديل ما يسبقش رفع معلّق لنفس الصف
+      if ((op.op === 'del' || op.op === 'harddel' || op.op === 'patch') && skipped.has(op.t + '|' + op.id)) continue;
+      let r, err = '', netFail = false;
       try {
         if (op.op === 'up') { const h = await upHeal(op.t, op.rows ? op.rows.map(cleanRow) : cleanRow(op.row)); r = h.r; if (h.dropped.length && !(r && r.error)) { try { console.warn('اتشال عمود مش موجود: ' + h.dropped.join(',')); } catch (x) { } } }
         else if (op.op === 'del') r = await SBN().from(op.t).update({ deleted_at: op.val }).eq('id', op.id).eq('workspace_id', DB.ws);
@@ -510,18 +559,39 @@
         // v503: خطأ «الكلاينت مش موجود» مش خطأ في العنصر نفسه — ما يتسجلش عليه ولا يعلّقه
         if (!sb || /reading 'from'|Cannot read propert.*null/i.test(String((e && e.message) || ''))) return done;
         err = String((e && e.message) || e || 'الشبكة');
+        netFail = isNetErr(e);   // v629: الشبكة واقعة فعلاً؟ نوقف اللفة بدل ما نجرّب باقي العناصر
       }
       if (r && r.error) err = String(r.error.message || r.error.details || r.error.hint || r.error.code || 'مرفوض من السيرفر');
       if (err) {
         // السيرفر رفض: بنسجّل السبب ونكمّل الباقي بدل ما نوقف الطابور كله.
         // بعد 5 محاولات بنعلّمها «معلّقة» ومش بنعيدها لوحدها، لحد ما يدوس «ارفع دلوقتي».
         const net = !(r && r.error);
+        // v629: الجلسة انتهت؟ رسالة عربية مفهومة بدل ما الطابور يفضل معلّق من غير سبب
+        const auth = !!(r && r.error && isAuthErr(r.error));
+        // v629: نفس رقم المستند مسجل قبل كده على السيرفر (doc_key) — مش هنفضل نعيده كل شوية
+        const dup = !!(r && r.error && isDupErr(r.error));
+        // v629: العنصر فشل — أي حذف/تعديل لنفس الصف يستنى لحد ما ينجح
+        sk(op);
+        if (op.op === 'up' && op.rows) op.rows.forEach(r2 => { if (r2 && r2.id) skipped.add(op.t + '|' + r2.id); });
         qSet(qGet().map(x => {
           if (!(x.t === op.t && x.id === op.id && x.op === op.op)) return x;
-          const c = Object.assign({}, x, { err: err });
-          if (!net) { c.bad = (+x.bad || 0) + 1; c.last = Date.now(); if (c.bad >= 5) c.stuck = true; }
+          const c = Object.assign({}, x, { err: dup ? 'الإذن ده مسجل بالفعل على السيرفر (نفس رقم المستند)' : auth ? 'الجلسة انتهت — سجّل دخول تاني والرفع هيكمّل لوحده' : err });
+          if (dup) { c.dup = true; c.bad = (+x.bad || 0) + 1; c.last = Date.now(); }
+          else if (!net) { c.bad = (+x.bad || 0) + 1; c.last = Date.now(); if (c.bad >= 5) c.stuck = true; }
+          // v629: فشل شبكة — العنصر بياخد ميعاد جاي بانتظار متزايد بدل ما يتحاول كل لفة
+          else { c.att = (+x.att || 0) + 1; c.nextAt = Date.now() + backoffMs(c.att - 1); }
           return c;
         }));
+        // v629: الرفع وصل 5 رفض نهائي وفيه حذف مستني لنفس الصف؟
+        // الحذف بيتنفّذ والرفع بيتشال من الطابور بدل ما الحذف يفضل مستني للأبد
+        if (!net && !dup && op.op === 'up' && op.row
+          && (+((qGet().find(x => x.t === op.t && x.id === op.id && x.op === 'up') || {}).bad) || 0) >= 5
+          && qGet().some(x => x.t === op.t && x.id === op.id && (x.op === 'del' || x.op === 'harddel'))) {
+          qSet(qGet().filter(x => !(x.t === op.t && x.id === op.id && x.op === 'up')));
+          skipped.delete(op.t + '|' + op.id);
+          continue;
+        }
+        if (netFail) return done;   // v629: النت واقع — مش بنجرّب باقي العناصر في نفس اللفة
         continue;
       }
       done++;
@@ -529,8 +599,21 @@
     }
     if (done) { try { Object.keys(INF).forEach(k => delete INF[k]); } catch (e) { } }
     const left = qGet();
-    try { window.dispatchEvent(new CustomEvent('offflush', { detail: { done: done, left: left.length, err: (left[0] && left[0].err) || '' } })); } catch (e) { }
+    // v629: السبب المفهوم (عربي) أولى بالعرض من رسالة شبكة إنجليزي
+    let why = (left[0] && left[0].err) || '';
+    try { const ar = left.find(x => x && /[\u0600-\u06FF]/.test(String(x.err || ''))); if (ar) why = ar.err; } catch (e) { }
+    try { window.dispatchEvent(new CustomEvent('offflush', { detail: { done: done, left: left.length, err: why } })); } catch (e) { }
     return done;
+  };
+  DB.flush = async function (force) {
+    // v629: لفة شغالة دلوقتي؟ النداء العادي بيرجع بنتيجتها، و«ارفع دلوقتي» بيستنى تخلص وياخد لفة كمان
+    if (FLUSHING) {
+      let n = 0;
+      try { n = await FLUSHING; } catch (e) { }
+      if (!force) return n;
+    }
+    FLUSHING = flushRun(force);
+    try { return await FLUSHING; } finally { FLUSHING = null; }
   };
   // نسخة طازة من السيرفر تتخزن على الموبايل (بتتنادى في الخلفية لما يتقفل الأوفلاين)
   DB.warm = async function () {
@@ -566,6 +649,13 @@
       const m = String((e && (e.message || e.name)) || e || '');
       if (e && (e.name === 'AbortError')) return true;
       return /failed to fetch|load failed|network|networkerror|timeout|timed out|offline|fetch failed|econn|enotfound|502|503|504/i.test(m);
+    } catch (x) { return false; }
+  };
+  // v629: خطأ جلسة/توكن — عشان نقول «سجّل دخول تاني» بدل رسالة إنجليزي أو صمت
+  const isAuthErr = e => {
+    try {
+      const c = String((e && e.code) || ''), m = String((e && (e.message || e.details)) || '');
+      return c === 'PGRST301' || c === '401' || c === '403' || /jwt|token is expired|invalid claim|not authenticated|invalid api key/i.test(m);
     } catch (x) { return false; }
   };
   let OFF_PROBE = 0;
@@ -850,18 +940,22 @@
   DB.queueSave = function (t, row, rows, gone) {
     try {
       const r0 = Object.assign({}, row, { workspace_id: DB.ws, updated_at: now() });
+      if (!r0.id) r0.id = uid();   // v629: كل صف لازم ياخد مفتاحه من الموبايل قبل ما يدخل الطابور
       if (r0.deleted_at == null) delete r0.deleted_at;
       // v451: الشغل يتكتب في الكاش المحلي في نفس اللحظة، زي ما بيحصل في الحفظ العادي على السيرفر.
       // قبل كده كان بيتحط في الطابور بس، فأول ما الشاشة تعيد القراءة (بعد ٤٠٠ مللي) تلاقي البنود مش موجودة
       // في الكاش وتطلع المعاينة فاضية والإجمالي صفر، مع إن الشغل محفوظ ومرفوع فعلاً.
       cRow(t, r0);
-      enq({ t, id: r0.id, op: 'up', row: r0 });
+      // v629: لو كتابة الطابور فشلت (مساحة/خطأ) بنرجع false — الحفظ بيروح للسيرفر مباشرة أو يقول للمستخدم الحقيقة
+      let qok = enq({ t, id: r0.id, op: 'up', row: r0 }) !== false;
       if (rows && rows.length) {
         const rr = rows.map(r => Object.assign({}, r, { workspace_id: DB.ws, updated_at: now() }));
+        rr.forEach(r => { if (!r.id) r.id = uid(); });   // v629: نفس الحكاية للبنود
         rr.forEach(r => cRow('document_lines', r));
-        enq({ t: 'document_lines', id: 'batch:' + uid(), op: 'up', rows: rr });
+        if (enq({ t: 'document_lines', id: 'batch:' + uid(), op: 'up', rows: rr }) === false) qok = false;
       }
-      (gone || []).forEach(oid => { cRow('document_lines', { id: oid, deleted_at: now() }); enq({ t: 'document_lines', id: oid, op: 'del', val: now() }); });
+      (gone || []).forEach(oid => { cRow('document_lines', { id: oid, deleted_at: now() }); if (enq({ t: 'document_lines', id: oid, op: 'del', val: now() }) === false) qok = false; });
+      if (!qok) return false;
       DB.queuedCount++;
       offFire();
       return true;
@@ -1141,11 +1235,17 @@
       }
     } catch (e) { }
     const u = C.SUPABASE_URL + '/storage/v1/object/equip-img/' + clean;
-    const r = await fetch(u, {
-      method: 'POST',
-      headers: { apikey: C.SUPABASE_ANON_KEY, Authorization: 'Bearer ' + tok, 'Content-Type': /\.webp$/i.test(clean) ? 'image/webp' : 'image/jpeg', 'x-upsert': 'true' },
-      body: blob
-    });
+    // v629: مهلة على رفع الصورة (دقيقتين) — الرفع المعلّق ما يعلّقش الطابور كله
+    const ac = new AbortController(), tm = setTimeout(() => { try { ac.abort(); } catch (e) { } }, 120000);
+    let r;
+    try {
+      r = await fetch(u, {
+        method: 'POST',
+        headers: { apikey: C.SUPABASE_ANON_KEY, Authorization: 'Bearer ' + tok, 'Content-Type': /\.webp$/i.test(clean) ? 'image/webp' : 'image/jpeg', 'x-upsert': 'true' },
+        body: blob,
+        signal: ac.signal
+      });
+    } finally { clearTimeout(tm); }
     if (!r.ok) throw new Error('upload ' + r.status);
     // نتأكد إن الملف وصل فعلاً: لو مش موجود على السيرفر، بنعتبر الرفع فشل ويفضل في الطابور
     try {
@@ -1216,6 +1316,14 @@
   //   ok     = الملف بقى على السيرفر فعلاً
   //   queued = محفوظ على الموبايل ومستني في طابور الرفع (المسار ينفع يتسجل في الصف)
   //   الاتنين false = مفيش أي نسخة اتحفظت، فالمسار ما يتسجلش في الصف
+  // v629: الصورة نفسها بتتحفظ في IndexedDB، والطابور بياخد مفتاحها بس — مش base64 جوه localStorage.
+  // ولو IndexedDB رفضت، بنرجع نحط الصورة جوه العنصر نفسه عشان ما تضيعش.
+  const qPhoto = (name, dataUrl) => {
+    const ok = enq({ t: 'photos', id: name, op: 'photo', name: name });
+    const keep = () => { try { enq({ t: 'photos', id: name, op: 'photo', name: name, data: dataUrl }); } catch (e) { } };
+    try { Promise.resolve(phPut(name, dataUrl)).then(r => { if (r === false) keep(); }, keep); } catch (e) { keep(); }
+    return ok;
+  };
   DB.uploadPhotoBg = function (blob, name, dataUrl) {
     name = name || DB.newPhotoName();
     const res = { name: name, ok: false, queued: false, err: '' };
@@ -1227,7 +1335,7 @@
     return DB.uploadPhoto(blob, name).then(() => { res.ok = true; return res; }).catch(e => {
       res.err = String((e && e.message) || e);
       try { if (e && e.message === NO_SESSION && window.APP && window.APP.toast) window.APP.toast(NO_SESSION, 7000); } catch (x) { }
-      try { if (dataUrl) { enq({ t: 'photos', id: name, op: 'photo', name, data: dataUrl }); res.queued = true; DB.queuedCount++; } } catch (e2) { }
+      try { if (dataUrl) { qPhoto(name, dataUrl); res.queued = true; DB.queuedCount++; } } catch (e2) { }
       try { offFire(); } catch (e2) { }
       return res;
     });
@@ -1238,8 +1346,7 @@
     if (!cloud) { const url = await new Promise(r => { const f = new FileReader(); f.onload = () => r(f.result); f.readAsDataURL(blob); }); D.photos[name] = url; persist(); return name; }
     if (DB.offline() || !(await sbReady())) {
       const url = await new Promise(r => { const f = new FileReader(); f.onload = () => r(f.result); f.readAsDataURL(blob); });
-      phPut(name, url);
-      enq({ t: 'photos', id: name, op: 'photo', name, data: url }); offFire();
+      qPhoto(name, url); offFire();
       return name;
     }
     await upRaw(name, blob);
@@ -1562,4 +1669,5 @@
   // الرجوع أونلاين: بنبعت سجل الأخطاء اللي اتجمّع والنت مقطوع
   try { window.addEventListener('online', () => { try { DB.flushErrors(); } catch (x) { } }); } catch (x) { }
 })();
+
 
