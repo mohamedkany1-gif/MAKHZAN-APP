@@ -875,10 +875,32 @@
   // v632: تجهيز الكلاينت عند الطلب. قبل كده لو علم «أوفلاين» علق، أو التهيئة الأولانية فشلت،
   // sb بيفضل null ومفيش أي محاولة اتصال، فكل زرار بيرمي «offline: no client» ومحمد عنده نت.
   // دلوقتي بنحاول نبني الكلاينت فعلاً، ولو فشل بنقول السبب الحقيقي (نت ولا جلسة ولا صلاحيات).
+  // v639: تجديد الجلسة في الهدوم — من غير أي رسالة ولا زرار. بنجرب refreshSession وبعدها تهيئة جديدة،
+  // ولو نجح بنشيل علامة «مفيش اتصال» وما بنقولش أي حاجة للمستخدم.
+  DB.revive = async function () {
+    if (sb && DB.ws) { try { DB.setNoSession(false); } catch (e) { } return true; }
+    try {
+      if (sb && sb.auth && sb.auth.refreshSession) {
+        const rr = await Promise.race([
+          sb.auth.refreshSession().catch(() => null),
+          new Promise(res => setTimeout(() => res(null), 8000))
+        ]);
+        const ss = rr && rr.data && rr.data.session;
+        if (ss) { try { await DB.init(); } catch (e) { } }
+      } else {
+        try { await DB.init(); } catch (e) { }
+      }
+    } catch (e) { }
+    if (sb && DB.ws) { try { DB.setNoSession(false); } catch (e) { } return true; }
+    return false;
+  };
+
   DB.ready = async function () {
     if (sb && DB.ws) return true;
     let r = null;
     try { r = await DB.init(); } catch (e) { r = null; }
+    // v639: قبل ما نقول «مش قادر»، بنحاول نجدد الجلسة لوحدنا مرة
+    if (!(sb && DB.ws)) { try { if (await DB.revive()) return true; } catch (e) { } }
     if (sb && DB.ws) {
       // الكلاينت اشتغل: علم الأوفلاين لو كان عالق بيتشال
       try { if (DB.offline() && !DB.offManual()) DB.setOffline(false); } catch (e) { }
@@ -895,7 +917,7 @@
     const msg = net ? 'مفيش نت على الموبايل — جرّب تاني لما يرجع'
       : (ok && ok.noAccess) ? 'الحساب ده مش مضاف للمخزن — كلم مدير المخزن'
         : (ok && ok.needLogin && ok.lib) ? 'مش قادر أفتح جلسة على السيرفر دلوقتي — جرّب تاني بعد شوية'
-          : (ok && ok.needLogin) ? 'مفيش جلسة دخول على الجهاز — اضغط «تسجيل الدخول»'
+          : (ok && ok.needLogin) ? 'مش قادر أوصل لحساب المخزن — جرّب تاني بعد شوية'
           : 'السيرفر مش جاهز دلوقتي — جرّب تاني بعد شوية';
     const e = new Error(msg);
     e.net = net; e.name = net ? 'NetworkError' : 'NotReady';
@@ -1232,7 +1254,7 @@
 
   // الرفع بيتم باسم المستخدم المسجّل (توكن الجلسة) — مش بمفتاح البرنامج العام.
   // من غير جلسة مفيش رفع خالص: بنرفض ونقول للمستخدم يسجّل دخول تاني.
-  const NO_SESSION = 'مفيش جلسة دخول على الجهاز — سجّل دخول تاني وارفع الصورة';
+  const NO_SESSION = 'مش قادر أرفع الصورة — مفيش اتصال بحساب المخزن';
   // توكن الجلسة الحقيقي (access_token) — بيتجدد لوحده عن طريق supabase
   DB.sessionToken = async function () {
     try {

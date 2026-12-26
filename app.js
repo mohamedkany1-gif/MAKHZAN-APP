@@ -1,5 +1,5 @@
 (function () {
-  window.APP_VER = 'v638';
+  window.APP_VER = 'v640';
   const e = U.e, app = document.getElementById('app');
   const S = { items: [], ids: [], docs: [], lines: [], settings: {}, F: null, filter: 'all', q: '', iq: '', itype: '', sq: '', tplOpen: false };
   const A = window.A = window.A || {};
@@ -241,15 +241,6 @@
   // أي عملية بتاخد وقت: بعد ثانية ونص بنطلّع شارة «بيشتغل…» عشان الشاشة ما تبانش واقفة
   // الشارة ما تقعدش على الشاشة للأبد: لو العملية علّقت (نت واقف) بتغيّر كلامها وبعدين تختفي لوحدها
   let BST = 0, BST2 = 0;
-  // v635: مفيش جلسة دخول = الرفع والنسخ الاحتياطي واقفين. بنقولها بصراحة في الرئيسية والإعدادات
-  // بدل ما البرنامج يفضل شغال على الكاش ويقول «اتحفظ» وهو مش بيرفع.
-  const sessCard = () => {
-    let no = false;
-    try { no = !!(window.DB && DB.noSession && DB.noSession()); } catch (x) { no = false; }
-    if (!no) return '';
-    return `<div class=card style="border-color:#ff6b76"><b style="color:#ff6b76">مفيش جلسة دخول — الرفع والنسخ الاحتياطي واقفين</b><div class=sm style="margin:6px 0">البرنامج شغال على نسخة محفوظة على الموبايل. اللي بتسجله بيتحفظ هنا بس، ومش بيروح للسيرفر لحد ما تسجّل دخول.</div><button class=btn onclick="A.loginNow()">تسجيل الدخول</button></div>`;
-  };
-  A.loginNow = () => { LG_FIELDS = true; loginScreen('مفيش جلسة دخول على الجهاز. اكتب الاسم وكلمة السر.'); };
   const busyShow = () => { try { if (document.getElementById('busybar')) return; const d = document.createElement('div'); d.id = 'busybar'; d.style.cssText = 'position:fixed;z-index:2147483600;left:50%;transform:translateX(-50%);bottom:calc(110px + var(--nbh,0px));background:#0F1B2D;color:#fff;font:700 12.5px/1 system-ui;padding:11px 16px;border-radius:14px;box-shadow:0 8px 22px rgba(0,0,0,.3);direction:rtl'; d.textContent = 'بيشتغل…'; document.body.appendChild(d); clearTimeout(BST); clearTimeout(BST2); BST = setTimeout(() => { const b = document.getElementById('busybar'); if (b) b.textContent = (navigator.onLine === false ? 'مفيش نت… بنحاول' : 'لسه بيحاول…'); }, 12000); BST2 = setTimeout(() => { busyHide(); }, 45000); } catch (x) { } };
   const busyHide = () => { try { clearTimeout(BST); clearTimeout(BST2); BST = 0; BST2 = 0; const d = document.getElementById('busybar'); if (d) d.remove(); } catch (x) { } };
   async function guard(fn) {
@@ -262,37 +253,12 @@
         let m = String((x && x.message) || x || '');
         // v632: الرسالة الإنجليزي الداخلية ما توصلش لمحمد — بنستبدلها بالعربي
         if (/^offline: no client$/i.test(m.trim())) m = 'السيرفر مش جاهز دلوقتي — جرّب تاني بعد شوية';
-        const notReady = /offline: no client|السيرفر مش جاهز|مش قادر أفتح جلسة|مفيش جلسة دخول/i.test(m);
+        const notReady = /offline: no client|السيرفر مش جاهز|مش قادر أفتح جلسة|مش قادر أوصل لحساب المخزن/i.test(m);
         const net = !notReady && (!!(x && x.net === true) || /failed to fetch|network|timed out|timeout/i.test(m));
         alert('حصلت مشكلة: ' + m + (net ? '\nلو مفيش نت جرّب تاني لما يرجع.' : ''));
       } catch (y) { }
     }
     finally { clearTimeout(t); busyHide(); }
-  }
-  // v638: نفس شكل askOnce بالظبط، بس بتلات اختيارات (فين تحفظ النسخة)
-  function askPick(t1, m1, opts) {
-    const wrap = document.createElement('div');
-    wrap.style.cssText = 'position:fixed;inset:0;z-index:2147483600;background:rgba(15,27,45,.55);display:flex;align-items:center;justify-content:center;padding:22px';
-    wrap.innerHTML = '<div style="background:#fff;border-radius:18px;max-width:340px;width:100%;padding:18px 16px 12px;text-align:center;box-shadow:0 18px 50px rgba(15,27,45,.35)">'
-      + '<div id=dct style="font-size:17px;font-weight:800;color:#0F1B2D;margin-bottom:6px"></div>'
-      + '<div id=dcm style="font-size:13px;color:#475569;line-height:1.7;margin-bottom:14px"></div>'
-      + '<div id=dcb></div>'
-      + '<button id=dc2 style="width:100%;border:1px solid #cbd5e1;border-radius:12px;background:#fff;color:#0F1B2D;font-weight:700;font-size:16px;padding:12px;margin-top:2px">إلغاء</button></div>';
-    document.body.appendChild(wrap);
-    popFrom(wrap);
-    const q = id => wrap.querySelector('#' + id);
-    q('dct').textContent = t1; q('dcm').innerHTML = m1;
-    const close = () => { if (wrap.parentNode) wrap.parentNode.removeChild(wrap); };
-    q('dc2').onclick = close;
-    const box = q('dcb');
-    opts.forEach((o, i) => {
-      const b = document.createElement('button');
-      b.style.cssText = 'width:100%;border:0;border-radius:12px;font-weight:800;font-size:16px;padding:13px;margin-bottom:8px;'
-        + (i === 0 ? 'background:#0F1B2D;color:#fff' : 'background:#eef2f7;color:#0F1B2D');
-      b.textContent = o.t;
-      b.onclick = () => { close(); o.fn(); };
-      box.appendChild(b);
-    });
   }
   function applyData(r) {
     try { if ((r[0] || []).length || (r[2] || []).length) window.__READY = 1; } catch (x) { }
@@ -1462,20 +1428,24 @@
         const el = document.getElementById('bkcard');
         if (el) {
           const a2 = lb ? (Date.now() - new Date(lb)) / 36e5 : null;
-          const t2 = lb ? `آخر نسخة احتياطية: ${new Date(lb).toLocaleString('ar-EG')}` : 'لسه مفيش نسخة احتياطية';
-          el.style.borderColor = (a2 == null || a2 > 48) ? '#ff6b76' : '';
-          el.innerHTML = `<div class=sm>${e(t2)}</div>` + ((a2 == null || a2 > 48) ? '<div class=sm style="color:#ff6b76">النسخة الاحتياطية متأخرة. دوس إعدادات واعمل نسخة.</div>' : '');
+          // v639: لو السبب إن مفيش اتصال بحساب المخزن، بنقول السبب بس — من غير «متأخرة… اعمل نسخة»
+          const ns2 = !!(window.DB && DB.noSession && DB.noSession());
+          const late2 = !ns2 && (a2 == null || a2 > 48);
+          const t2 = lb ? `آخر نسخة احتياطية: ${new Date(lb).toLocaleString('ar-EG')}` : (ns2 ? 'النسخ واقفة — مفيش اتصال بحساب المخزن' : 'لسه مفيش نسخة احتياطية');
+          el.style.borderColor = late2 ? '#ff6b76' : '';
+          el.innerHTML = `<div class=sm>${e(t2)}</div>` + (late2 ? '<div class=sm style="color:#ff6b76">النسخة الاحتياطية متأخرة. دوس إعدادات واعمل نسخة.</div>' : '');
         }
       }
     }).catch(() => { });
-    const age = lb ? (Date.now() - new Date(lb)) / 36e5 : null;
-    const bk = lb ? `آخر نسخة احتياطية: ${new Date(lb).toLocaleString('ar-EG')}` : 'لسه مفيش نسخة احتياطية';
+    const noSess = !!(window.DB && DB.noSession && DB.noSession());
+    const age = (lb || noSess) ? (lb ? (Date.now() - new Date(lb)) / 36e5 : null) : null;
+    const bk = lb ? `آخر نسخة احتياطية: ${new Date(lb).toLocaleString('ar-EG')}` : (noSess ? 'النسخ واقفة — مفيش اتصال بحساب المخزن' : 'لسه مفيش نسخة احتياطية');
     const recent = sortDocs(S.docs).slice(0, 5);
     const dirk = t => ['entry', 'return'].includes(t) ? 'in' : 'out';
     const ops = recent.map(d => { const ls = linesOf(d.id).filter(l => !l.struck), l0 = ls[0] || {}, k = dirk(d.doc_type); return `<div class=op onclick="A.go('#/doc/${d.id}')"><span class="tpb ${k === 'in' ? 'i' : 'o'}">${e((U.DOC_TYPES[d.doc_type] || {}).ar || '')}</span><div><b>${e(l0.description || d.eq_description || d.customer || ('إذن ' + (d.doc_no || '')))}</b><span class=g>${e(d.doc_no || '')} · ${ls.length} بند${l0.sn ? ' · SN ' + e(l0.sn) : ''} · ${e(U.fmtDate(d.doc_date))}</span></div></div>`; }).join('');
     const nm = ownerName(), initial = 'K';
     const tl = recent.map(d => { const ls = linesOf(d.id).filter(l => !l.struck), l0 = ls[0] || {}, k = dirk(d.doc_type); return `<div class=hv-it onclick="A.go('#/doc/${d.id}')"><div class="hv-dot ${k === 'in' ? 'i' : 'o'}">${k === 'in' ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 11l5 5 5-5"/></svg>' : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21V9M7 13l5-5 5 5"/></svg>'}</div><div class=hv-c><span class=hv-k>${e(U.fmtDate(d.doc_date))}</span><b>${e(l0.description || d.eq_description || d.customer || ('إذن ' + (d.doc_no || '')))}</b><div class=hv-g>${e((U.DOC_TYPES[d.doc_type] || {}).ar || '')}${d.doc_no ? ' · ' + e(d.doc_no) : ''} · ${ls.length} بند${l0.sn ? ' · SN ' + e(l0.sn) : ''}</div></div></div>`; }).join('');
-    setPage(`${sessCard()}<div class=hv><div class=hv-top><div><small>المخزن الرئيسي</small><h1>أهلاً يا ${e(nm)}</h1></div><div class="hv-av${netDown() ? ' off' : ''}" onclick="A.netTgl()"><span class=av-k>${initial}</span><i class=av-d></i></div></div>${draftCard}
+    setPage(`<div class=hv><div class=hv-top><div><small>المخزن الرئيسي</small><h1>أهلاً يا ${e(nm)}</h1></div><div class="hv-av${netDown() ? ' off' : ''}" onclick="A.netTgl()"><span class=av-k>${initial}</span><i class=av-d></i></div></div>${draftCard}
 <div class=hv-sr onclick="A.go('#/search')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><span>دوّر على صنف أو إذن أو SN</span></div>
 <div class=hv-big><div class="hv-card in" onclick="A.psFor('entry')"><div class=hv-cic><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.6v12"/><path d="M5.6 8.8 12 15.2l6.4-6.4"/><path d="M5.4 20h13.2"/></svg></div><b>استلام</b><span>صوّر المعدة وسجّلها في المخزن</span></div><div class="hv-card out" onclick="A.psFor('delivery')"><div class=hv-cic><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21.4v-12"/><path d="M5.6 15.2 12 8.8l6.4 6.4"/><path d="M5.4 4h13.2"/></svg></div><b>تسليم</b><span>صوّر المعدة وسلّمها للعميل</span></div></div>
 <input type=file id=impf accept=".xlsx" hidden onchange="A.importDoc(this)">
@@ -1486,7 +1456,7 @@ ${Extras.homeCards('alert')}
 <div class=hv-tl>${tl || '<div class=sm style="padding:8px 0">لسه مفيش عمليات.</div>'}</div>
 <div class=hv-more><span onclick="A.go('#/items')">المخزن</span><span onclick="A.go('#/report')">سجل الحركات</span><span onclick="A.go('#/overdue')">العهدة</span><span onclick="A.go('#/pscan')">مسح ورقة</span><span onclick="A.go('#/jard')">الجرد</span><span onclick="A.go('#/shapes')">بالشكل</span><span onclick="A.go('#/shelves')">الرفوف</span></div>
 ${Extras.homeCards('rest')}
-<div class=card id=bkcard style="${age == null || age > 48 ? 'border-color:#ff6b76' : ''}"><div class=sm>${e(bk)}</div>${age == null || age > 48 ? '<div class=sm style="color:#ff6b76">النسخة الاحتياطية متأخرة. دوس إعدادات واعمل نسخة.</div>' : ''}</div></div>`, 'home');
+<div class=card id=bkcard style="${(!noSess && (age == null || age > 48)) ? 'border-color:#ff6b76' : ''}"><div class=sm>${e(bk)}</div>${(!noSess && (age == null || age > 48)) ? '<div class=sm style="color:#ff6b76">النسخة الاحتياطية متأخرة. دوس إعدادات واعمل نسخة.</div>' : ''}</div></div>`, 'home');
   }
   A.pickImport = () => $('#impf').click();
 
@@ -3079,14 +3049,12 @@ ${!i.isNew ? Extras.timeline(i) : ''}
     try { PEND = (window.DB && DB.pending) ? DB.pending() : 0; PENDINFO = (window.DB && DB.pendingInfo) ? DB.pendingInfo() : []; } catch (x) { PEND = 0; PENDINFO = []; }
     const pendCard = ''; // الكارت ده اتشال بناءً على طلبه: الرفع بيحصل لوحده
     const cards = `
-${sessCard()}${pendCard}${Extras.settingsCard()}
+${pendCard}${Extras.settingsCard()}
 <div class=card><div class=hd><b>النسخ الاحتياطي</b><span class=sm>${bl.length ? 'آخر: ' + new Date(bl[0].created_at).toLocaleString('ar-EG') : 'مفيش'}</span></div>
-<div class=sm style="margin:6px 0">نسخة تلقائية يومية + نسخة قبل أي استعادة. بتختار تحفظها فين: <b style="font-weight:800">على الموبايل</b> أو <b style="font-weight:800">على السيرفر</b>. الأذون المحذوفة بتروح للسلة بس.</div>
+<div class=sm style="margin:6px 0">نسخة تلقائية يومية + نسخة قبل أي استعادة. الأذون المحذوفة بتروح للسلة بس.</div>
 <button class="btn sm" onclick="A.backupNow()">نسخة دلوقتي</button><button class="btn sm sec" onclick="A.fullExport()">تصدير كامل (ZIP)</button>
-<div class=sm id=bkinfo style="margin:8px 0 2px">جارٍ القراءة…</div>
-<div class=sm style="margin:0 0 2px"><span onclick="A.bkRestore()" style="text-decoration:underline;cursor:pointer">استعادة الطابور والمسودات من السيرفر</span></div>
-<div style="margin-top:8px"><b style="font-size:13px">استعادة من السيرفر</b>${bl.slice(0, 8).map(b => `<div class=ln>${new Date(b.created_at).toLocaleString('ar-EG')} <span class=sm>${e(b.kind)} · ${b.row_counts ? b.row_counts.documents + ' إذن / ' + b.row_counts.items + ' صنف' : ''}</span> <button class="btn sm sec" style="float:left;margin:0" onclick="A.restore('${b.id}')">استعادة</button></div>`).join('') || '<div class=sm>مفيش نسخ لسه.</div>'}
-<div class=sm style="margin-top:8px"><b style="font-size:13px">استعادة من الموبايل</b></div><div class=sm style="margin-top:4px">من ملف (ZIP أو JSON):</div><input type=file accept=".json,.zip" onchange="A.restoreFile(this)"></div></div>
+<div style="margin-top:8px"><b style="font-size:13px">استعادة</b>${bl.slice(0, 8).map(b => `<div class=ln>${new Date(b.created_at).toLocaleString('ar-EG')} <span class=sm>${e(b.kind)} · ${b.row_counts ? b.row_counts.documents + ' إذن / ' + b.row_counts.items + ' صنف' : ''}</span> <button class="btn sm sec" style="float:left;margin:0" onclick="A.restore('${b.id}')">استعادة</button></div>`).join('') || '<div class=sm>مفيش نسخ لسه.</div>'}
+<div class=sm style="margin-top:6px">أو من ملف:</div><input type=file accept=".json,.zip" onchange="A.restoreFile(this)"></div></div>
 <div class=card><div class=hd><b>قالب الطباعة (الثابت)</b><button class="btn sm sec" onclick="A.tplToggle()">${S.tplOpen ? 'قفل' : 'تعديل'}</button></div>
 ${['company_en', 'dept_en', 'branch', 'company_ar', 'dept_ar', 'confirm_name', 'receipt_phrase', 'footer_note'].map(k => `<label>${{ company_en: 'اسم الشركة EN', dept_en: 'القسم EN', branch: 'الفرع', company_ar: 'اسم الشركة AR', dept_ar: 'القسم AR', confirm_name: 'CONFIRM', receipt_phrase: 'جملة الاستلام', footer_note: 'ملحوظة آخر الورقة' }[k]}</label><textarea rows=1 ${lock} id=t_${k}>${e(T[k])}</textarea>`).join('')}
 <div style="margin-top:6px"><label>اللوجو</label><img src="${e(S.settings.logo || 'logo.png')}" style="height:50px"><input type=file accept="image/*" ${lock} onchange="A.logo(this)"></div>
@@ -3103,42 +3071,8 @@ ${window.Vision ? Vision.settingsCard() : ''}
 ${window.MZAI ? MZAI.settingsCard() : ''}
 <div class=card style="text-align:center"><b>عن البرنامج</b><div class=sm style="margin:6px 0">MAKHZAN ERP · الإصدار 75 · بناء ${e(window.APP_VER || '')}</div><img src="sig.png" alt="توقيع" style="width:200px;max-width:72%;height:auto;display:block;margin:10px auto 2px"><div class=sm>توقيع المسؤول</div><div class=sm style="margin-top:8px;color:#8a94a6">برنامج المخزن · نسخة الموبايل · 2026</div></div>
 <div class=card><b>الحفظ التلقائي للمسودات</b><div class=sm style="margin:4px 0">أي إذن جديد بيتحفظ لوحده على الموبايل وانت بتكتب، من غير نت. لو البرنامج اتقفل أو النت قطع، تفتحه تاني وتلاقي زرار يرجّعك لنفس النقطة.</div><div class=ln>الحالة: <b>${Draft.on() ? 'شغال' : 'متوقف'}</b><button class="btn sm ${Draft.on() ? 'sec' : ''}" style="float:left;margin:0" onclick="A.draftToggle()">${Draft.on() ? 'إيقاف' : 'تشغيل'}</button></div>${Draft.list().length ? `<div class=sm style="margin-top:6px">مسودات محفوظة دلوقتي: ${Draft.list().length}</div>` : '<div class=sm style="margin-top:6px">مفيش مسودات محفوظة دلوقتي.</div>'}</div>
-`; setPage(A.acctPage(cards), 'settings'); try { A.bkInfo(); } catch (x) { }
+`; setPage(A.acctPage(cards), 'settings');
   }
-  // v630: نسخة احتياطية للطابور والمسودات — على السيرفر وعلى الموبايل (الاستعادة يدوية دايمًا)
-  A.bkInfo = async () => {
-    const el = document.getElementById('bkinfo'); if (!el) return;
-    const f = t => { try { return new Date(t).toLocaleString('ar-EG'); } catch (e) { return ''; } };
-    const paint = i => {
-      if (!i || !i.at) { el.textContent = (window.DB && DB.noSession && DB.noSession() ? 'مفيش جلسة دخول — سجّل دخول عشان النسخة تتعمل.' : 'مفيش نسخة للطابور والمسودات لسه.') + (DB.bkErr ? (' — ' + String(DB.bkErr).slice(0, 60)) : ''); return; }
-      el.textContent = 'الطابور والمسودات: آخر نسخة ' + f(i.at) + ' · ' + (i.ops || 0) + ' عملية مستنية · ' + (i.drafts || 0) + ' مسودة' + (i.omitted ? ' (من غير صور)' : '');
-    };
-    paint(DB.backupLast ? DB.backupLast() : null);
-    if (Date.now() - (A._bkAt || 0) < 60000) return;
-    A._bkAt = Date.now();
-    try { paint(await DB.backupInfo()); } catch (e) { }
-  };
-  A.bkSave = () => guard(async () => {
-    let txt = '';
-    try { txt = DB.backupFile(); } catch (e) { }
-    if (!txt) { toast('مش قادر أجهّز النسخة'); return; }
-    try {
-      await U.download(new Blob([txt], { type: 'application/json' }), 'makhzan-backup-' + new Date().toISOString().slice(0, 10) + '.json');
-      toast('النسخة اتحفظت في التنزيلات');
-    } catch (e) { toast('مش قادر أنزّل الملف: ' + String((e && e.message) || e).slice(0, 80)); }
-  });
-  A.bkRestore = () => guard(async () => {
-    const f = t => { try { return new Date(t).toLocaleString('ar-EG'); } catch (e) { return ''; } };
-    let info = null;
-    try { info = await DB.backupInfo(); } catch (e) { info = null; }
-    if (!info || !info.at) { toast('مفيش نسخة على السيرفر' + (DB.bkErr ? ': ' + String(DB.bkErr).slice(0, 60) : '')); return; }
-    if (!confirm('هيترجع الطابور (' + (info.ops || 0) + ' عملية) والمسودات (' + (info.drafts || 0) + ') من نسخة ' + f(info.at) + '.\nاللي على الموبايل هيفضل زي ما هو، والنسخة بتتضاف عليه. تكمل؟')) return;
-    let r = null;
-    try { r = await DB.backupRestore(); } catch (e) { toast('الاستعادة فشلت: ' + String((e && e.message) || e).slice(0, 80)); return; }
-    toast('اترجعت ' + ((r && r.ops) || 0) + ' عملية و' + ((r && r.drafts) || 0) + ' مسودة');
-    try { DB.flush().catch(() => { }); } catch (e) { }
-    settings();
-  });
   A.syncNow = () => guard(async () => {
     toast('جارٍ رفع اللي مستني على السيرفر…', 8000);
     let n = 0;
@@ -3202,31 +3136,20 @@ ${window.MZAI ? MZAI.settingsCard() : ''}
   A.tplToggle = () => { if (!S.tplOpen && !confirm('ده الجزء الثابت من ورقة سيجما. متأكد إنك عايز تعدله؟')) return; S.tplOpen = !S.tplOpen; settings(); };
   A.saveTpl = () => guard(async () => { const t = {}; ['company_en', 'dept_en', 'branch', 'company_ar', 'dept_ar', 'confirm_name', 'receipt_phrase', 'footer_note'].forEach(k => t[k] = $('#t_' + k).value); S.settings.template = t; await DB.saveSettings(S.settings); S.tplOpen = false; toast('القالب اتحفظ'); settings(); });
   A.logo = inp => guard(async () => { const f = inp.files[0]; if (!f) return; const b = await U.resizeImage(f, 400); const url = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(b); }); S.settings.logo = url; await DB.saveSettings(S.settings); settings(); });
-  // v638: «نسخة دلوقتي» بتسأل الأول: فين تحفظ؟
-  A.backupNow = () => askPick('نسخة دلوقتي', 'تحفظها فين؟<br>السيرفر: نسخة كاملة (أذون وأصناف) + الطابور والمسودات.<br>الموبايل: ملف على الجهاز بالطابور والمسودات.', [
-    { t: 'الاتنين (السيرفر والموبايل)', fn: () => doBk('both') },
-    { t: 'على السيرفر', fn: () => doBk('server') },
-    { t: 'على الموبايل', fn: () => doBk('phone') }
-  ]);
+  // v640: «نسخة دلوقتي» بتعمل الاتنين على طول (السيرفر + الموبايل) — من غير أي سؤال
+  A.backupNow = () => guard(async () => {
+    await DB.makeBackup('manual');
+    try { await DB.backupPush(true); } catch (e) { }
+    try { await bkPhoneFile(); } catch (e) { }
+    try { localStorage.setItem('sg_lb', new Date().toISOString()); } catch (e) { }
+    try { delete NETC.lastBackup; delete NETC.backups; } catch (e) { }
+    toast('تم أخذ نسخة احتياطية ✓', 4000); settings();
+  });
   const bkPhoneFile = async () => {
     const txt = DB.backupFile();
     if (!txt) throw new Error('مفيش بيانات');
     await U.download(new Blob([txt], { type: 'application/json' }), 'makhzan-backup-' + new Date().toISOString().slice(0, 10) + '.json');
   };
-  const doBk = where => guard(async () => {
-    let sOk = false, pOk = false;
-    if (where !== 'phone') {
-      await DB.makeBackup('manual');
-      try { await DB.backupPush(true); } catch (e) { }
-      sOk = true;
-    }
-    if (where !== 'server') { try { await bkPhoneFile(); pOk = true; } catch (e) { } }
-    // v632: وقت النسخة يتحدث في الرئيسية فورًا (كان في كاش ٦٠ ثانية)
-    try { localStorage.setItem('sg_lb', new Date().toISOString()); } catch (e) { }
-    try { delete NETC.lastBackup; delete NETC.backups; } catch (e) { }
-    toast(sOk && pOk ? 'النسخة اتعملت ✓ على السيرفر وعلى الموبايل' : sOk ? 'النسخة اتعملت على السيرفر ✓' : (pOk ? 'النسخة اتحفظت في التنزيلات ✓' : 'مش قادر أحفظ النسخة'), 5000);
-    settings();
-  });
   A.restore = id => askOnce('استعادة نسخة احتياطية', 'هترجّع كل البيانات زي ما كانت في النسخة دي. اللي اتضاف بعدها هيروح للسلة. هيتعمل نسخة قبل الاستعادة تلقائي. تكمل؟', () => guard(async () => { const snap = await DB.getBackup(id); await DB.applySnapshot(snap); await reload(); toast('اتعملت استعادة ✓'); settings(); }));
   A.restoreFile = inp => guard(async () => { const f = inp.files[0]; if (!f) return; let txt; if (/\.zip$/i.test(f.name)) { await Lib.load('jszip'); const z = await JSZip.loadAsync(await f.arrayBuffer()); txt = await z.file('data.json').async('string'); } else txt = await f.text(); const snap = JSON.parse(txt); if (!snap.documents || !snap.items) { if (Array.isArray(snap.queue) || snap.drafts) { if (!confirm('ده ملف نسخة الطابور والمسودات. أرجّع اللي فيه؟')) return; const r = DB.backupMerge(snap); toast('اترجعت ' + ((r && r.ops) || 0) + ' عملية و' + ((r && r.drafts) || 0) + ' مسودة', 5000); try { DB.flush().catch(() => { }); } catch (e) { } settings(); return; } return alert('الملف مش نسخة صحيحة.'); } if (!confirm(`نسخة فيها ${snap.documents.length} إذن و${snap.items.length} صنف. تستعيدها؟`)) return; await DB.applySnapshot(snap); await reload(); toast('اتعملت استعادة ✓'); settings(); });
   A.undel = (t, id) => guard(async () => {
@@ -3605,10 +3528,12 @@ ${dev ? '' : '<div class=lgl><span onclick="A.forgot()">كلم مدير المخ
         else if (bad === 'pw') { done(); LG_FIELDS = true; return loginScreen('الدخول التلقائي مش شغال دلوقتي. اكتب الاسم وكلمة السر.'); }
         // مفيش رسائل: الحرف بيتحول أحمر لوحده، وبنحاول تاني في صمت
         else if (r && r.needLogin && !r.lib) {
-          // v635: مفيش جلسة — النقطة ما تتلوّنش أحمر (دي مش مشكلة نت)، والشريط في الرئيسية بيقول السبب
+          // v639: مفيش أي حاجة في الواجهة. بنحاول نجدد الجلسة في الهدوم، ولو فشل بنعلّم بس
+          let revived = false;
+          try { revived = await DB.revive(); } catch (x) { revived = false; }
+          if (revived) { try { localStorage.removeItem('sg_out'); } catch (x) { } SYNC_TRY = 0; return sync(); }
           try { DB.setNoSession(true); } catch (x) { }
           SYNC_TRY = 20;
-          try { toast('مفيش جلسة دخول — الرفع واقف. اضغط «تسجيل الدخول» في الرئيسية.', 7000); } catch (x) { }
         }
         else if (!(r && r.ok)) { SYNC_TRY++; netSet(false); if (!offNow() && SYNC_TRY <= 12) setTimeout(sync, Math.min(60000, 5000 * Math.pow(2, Math.min(SYNC_TRY - 1, 4)))); }
       } catch (x) { console.warn('background sync', x); }
