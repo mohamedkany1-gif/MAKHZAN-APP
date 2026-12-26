@@ -136,6 +136,8 @@
       if (c === 'PGRST301' || c === '401' || /JWT expired|invalid JWT/i.test(m)) throw new Error('الجلسة انتهت. سجّل دخول تاني.');
       // v643: كود 20 = AbortError من المتصفح (الطلب اتقطع والسيرفر لسه شغال) — مش رفض من السيرفر
       if (c === '20' || /abort/i.test(m)) throw new Error('السيرفر لسه بيكمّل العملية — الطلب خد وقت أطول من المسموح. استنى شوية وشوف النتيجة قبل ما تجرّب تاني.');
+      // v647: الخطأ اللي جاي من الشبكة (مش من السيرفر) مالوش «كود» أصلاً — نقولها صريحة بدل «كود ؟»
+      if (!c && /fetch|network|load failed|failed to fetch|NetworkError|timed? ?out|ECONN|offline/i.test(m)) throw new Error('مفيش اتصال بالسيرفر — العملية ما وصلتش. جرّب تاني لما النت يرجع.');
       throw new Error('السيرفر رفض الحفظ (كود ' + (c || '؟') + '). جرّب تاني.');
     }
     return r.data;

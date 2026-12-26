@@ -805,11 +805,13 @@ img[data-miss]{animation:none}
 
 /* ---- كارت المخزون في شاشة المعدة (شكل ٣) ---- */
 .eqgrid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
-.eqt2{background:#F7F9FC;border:1px solid #E1E6EE;border-radius:14px;padding:12px;text-align:center}
+.eqt2{background:#F7F9FC;border:1px solid #E1E6EE;border-radius:14px;padding:12px;text-align:center;display:flex;flex-direction:column;justify-content:center;min-height:80px}
 .eqt2 small{display:block;font-size:12px;color:#556070}
 .eqt2 b{display:block;font-size:24px;color:#0F1B2D;margin-top:2px;line-height:1.2;overflow-wrap:anywhere}
 .eqmv{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
-.eqhint{font-size:12px;color:#556070;margin-top:8px;line-height:1.6}
+.eqmv .btn{padding-left:10px;padding-right:10px}
+/* v647: سطر الشرح في كارت المخزون سطر واحد على ٣٦٠ و٣٩٠ — على الشاشات الأصغر بيتلف بدل ما يتقصّ */
+@media (max-width:349px){.eqchips .chip{font-size:12px;padding-left:10px;padding-right:10px}}
 .eqchips{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap;align-items:center}
 .eqchips .chip{margin:0}
 .eqrows{margin-top:12px;border-top:1px solid #E1E6EE;padding-top:10px;display:flex;flex-direction:column;gap:10px}

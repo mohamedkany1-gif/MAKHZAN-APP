@@ -1068,9 +1068,11 @@
 <div class=eqt2><small>مكان الرف</small><b style="font-size:18px">${shelf ? e(shelf) : '—'}</b></div>
 </div>`;
 
-    const acts = `<div class=eqmv><button class="btn red" style="margin:0" onclick="A.eqMove('entry','${nm1}')">+ استلام</button><button class="btn sec" style="margin:0" onclick="A.eqMove('delivery','${nm1}')">+ صرف</button></div>
-<div class=eqhint>«استلام» بيسجّل اللي داخل المخزن، و«صرف» بيسجّل اللي خارج للعميل.</div>
-<div class=eqchips>${sns.map(x => `<span class="chip dir=ltr">${e(x)}</span>`).join('')}<span class=chip onclick="A.eqSnAdd('${r.id}')">+ أضف SN</span><span class=chip onclick="A.eqAddStock('${r.id}')">تعديل PN والرف</span></div>`;
+    // v647: الأربع أزرار بنفس المقاس والشكل — شبكة عمودين لكل صف
+    // v647: الأربع أزرار شكل واحد — نفس الحجم ونفس الشكل، صفين متساويين
+    const acts = `<div class=eqchips style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><span class="chip on" style="margin:0;text-align:center" onclick="A.eqMove('entry','${nm1}')">+ استلام</span><span class=chip style="margin:0;text-align:center" onclick="A.eqMove('delivery','${nm1}')">+ صرف</span></div>
+${sns.length ? `<div class=eqchips>${sns.map(x => `<span class="chip dir=ltr">${e(x)}</span>`).join('')}</div>` : ''}
+<div class=eqchips style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px"><span class=chip style="margin:0;text-align:center" onclick="A.eqSnAdd('${r.id}')">+ أضف SN</span><span class=chip style="margin:0;text-align:center" onclick="A.eqAddStock('${r.id}')">تعديل PN والرف</span></div>`;
 
     const rows = st.length ? `<div class=eqrows>${st.map(i => {
       const k = Extras.stock(i);

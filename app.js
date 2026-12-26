@@ -1,5 +1,5 @@
 (function () {
-  window.APP_VER = 'v645';
+  window.APP_VER = 'v647';
   const e = U.e, app = document.getElementById('app');
   const S = { items: [], ids: [], docs: [], lines: [], settings: {}, F: null, filter: 'all', q: '', iq: '', itype: '', sq: '', tplOpen: false };
   const A = window.A = window.A || {};
@@ -3056,8 +3056,8 @@ ${!i.isNew ? Extras.timeline(i) : ''}
 ${pendCard}${Extras.settingsCard()}
 <div class=card><div class=hd><b>النسخ الاحتياطي</b><span class=sm>${(() => { let loc = null; try { const i = DB.backupLast(); loc = (i && (i.at || i.created_at)) || null; } catch (e) { } const all = [bl.length ? bl[0].created_at : null, loc].filter(Boolean).sort((x, y) => new Date(y) - new Date(x)); return all.length ? 'آخر: ' + new Date(all[0]).toLocaleString('ar-EG') : 'مفيش'; })()}</span></div>
 <div class=sm style="margin:6px 0">نسخة تلقائية يومية + نسخة قبل أي استعادة. الأذون المحذوفة بتروح للسلة بس.</div>
-<button class="btn sm" onclick="A.backupNow()">نسخة دلوقتي</button><button class="btn sm sec" onclick="A.fullExport()">تصدير كامل (ZIP)</button>
-<div style="margin-top:8px"><b style="font-size:13px">استعادة</b>${bl.slice(0, 8).map(b => `<div class=ln>${new Date(b.created_at).toLocaleString('ar-EG')} <span class=sm>${e(b.kind)} · ${b.row_counts ? b.row_counts.documents + ' إذن / ' + b.row_counts.items + ' صنف' : ''}</span> <button class="btn sm sec" style="float:left;margin:0" onclick="A.restore('${b.id}')">استعادة</button></div>`).join('') || '<div class=sm>مفيش نسخ لسه.</div>'}
+<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:10px 0"><button class="btn sm" style="margin:0;padding:0 8px" onclick="A.backupNow()">نسخة دلوقتي</button><button class="btn sm sec" style="margin:0;padding:0 8px" onclick="A.fullExport()">تصدير كامل (ZIP)</button></div>
+<div style="margin-top:8px"><b style="font-size:13px">استعادة</b>${bl.slice(0, 8).map(b => `<div class=ln style="display:flex;align-items:center;gap:10px"><div style="flex:1 1 auto;min-width:0"><div style="font-size:13.5px;white-space:nowrap">${new Date(b.created_at).toLocaleString('ar-EG')}</div><div class=sm style="margin-top:2px;line-height:1.35">${b.row_counts ? b.row_counts.documents + ' إذن · ' + b.row_counts.items + ' صنف' : ''}</div></div><button class="btn sm sec" style="flex:0 0 auto;margin:0" onclick="A.restore('${b.id}')">استعادة</button></div>`).join('') || (Array.isArray(bl) ? '<div class=sm>مفيش نسخ لسه.</div>' : '<div class=sm>مش قادر أجيب قايمة النسخ دلوقتي (النت أو الجلسة). اقفل وافتح الشاشة تاني.</div>')}
 <div class=sm style="margin-top:6px">أو من ملف:</div><input type=file accept=".json,.zip" onchange="A.restoreFile(this)"></div></div>
 <div class=card><div class=hd><b>قالب الطباعة (الثابت)</b><button class="btn sm sec" onclick="A.tplToggle()">${S.tplOpen ? 'قفل' : 'تعديل'}</button></div>
 ${['company_en', 'dept_en', 'branch', 'company_ar', 'dept_ar', 'confirm_name', 'receipt_phrase', 'footer_note'].map(k => `<label>${{ company_en: 'اسم الشركة EN', dept_en: 'القسم EN', branch: 'الفرع', company_ar: 'اسم الشركة AR', dept_ar: 'القسم AR', confirm_name: 'CONFIRM', receipt_phrase: 'جملة الاستلام', footer_note: 'ملحوظة آخر الورقة' }[k]}</label><textarea rows=1 ${lock} id=t_${k}>${e(T[k])}</textarea>`).join('')}
