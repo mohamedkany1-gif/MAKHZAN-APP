@@ -62,7 +62,7 @@
   try { window.SheetQR = { payload: permitPayload, url: qrPNG, cell: qrCell, fill: fillQR, ready: ensureQR }; } catch (x) { }
   // Header label of the maintenance signature box: per-document, default MAINTENANCE (OPERATION on the entry receipt).
   const mlabel = d => { d = d || {}; const v = d.maint_label; if (d.maint_custom) return v || ''; if (v === 'MAINTENANCE' || v === 'OPERATION') return v; return d.doc_type === 'return' ? 'OPERATION' : 'MAINTENANCE'; };
-  function totals(lines) { return lines.filter(l => !l.struck).reduce((a, l) => a + (U.num(l.qty) || 0), 0); }
+  function totals(lines) { return lines.filter(l => !l.struck && ((String(l.description || '').trim()) || (String(l.sn || '').trim()) || (String(l.pn || '').trim()))).reduce((a, l) => a + (U.num(l.qty) || 0), 0); }
 
   // v559: الاسم الإنجليزي للطباعة (المعاينة + PDF + إكسل). العربي يفضل على الشاشة بس.
   const LAT = /[A-Za-z]/;
@@ -95,10 +95,10 @@
 <table class="t items"><colgroup><col style="width:7%"><col style="width:8%"><col><col style="width:8%"><col style="width:8%"><col style="width:8%"></colgroup>
 <thead><tr class=lab><th>Item<br>البند</th><th>P.R</th><th>Description<br>بيان الصنف</th><th>عدد</th><th>متر</th><th>ك/طن</th></tr></thead><tbody>${rows}${fillRows}
 <tr class=tot><td colspan=3 class=ar>${e(U.tafqeet(tot))} فقط &nbsp;·&nbsp; قطعة لا غير</td><td><b>${tot || ''}</b></td><td></td><td></td></tr></tbody></table>
-<table class="t sig up"><tr class=lab><td>CONFIRM</td><td>${e(mlabel(doc))}</td><td>WARE HOUSE</td></tr><tr><td class=ar>${e(doc.confirm_name || T.confirm_name)}</td><td class=ar>${e(doc.maintenance_name)}</td><td class=ar>${e(doc.warehouse_name)}</td></tr><tr><td class=ar>${e(doc.confirm_name2 || doc.confirm_name || T.confirm_name)}</td><td class=ar>${e(doc.maintenance_name2 || doc.maintenance_name)}</td><td class=ar>${e(doc.warehouse_name2 || doc.warehouse_name)}</td></tr></table>
+<table class="t sig up"><tr class=lab><td>CONFIRM</td><td>${e(mlabel(doc))}</td><td>WARE HOUSE</td></tr><tr><td class=ar>${e(doc.confirm_name || T.confirm_name)}</td><td class=ar>${e(doc.maintenance_name || doc.maintenance_name2 || '')}</td><td class=ar>${e(doc.warehouse_name)}</td></tr><tr><td class=ar>${e(doc.confirm_name2 || doc.confirm_name || T.confirm_name)}</td><td class=ar>${e(doc.maintenance_name2 || doc.maintenance_name)}</td><td class=ar>${e(doc.warehouse_name2 || doc.warehouse_name)}</td></tr></table>
 <div class=note2>${e(T.receipt_phrase)}</div>
 <table class="t sig"><tr><td class=lab style="width:13%">Receiver</td><td>${e(doc.receiver)}</td><td class=ar style="width:11%">المستلم</td><td class=yel style="width:15%">${e(doc.vehicle_no || '#N/A')}</td><td class=ar style="width:12%">رقم السيارة</td><td style="width:14%">${e(doc.driver || '#N/A')}</td><td class=ar style="width:9%">السائق</td></tr>
-<tr><td class=lab>Signature</td><td></td><td class=ar>التوقيع</td><td>${e(doc.vehicle_note || '#N/A')}</td><td class=ar>بيان السيارة</td><td>#N/A</td><td class=ar>التوقيع</td></tr></table>
+<tr><td class=lab>Signature</td><td>${e(doc.receiver_sign || '')}</td><td class=ar>التوقيع</td><td>${e(doc.vehicle_note || '#N/A')}</td><td class=ar>بيان السيارة</td><td>${e(doc.driver_sign || '#N/A')}</td><td class=ar>التوقيع</td></tr></table>
 <div class=note3>${e(T.footer_note)}</div></div>`;
   }
 
@@ -146,11 +146,11 @@
     const tot = totals(lines);
     r++; H(r, 25); put(r, 1, 10, U.tafqeet(tot) + ' فقط  ·  قطعة لا غير', { rtl: 1 }); put(r, 11, 11, tot || ''); put(r, 12, 13, ''); put(r, 14, 14, '');
     r++; H(r, 29); put(r, 1, 3, 'CONFIRM', { fill: GRAY }); put(r, 4, 8, mlabel(doc), { fill: GRAY }); put(r, 9, 14, 'WARE HOUSE', { fill: GRAY });
-    r++; H(r, 29); put(r, 1, 3, doc.confirm_name || T.confirm_name, { rtl: 1 }); put(r, 4, 8, doc.maintenance_name || '', { rtl: 1 }); put(r, 9, 14, doc.warehouse_name || '', { rtl: 1 });
+    r++; H(r, 29); put(r, 1, 3, doc.confirm_name || T.confirm_name, { rtl: 1 }); put(r, 4, 8, doc.maintenance_name || doc.maintenance_name2 || '', { rtl: 1 }); put(r, 9, 14, doc.warehouse_name || '', { rtl: 1 });
     r++; H(r, 29); put(r, 1, 3, doc.confirm_name2 || doc.confirm_name || T.confirm_name, { rtl: 1 }); put(r, 4, 8, doc.maintenance_name2 || doc.maintenance_name || '', { rtl: 1 }); put(r, 9, 14, doc.warehouse_name2 || doc.warehouse_name || '', { rtl: 1 });
     r++; H(r, 28); put(r, 1, 14, T.receipt_phrase, { rtl: 1, size: 9 });
     r++; H(r, 29); put(r, 1, 2, 'Receiver', { fill: GRAY }); put(r, 3, 3, doc.receiver || '', { rtl: 1 }); put(r, 4, 5, 'المستلم', { rtl: 1 }); put(r, 6, 7, doc.vehicle_no || '#N/A', { fill: 'FFFFF200' }); put(r, 8, 9, 'رقم السيارة', { rtl: 1 }); put(r, 10, 12, doc.driver || '#N/A', { rtl: 1, plain: true }); put(r, 13, 14, 'السائق', { rtl: 1 });
-    r++; H(r, 29); put(r, 1, 2, 'Signature', { fill: GRAY }); put(r, 3, 3, ''); put(r, 4, 5, 'التوقيع', { rtl: 1 }); put(r, 6, 7, doc.vehicle_note || '#N/A', { rtl: 1, plain: true }); put(r, 8, 9, 'بيان السيارة', { rtl: 1 }); put(r, 10, 12, '#N/A', { plain: true }); put(r, 13, 14, 'التوقيع', { rtl: 1 });
+    r++; H(r, 29); put(r, 1, 2, 'Signature', { fill: GRAY }); put(r, 3, 3, doc.receiver_sign || ''); put(r, 4, 5, 'التوقيع', { rtl: 1 }); put(r, 6, 7, doc.vehicle_note || '#N/A', { rtl: 1, plain: true }); put(r, 8, 9, 'بيان السيارة', { rtl: 1 }); put(r, 10, 12, doc.driver_sign || '#N/A', { plain: true }); put(r, 13, 14, 'التوقيع', { rtl: 1 });
     r++; H(r, 34); put(r, 1, 14, T.footer_note, { rtl: 1, size: 10 });
     const buf = await wb.xlsx.writeBuffer();
     return new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });

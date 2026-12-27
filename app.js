@@ -1,5 +1,5 @@
 (function () {
-  window.APP_VER = 'v647';
+  window.APP_VER = 'v649';
   const e = U.e, app = document.getElementById('app');
   const S = { items: [], ids: [], docs: [], lines: [], settings: {}, F: null, filter: 'all', q: '', iq: '', itype: '', sq: '', tplOpen: false };
   const A = window.A = window.A || {};
@@ -1563,7 +1563,7 @@ ${resumeCard}
         renderForm(); try { toast('رجّعتلك المسودة اللي كنت شغال عليها'); } catch (x) { } return;
       }
       const y = new Date().getFullYear(), tp = String(type).split('.'); type = tp[0];
-      Extras.flags = null; S.F = { doc: { id: DB.uid(), isNew: true, doc_type: type, wo_type: (type === 'wo' || type === 'extwh') ? tp[1] : undefined, doc_year: y, doc_no: suggestNo(type, y, tp[1]), sys_no: suggestSys(), doc_date: U.today(), revision: 1, customer: '', eq_description: '', maintenance_name: '', warehouse_name: '', confirm_name: '', receiver: '', vehicle_no: '', driver: '', vehicle_note: '' }, lines: [blankLine()], orig: [] }; if (type === 'wo' || type === 'pr') S.F.lines[0].pr = '';
+      Extras.flags = null; S.F = { doc: { id: DB.uid(), isNew: true, doc_type: type, wo_type: (type === 'wo' || type === 'extwh') ? tp[1] : undefined, doc_year: y, doc_no: suggestNo(type, y, tp[1]), sys_no: suggestSys(), doc_date: U.today(), revision: 1, customer: '', eq_description: '', maintenance_name: '', warehouse_name: '', confirm_name: '', receiver: '', vehicle_no: '', driver: '', vehicle_note: '', receiver_sign: '', driver_sign: '' }, lines: [blankLine()], orig: [] }; if (type === 'wo' || type === 'pr') S.F.lines[0].pr = '';
     } else if (!S.F || S.F.doc.id !== id) {
       let sv2 = null; try { sv2 = Draft.take('edit.' + id); } catch (x) { }
       if (sv2 && sv2.F && sv2.F.doc && sv2.F.doc.id === id) { S.F = JSON.parse(JSON.stringify(sv2.F)); S.F.keep = true; Extras.flags = null; renderForm(); return; }
@@ -1578,12 +1578,13 @@ ${resumeCard}
     const F = d.doc_type;
     if (F === 'wo') return `<div class=card><label>القسم (Department)</label><input value="${e(d.department || '')}" oninput="A.f('department',this.value)"><div class="row snrow"><div><label>نسّق بواسطة (Coordinated by)</label><input value="${e(d.coordinated_by || '')}" oninput="A.f('coordinated_by',this.value)"></div><div><label>طلب بواسطة (Requested By)</label><input value="${e(d.requested_by || '')}" oninput="A.f('requested_by',this.value)"></div></div><div class=row><div><label>CONFIRM (ثابت)</label><input value="${e(T.confirm_name)}" disabled></div><div><label>PAGE</label><input placeholder="1/1" value="${e(d.page_no || '')}" oninput="A.f('page_no',this.value)"></div></div><label>Responsible Sigma Base (${hint(T)})</label><input placeholder="${e(T.confirm_name)}" value="${e(d.responsible || '')}" oninput="A.f('responsible',this.value)">${kh(d)}</div>`;
     if (F === 'pr') return `<div class=card><label>R.S.B (${hint(T)})</label><input placeholder="${e(T.confirm_name)}" value="${e(d.rsb_name || '')}" oninput="A.f('rsb_name',this.value)">${kh(d)}<div class=row><div><label>CONFIRM (ثابت)</label><input value="${e(T.confirm_name)}" disabled></div><div><label>عنوان الخانة</label>${maintCtl(d)}<input style="margin-top:6px" value="${e(d.pr_maint || '')}" oninput="A.f('pr_maint',this.value)"></div></div></div>`;
-    let h = `<div class=card><div class=row><div><label>عنوان الخانة</label>${maintCtl(d)}<input style="margin-top:6px" value="${e(d.maintenance_name || '')}" oninput="A.f('maintenance_name',this.value)"></div><div><label>WARE HOUSE</label><input value="${e(d.warehouse_name || '')}" oninput="A.f('warehouse_name',this.value)"></div></div><div class=row><div><label>${Sheet.mlabel(d)} (السطر التاني - اختياري)</label><input value="${e(d.maintenance_name2 || '')}" oninput="A.f('maintenance_name2',this.value)"></div><div><label>WARE HOUSE (السطر التاني - اختياري)</label><input value="${e(d.warehouse_name2 || '')}" oninput="A.f('warehouse_name2',this.value)"></div></div>
+    let h = `<div class=card><div class=row><div><label>عنوان الخانة</label>${maintCtl(d)}</div><div><label>WARE HOUSE</label><input value="${e(d.warehouse_name || '')}" oninput="A.f('warehouse_name',this.value)"></div></div><div class="row m2"><div><label id=m2lab>${line2Lab(d)}</label><input value="${e(d.maintenance_name2 || '')}" oninput="A.f('maintenance_name2',this.value)"></div><div><label>WARE HOUSE (السطر التاني - اختياري)</label><input value="${e(d.warehouse_name2 || '')}" oninput="A.f('warehouse_name2',this.value)"></div></div>
 <label>CONFIRM (ثابت من القالب: ${e(T.confirm_name)})</label><input placeholder="سيبه فاضي لو نفس القالب" value="${e(d.confirm_name || '')}" oninput="A.f('confirm_name',this.value)">
 <div class=row><div><label>المستلم</label><input value="${e(d.receiver || '')}" oninput="A.f('receiver',this.value)"></div><div><label>السائق</label><input value="${e(d.driver || '')}" oninput="A.f('driver',this.value)"></div></div>
+<div class=row><div><label>توقيع المستلم</label><input value="${e(d.receiver_sign || '')}" oninput="A.f('receiver_sign',this.value)"></div><div><label>توقيع السائق</label><input value="${e(d.driver_sign || '')}" oninput="A.f('driver_sign',this.value)"></div></div>
 <div class=row><div><label>رقم السيارة</label><input value="${e(d.vehicle_no || '')}" oninput="A.f('vehicle_no',this.value)"></div><div><label>بيان السيارة</label><input value="${e(d.vehicle_note || '')}" oninput="A.f('vehicle_note',this.value)"></div></div></div>`;
     if (F === 'return') {
-      const a = h.indexOf('<div class=row><div><label>MAINTENANCE (السطر التاني'), b = h.indexOf('<div class=row><div><label>المستلم</label>');
+      const a = h.indexOf('<div class="row m2">'), b = h.indexOf('<div class=row><div><label>المستلم</label>');
       if (a > 0 && b > a) h = h.slice(0, a) + h.slice(b);
     }
     return h;
@@ -1615,9 +1616,13 @@ ${nameCard(d, T)}<div class=card><b>صورة الورقة الأصلية</b><div
   const prCtl = (l, i) => `<div class=prc><select onchange="A.prSel(${i},this.value)"${prOther(l) ? ' style="visibility:hidden"' : ''}><option value="S.B"${!prOther(l) && l.pr !== 'W.H' ? ' selected' : ''}>S.B</option><option value="W.H"${!prOther(l) && l.pr === 'W.H' ? ' selected' : ''}>W.H</option><option value="N"${prOther(l) ? ' selected' : ''}>#</option></select>${prOther(l) ? `<input class=prn data-i=${i} inputmode=numeric placeholder="رقم" value="${e(l.pr || '')}" oninput="A.l(${i},'pr',this.value)"><button type=button class=prb onclick="A.prSel(${i},'S.B')">▾</button>` : ''}</div>`;
   A.prSel = (i, v) => { const l = S.F.lines[i]; if (v === 'N') { l.prn = true; l.pr = ''; } else { l.prn = false; l.pr = v; } renderForm(true); Draft.touch(); if (v === 'N') { const el = document.querySelector('.prn[data-i="' + i + '"]'); if (el) el.focus(); } };
   const MAINT_OPTS = ['MAINTENANCE', 'OPERATION'];
+  // v649: ليبل خانة الاسم اللي تحت القايمة بيتغيّر مع اختيار عنوان الخانة
+  const line2Lab = d => { const m = String(Sheet.mlabel(d) || '').trim(); return m ? m + ' - السطر الثاني اختياري' : 'السطر الثاني اختياري'; };
+  // v649: ليبل الخانة اللي تحت القايمة بيتحدّث وهو بيكتب في «أخرى» من غير ما الشاشة تترسم تاني
+  A.m2lab = v => { const el = document.getElementById('m2lab'); if (!el) return; const m = String(v || '').trim(); el.textContent = m ? m + ' - السطر الثاني اختياري' : 'السطر الثاني اختياري'; };
   const maintCtl = d => d.maint_custom
-    ? `<div class=prc><select style="visibility:hidden"><option>${e(d.maint_label || '')}</option></select><input class=prn data-k=maint_label placeholder="اسم الخانة" value="${e(d.maint_label || '')}" oninput="A.f('maint_label',this.value)"><button type=button class=prb onclick="A.maintSel('MAINTENANCE')">▾</button></div>`
-    : `<select onchange="A.maintSel(this.value)">${MAINT_OPTS.map(o => `<option${Sheet.mlabel(d) === o ? ' selected' : ''}>${o}</option>`).join('')}<option value="N">أخرى</option></select>`;
+    ? `<div class=prc><select style="visibility:hidden"><option>${e(d.maint_label || '')}</option></select><input class=prn data-k=maint_label placeholder="اسم الخانة" value="${e(d.maint_label || '')}" oninput="A.f('maint_label',this.value);A.m2lab(this.value)"><button type=button class=prb onclick="A.maintSel('MAINTENANCE')">▾</button></div>`
+    : `<div class=prc><select onchange="A.maintSel(this.value)" style="height:56px;box-sizing:border-box;width:100%;font-size:15px;padding-left:8px;padding-right:30px;-webkit-appearance:none;appearance:none;border:1px solid var(--line);border-radius:14px;background:#fff;color:inherit">${MAINT_OPTS.map(o => `<option${Sheet.mlabel(d) === o ? ' selected' : ''}>${o}</option>`).join('')}<option value="N">أخرى</option></select><button type=button class=prb style="pointer-events:none">▾</button></div>`;
   A.maintSel = v => { const d = S.F.doc; if (v === 'N') { d.maint_custom = true; d.maint_label = ''; } else { d.maint_custom = false; d.maint_label = v; } renderForm(true); Draft.touch(); if (v === 'N') { const el = document.querySelector('.prn[data-k=maint_label]'); if (el) el.focus(); } };
   const QTY_ORIG = (l, i) => `<div class=row><div class=prcell><label>P.R</label>${prCtl(l, i)}</div><div><label>عدد</label><input class="${Extras.fl('qty', i).trim()}" inputmode=decimal value="${e(l.qty == null ? '' : l.qty)}" oninput="A.l(${i},'qty',this.value)"></div><div><label>متر</label><input inputmode=decimal value="${e(l.meters || '')}" oninput="A.l(${i},'meters',this.value)"></div><div><label>ك/طن</label><input inputmode=decimal value="${e(l.tons || '')}" oninput="A.l(${i},'tons',this.value)"></div></div>
 `;
