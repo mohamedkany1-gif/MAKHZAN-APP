@@ -1,5 +1,5 @@
 (function () {
-  window.APP_VER = 'v649';
+  window.APP_VER = 'v652';
   const e = U.e, app = document.getElementById('app');
   const S = { items: [], ids: [], docs: [], lines: [], settings: {}, F: null, filter: 'all', q: '', iq: '', itype: '', sq: '', tplOpen: false };
   const A = window.A = window.A || {};
@@ -1332,11 +1332,14 @@
       + (st ? '<div class=row style="margin:0">' + sendBtn + photoBtn + '</div>' : sendBtn) + markBtns + undo + img + '</div>';
   }
 
-  A.backFromDoc = () => { S._docsList = true; try { history.back(); } catch (x) { location.hash = '#/docs'; } };
+  // v651: زرار «رجوع» تحت الإذن بقى زي ✕ بالظبط — إلغاء تام بيمسح المسودة (مش حفظ)
+  A.backFromDoc = () => A.closeDoc();
   // v450: زر X في رأس الإذن: يقفل الشاشة ويرجّع لقايمة الأذون.
   // أي شغل لسه مكتوب بيتحفظ كمسودة الأول (زي ما بيحصل وانت بتكتب)، فمفيش حاجة بتضيع.
+  // v650: زر ✕ = إلغاء تام. المسودة بتتمسح خالص (مش بتتحفظ ومش بتروح السلة)،
+  // فمفيش كارت «استكمال» بيظهر بعد كده. الحفظ التلقائي نفسه شغال زي ما هو لو التطبيق اتقفل من غير ✕.
   A.closeDoc = () => {
-    try { if (S.F && Draft.on()) { const F = S.F, has = (F.lines || []).some(l => String(l.description || '').trim() || String(l.sn || '').trim()) || !!((F.doc || {}).doc_no || (F.doc || {}).customer); if (has) Draft.save(); } } catch (x) { }
+    try { if (S.F) { const k = Draft.key(S.F); if (k) Draft.clear(k); } } catch (x) { }
     S.F = null; Extras.flags = null;
     A.go('#/docs');
   };
@@ -1563,7 +1566,7 @@ ${resumeCard}
         renderForm(); try { toast('رجّعتلك المسودة اللي كنت شغال عليها'); } catch (x) { } return;
       }
       const y = new Date().getFullYear(), tp = String(type).split('.'); type = tp[0];
-      Extras.flags = null; S.F = { doc: { id: DB.uid(), isNew: true, doc_type: type, wo_type: (type === 'wo' || type === 'extwh') ? tp[1] : undefined, doc_year: y, doc_no: suggestNo(type, y, tp[1]), sys_no: suggestSys(), doc_date: U.today(), revision: 1, customer: '', eq_description: '', maintenance_name: '', warehouse_name: '', confirm_name: '', receiver: '', vehicle_no: '', driver: '', vehicle_note: '', receiver_sign: '', driver_sign: '' }, lines: [blankLine()], orig: [] }; if (type === 'wo' || type === 'pr') S.F.lines[0].pr = '';
+      Extras.flags = null; S.F = { doc: { id: DB.uid(), isNew: true, doc_type: type, wo_type: (type === 'wo' || type === 'extwh') ? tp[1] : undefined, doc_year: y, doc_no: '', sys_no: suggestSys(), doc_date: U.today(), revision: 1, customer: '', eq_description: '', maintenance_name: '', warehouse_name: '', confirm_name: '', receiver: '', vehicle_no: '', driver: '', vehicle_note: '', receiver_sign: '', driver_sign: '' }, lines: [blankLine()], orig: [] }; if (type === 'wo' || type === 'pr') S.F.lines[0].pr = '';
     } else if (!S.F || S.F.doc.id !== id) {
       let sv2 = null; try { sv2 = Draft.take('edit.' + id); } catch (x) { }
       if (sv2 && sv2.F && sv2.F.doc && sv2.F.doc.id === id) { S.F = JSON.parse(JSON.stringify(sv2.F)); S.F.keep = true; Extras.flags = null; renderForm(); return; }
@@ -1598,7 +1601,7 @@ ${resumeCard}
     const _loc = d.doc_type === 'extwh' ? (U.exwhName(d.wo_type) || '') : '';
     setPage(top((d.isNew ? 'إذن جديد · ' : 'تعديل · ') + dt.ar + (_loc ? ' · ' + _loc : ''), 'كل حاجة تتعدل بعد الحفظ', 'A.closeDoc()') + `${draftBar}${trashBar}${Extras.banner()}${d.isNew && !(Extras.flags) ? `<div class=qrb style="margin:12px 14px 0" onclick="A.psFor('${d.doc_type}')"><i>${'<svg viewBox="0 0 24 24" fill=none stroke=currentColor stroke-width=1.8 stroke-linecap=round stroke-linejoin=round><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx=12 cy=13 r=3.5 /></svg>'}</i><span>املا الإذن من صورة الورقة</span></div>` : ''}
 <div class=card><div class=row><div><label>رقم الإذن (NO)</label><input value="${e(d.doc_no)}" oninput="A.f('doc_no',this.value);A.chkNo()" ${d.doc_type === 'pr' ? '' : 'inputmode=numeric'}></div><div><label>السنة</label><input value="${e(d.doc_year)}" oninput="A.f('doc_year',this.value)" inputmode=numeric></div></div><div id=nodup></div>
-<div class=row><div><label>رقم السيستم (تكتبه بنفسك)</label><input placeholder="اتركه فاضي" value="${e(d.sys_no || '')}" oninput="A.f('sys_no',this.value)"></div><div><label>التاريخ</label><input class="${Extras.fl('doc_date').trim()}" type=date value="${e(d.doc_date || '')}" oninput="A.f('doc_date',this.value)"></div></div>
+<div class=row><div><label>رقم السيستم (تكتبه بنفسك)</label><input placeholder="اتركه فاضي" value="${e(d.sys_no || '')}" oninput="A.f('sys_no',this.value)"></div><div><label>التاريخ</label><input class="${Extras.fl('doc_date').trim()}" type=text inputmode=numeric placeholder="يوم/شهر/سنة" value="${e(U.fmtDate(d.doc_date))}" oninput="A.dateIn(this.value)" onchange="A.dateFix(this)" onblur="A.dateFix(this)"></div></div>
 <label>الموقع</label><div class="sfld"><input id=siteinp class="${Extras.fl('site').trim()}" value="${e(d.site || '')}" placeholder="اكتب اسم الموقع أو دوس السهم" autocomplete=off oninput="A.siteType(this.value)" onfocus="A.siteOpen()"><span class="sfld-a" onclick="A.siteTog()">▾</span></div><div id=sitelist class=slist></div>
 <label>${d.doc_type === 'return' ? 'من (العميل / الجهة)' : 'العميل'}</label><input class="${Extras.fl('customer').trim()}" value="${e(d.customer || '')}" oninput="A.f('customer',this.value)">
 ${d.doc_type === 'wo' ? '' : `<label>${d.doc_type === 'return' ? 'الى' : d.doc_type === 'pr' ? 'بيان (Description)' : 'بيان المعدة / العهدة'}</label><input class="${Extras.fl('eq_description').trim()}" value="${e(d.eq_description || '')}" oninput="A.f('eq_description',this.value)">`}</div>
@@ -1639,6 +1642,24 @@ ${qtyRow(l, i)}
 <div class="row snrow"><div><label>Serial Number</label><input value="${e(l.sn || '')}" oninput="A.l(${i},'sn',this.value)"></div><div><label>Part Number / Model Number</label><input value="${e(l.pn || '')}" oninput="A.l(${i},'pn',this.value)"></div></div>
 <label style="display:flex;gap:6px;align-items:center"><input type=checkbox style="width:auto" ${l.struck ? 'checked' : ''} onchange="A.l(${i},'struck',this.checked)">بند مشطوب (يفضل ظاهر ومش بيتحسب)</label></div>`;
   }
+  // v650: التاريخ معروض يوم/شهر/سنة (زي باقي الشاشات) والتخزين يفضل YYYY-MM-DD
+  A.dateIn = v => {
+    const d = S.F.doc; d.doc_date_txt = v;
+    const iso = U.parseDate(v); if (iso) d.doc_date = iso;
+    try { event.target.classList.remove('yl'); } catch (x) { }
+    Extras.clr('doc_date'); Draft.touch();
+  };
+  // عند الخروج من الخانة: لو النص مفهوم بنظبطه على شكل يوم/شهر/سنة، ولو مش مفهوم بنرجّع التاريخ القديم
+  A.dateFix = el => {
+    try {
+      const d = S.F.doc, v = (el && el.value != null) ? el.value : '';
+      const iso = U.parseDate(v);
+      if (iso) { d.doc_date = iso; d.doc_date_txt = ''; if (el) el.value = U.fmtDate(iso); }
+      else if (String(v).trim()) { d.doc_date_txt = ''; if (el) el.value = U.fmtDate(d.doc_date); try { toast('التاريخ مش مفهوم — اكتبه يوم/شهر/سنة'); } catch (x) { } }
+      else { d.doc_date = ''; if (el) el.value = ''; }
+      Draft.touch();
+    } catch (x) { }
+  };
   A.f = (k, v) => { S.F.doc[k] = v; try { event.target.classList.remove('yl'); } catch (x) { } Extras.clr(k); Draft.touch(); };
 
   // ---------- المواقع (قايمة الشركة) ----------
@@ -2061,13 +2082,13 @@ ${qtyRow(l, i)}
       if (String(S.F.doc.doc_type || '') !== wt0 || String(S.F.doc.wo_type || '') !== String(wt[1] || '')) {
         S.F.doc.doc_type = wt0;
         S.F.doc.wo_type = (wt0 === 'wo' || wt0 === 'extwh') ? wt[1] : undefined;
-        S.F.doc.doc_no = suggestNo(wt0, S.F.doc.doc_year, wt[1]);
+        S.F.doc.doc_no = '';
         S.F.orig = [];
       }
       // v539: رقم الإذن اللي كني قاله بالكلام — يتكتب زي ما هو، مش الرقم المقترح.
       // ولو مفيش رقم في كلامه، الرقم بيتحسب من جديد للنوع الحالي (عشان رقم مسودة قديمة ما يتسرّبش)
       if (no) S.F.doc.doc_no = String(no);
-      else S.F.doc.doc_no = suggestNo(wt0, S.F.doc.doc_year, wt[1]);
+      else S.F.doc.doc_no = '';   // v650: مفيش رقم مقترح — محمد بيكتبه بنفسه
       // مسودة الشات بتحل محل أي مسودة قديمة لنفس النوع — البنود هي اللي في الأمر
       // مسودة بأمر من غير أصناف: الشاشة بتفتح ببند فاضي بدل ما نقول «مفيش بنود»
       S.F.lines = ls.length ? ls.concat([blankLine()]) : [blankLine()];
@@ -2634,8 +2655,15 @@ ${qtyRow(l, i)}
   A.useNo = v => { try { S.F.doc.doc_no = String(v); renderForm(true); } catch (x) { } try { A.chkNo(); } catch (x) { } };
   A.saveDoc = () => guard(async () => {
     const F = S.F, d = Object.assign({}, F.doc); const isNew = !!d.isNew; delete d.isNew; const dk = Draft.key(F);
+    if (d.doc_date_txt) { const _iso = U.parseDate(d.doc_date_txt); if (_iso) d.doc_date = _iso; }
+    delete d.doc_date_txt;
     d.doc_year = parseInt(d.doc_year) || new Date().getFullYear(); d.doc_no = String(d.doc_no || '').trim();
-    if (!d.doc_no) { if (!confirm('رقم الإذن فاضي. تحفظه كمسودة بدون رقم؟')) return; }
+    // v651: مفيش حفظ من غير رقم — مفيش حوار «تحفظه كمسودة بدون رقم؟» خالص
+    if (!d.doc_no) {
+      alert('اكتب رقم الإذن الأول.');
+      try { const _el = document.querySelector('input[oninput*="doc_no"]'); if (_el) _el.focus(); } catch (x) { }
+      return;
+    }
     else { const _dup = noDup(d.doc_no, d.id); if (_dup) { try { A.chkNo(); } catch (x) { } const _t = ((U.DOC_TYPES && U.DOC_TYPES[_dup.doc_type]) || {}).title || 'إذن'; alert('الرقم ده مش متاح — معمول بيه إذن قبل كده\n' + _t + (_dup.doc_date ? ' · ' + U.fmtDate(_dup.doc_date) : '')); return; } }
     const lines = F.lines.filter(l => (l.description || '').trim() || l.sn);
     if (!lines.length) return alert('ضيف بند واحد على الأقل.');

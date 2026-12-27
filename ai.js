@@ -2122,106 +2122,36 @@
     return false;
   }
 
-  // الحفظ الفعلي: نفس دالة الشاشة (A.saveDoc) — مش كتابة موازية.
-  // بنسكت confirm/alert بتاعت الشاشة عشان المساعد ما يفتحش نوافذ في نص الشات،
-  // وبنرجّع نص الرسالة لو الحفظ اتوقف (رصيد بالسالب، عدد ناقص…).
+  // v652: المساعد مبيحفظش لوحده خلاص — بيجهّز الإذن في شاشة الإذن ويسيبه لمحمد
+  // يراجعه، يكتب رقم الإذن، ويضغط «حفظ». اتشال من هنا تلات حاجات:
+  //   • النداء التلقائي لـ A.saveDoc (كان بيسجل الإذن قبل ما أي حد يراجعه)
+  //   • كتابة رقم من عند المساعد (nextFreeNo) وإعادة الحفظ برقم تاني لو الرقم متاخد
+  //   • استبدال window.confirm بدالة بترجّع false (كانت بتخلي الحفظ يفشل في صمت)
   async function execSave(plan, q) {
     const A0 = window.A;
-    if (!A0 || !A0.aiDraft || !A0.saveDoc) return { ok: false, text: 'شاشة الإذن مش جاهزة دلوقتي — افتح التطبيق وجرّب تاني.' };
-    const notes = [];
-    const oAlert = window.alert, oConfirm = window.confirm, oToast = window.toast;
-    let quiet = true;
-    window.alert = m => { const s = String(m || '').trim(); if (s) notes.push(s); };
-    window.confirm = m => { const s = String(m || '').trim(); if (s) notes.push(s); return false; };
-    window.toast = (m, d) => { if (!quiet) { try { oToast(m, d); } catch (x) { } } };
+    if (!A0 || !A0.aiDraft) return { ok: false, text: 'شاشة الإذن مش جاهزة دلوقتي — افتح التطبيق وجرّب تاني.' };
     try {
-      // شاشة جديدة كل مرة: من غير كده الشاشة القديمة بتتاخد بنفس رقم الإذن
-      // (والحفظ بيبقى تعديل على إذن قديم بدل إذن جديد) — بالذات لما الحفظ يفضل في الطابور.
+      // شاشة جديدة كل مرة: من غير كده البنود بتتضاف على مسودة إذن قديمة
       try { if (window.APP && window.APP.S) window.APP.S.F = null; } catch (x) { }
-      try { A0.aiDraft(plan.type, plan.loc, plan.lines, plan.site, plan.no); }
-      catch (x) { notes.push(String((x && x.message) || x)); }
-      // الشاشة بتترسم على مراحل (docForm بعدين البنود والرقم) — بنستنى البنود والرقم فعلاً،
-      // مش بس وجود الفورم، وإلا الحفظ بيسبق الرسم ويلاقي رقم فاضي.
+      try { A0.aiDraft(plan.type, plan.loc, plan.lines, plan.site, ''); }
+      catch (x) { return { ok: false, text: 'مقدرتش أجهّز الشاشة: ' + String((x && x.message) || x) }; }
+      // بنستنى البنود بس اللي ترسم — الرقم بيفضل فاضي زي v650/v651
       const want = (plan.lines || []).length;
-      const t0 = Date.now();
       const formOk = await waitUntil(() => {
         const f = St().F;
         if (!f || !f.doc) return false;
-        const ln = (f.lines || []).filter(l => String(l.description || '').trim()).length;
-        if (ln < want) return false;
-        return String(f.doc.doc_no || '').trim() !== '' || (Date.now() - t0) > 1800;
+        return (f.lines || []).filter(l => String(l.description || '').trim()).length >= want;
       }, 7000);
       if (!formOk) return { ok: false, text: 'مقدرتش أفتح شاشة الإذن — جرّب تاني.' };
-      // الرقم: لو الشاشة سيبته فاضي (مفيش أذون من النوع ده قبل كده) بنحسب أول رقم فاضي ونثبته
-      try {
-        const F1 = St().F;
-        if (F1 && F1.doc && !String(F1.doc.doc_no || '').trim()) {
-          const nx = nextFreeNo();
-          if (nx) { if (A0.useNo) A0.useNo(nx); else F1.doc.doc_no = nx; }
-        }
-      } catch (x) { }
-      // v630: الرقم متاخد في الكاش المحلي أو في طابور الرفع؟ بنوقف قبل ما نكتب أي حاجة.
-      // الرقم اللي كني قاله بنفسه: منحفظش ونقوله ونقترح اللي بعده.
-      // رقم حسبه الكود وطلع متاخد: ناخد أول رقم فاضي ونكمّل من غير ما نزعّجه.
-      try {
-        const Fn = St().F;
-        const cur = Fn && Fn.doc ? String(Fn.doc.doc_no || '').trim() : '';
-        if (cur && noTaken(cur)) {
-          const want = String(plan.no || '').trim();
-          if (want && want === cur) {
-            const free = nextFreeNo();
-            EXECPEND = { at: Date.now(), asked: 'no', type: plan.type, lines: plan.lines, site: plan.site, orig: String(q || ''), free: free };
-            try { St().F = null; } catch (x) { }
-            return {
-              ok: false,
-              text: 'رقم ' + cur + ' متاخد — معمول بيه إذن قبل كده (محفوظ على الجهاز أو في طابور الرفع).' +
-                (free ? ' أحفظه بـ ' + free + '؟' : ' قولي رقم تاني.')
-            };
-          }
-          const nx3 = nextFreeNo();
-          if (nx3 && nx3 !== cur) { if (A0.useNo) A0.useNo(nx3); else Fn.doc.doc_no = nx3; }
-        }
-      } catch (x) { }
-      const f0 = St().F;
-      const id = f0 && f0.doc && f0.doc.id;
-      const no0 = f0 && f0.doc ? String(f0.doc.doc_no || '') : '';
-      quiet = false;
-      await A0.saveDoc();
-      await waitUntil(() => { const d = (St().docs || []).find(x => x.id === id); return !!d; }, 5000);
-      let saved = (St().docs || []).find(x => x.id === id);
-      // الرقم كان مستخدم (بيانات الشاشة ممكن تكون قديمة): بنجيب رقم أعلى ونحفظ تاني مرة واحدة
-      if (!saved && notes.some(x => /مش متاح|معمول بيه/.test(x))) {
-        try {
-          const used = new Set((St().docs || []).map(d => String(d.doc_no || '').trim()));
-          let mx = 0; used.forEach(v => { const n = parseInt(v.replace(/[^\d]/g, ''), 10); if (!isNaN(n) && n > mx) mx = n; });
-          const nx2 = String(mx + 1);
-          const F2 = St().F;
-          if (F2 && F2.doc && !used.has(nx2)) {
-            F2.doc.doc_no = nx2;
-            notes.length = 0;
-            await A0.saveDoc();
-            await waitUntil(() => { const d = (St().docs || []).find(x => x.id === id); return !!d; }, 5000);
-            saved = (St().docs || []).find(x => x.id === id);
-          }
-        } catch (x) { }
-      }
-      if (!saved) {
-        const why = notes.find(x => x && !/^\s*$/.test(x)) || '';
-        return { ok: false, text: why ? why.split('\n')[0].trim() : 'الإذن ما اتحفظش.', notes: notes };
-      }
-      // الشاشة اتقفلت: الإذن بقى محفوظ، وأمر جديد لازم يبدأ من شاشة جديدة
-      try { St().F = null; } catch (x) { }
-      const n = (St().lines || []).filter(l => l.document_id === id && String(l.description || '').trim() && !l.struck).length;
-      const ty = AR(plan.type || saved.doc_type);
-      const no = String(saved.doc_no || no0 || '');
+      const f1 = St().F;
+      const n = (f1 && f1.lines ? f1.lines : []).filter(l => String(l.description || '').trim()).length;
+      const ty = AR(plan.type || (f1 && f1.doc && f1.doc.doc_type) || '');
       return {
-        ok: true, id: id, no: no, type: plan.type || saved.doc_type, lines: n,
-        text: 'عملت ' + ty + (no ? ' رقم ' + no : '') + (n ? ' — ' + plural(n, 'بند', 'بنود') : '') + ' · اتحفظ ✓'
+        ok: true, prepared: true, saved: false, no: '', lines: n,
+        text: 'جهزت ' + ty + (n ? ' — ' + plural(n, 'بند', 'بنود') : '') + ' في الشاشة، والرقم فاضي. راجع البنود، اكتب رقم الإذن، واضغط «حفظ» — أنا مبحفظش لوحدي.'
       };
     } catch (x) {
-      return { ok: false, text: 'الحفظ وقف: ' + String((x && x.message) || x || ''), notes: notes };
-    } finally {
-      window.alert = oAlert; window.confirm = oConfirm; window.toast = oToast;
+      return { ok: false, text: 'تجهيز الإذن وقف: ' + String((x && x.message) || x || '') };
     }
   }
 
@@ -2247,7 +2177,7 @@
         const plan = PENDDOC; PENDDOC = null;
         if (plan && plan.lines && plan.lines.length) {
           const sv = await execSave(plan, q);
-          return { text: sv.text, facts: JSON.stringify({ saved: sv.ok, doc_no: sv.no, lines: sv.lines }) };
+          return { text: sv.text, facts: JSON.stringify({ prepared: sv.ok, saved: false, lines: sv.lines }) };
         }
       }
       if (res.ok && !(res.draft || []).length) {
@@ -2276,18 +2206,18 @@
       }
       return null;
     }
-    // ٢) احفظ الإذن المفتوح
+    // ٢) «احفظ الإذن» — v652: المساعد مبيحفظش ومش بيعيد بناء الشاشة (عشان ما يمسحش
+    // اللي محمد كتبه). بيقوله يكتب الرقم ويضغط «حفظ» بنفسه.
     if (m.id === 'save') {
       const F = St().F;
-      if (!F || !F.doc) return { text: 'مفيش إذن مفتوح أحفظه — قول «اعمل إذن» الأول.' };
-      const plan = {
-        type: F.doc.doc_type, site: String(F.doc.site || ''),
-        loc: String(F.doc.wo_type || ''), no: String(F.doc.doc_no || ''),
-        lines: (F.lines || []).filter(l => String(l.description || '').trim()).map(l => ({ name: l.description, qty: l.qty, sn: l.sn }))
+      if (!F || !F.doc) return { text: 'مفيش إذن مفتوح — قول «اعمل إذن» الأول، وبعدها اكتب رقم الإذن واضغط «حفظ» في الشاشة.' };
+      const no = String(F.doc.doc_no || '').trim();
+      const n = (F.lines || []).filter(l => String(l.description || '').trim()).length;
+      if (!n) return { text: 'الإذن المفتوح مفيهوش بنود — ضيف صنف الأول.' };
+      return {
+        text: (no ? '' : 'اكتب رقم الإذن الأول. ') + 'الإذن قدامك في الشاشة (' + plural(n, 'بند', 'بنود') + ') — راجعه واضغط «حفظ». أنا مبحفظش لوحدي.',
+        facts: JSON.stringify({ saved: false, need_no: !no, lines: n })
       };
-      if (!plan.lines.length) return { text: 'الإذن المفتوح مفيهوش بنود — ضيف صنف الأول وأنا أحفظه.' };
-      const sv = await execSave(plan, q);
-      return { text: sv.text, facts: JSON.stringify({ saved: sv.ok, doc_no: sv.no }) };
     }
     // ٣) بند في الإذن المفتوح
     if (m.id === 'line') {
@@ -3409,11 +3339,32 @@
       ).then(t => { const v = String(t || '').trim(); if (v.length > 20) ltmSet(v); }).catch(() => { });
     } catch (x) { }
   }
+  // v652: اللي بيتبعت للمزوّد = اللي السؤال محتاجه بس، مش نتيجة الأداة كاملة.
+  // بنقصّد الصفوف (20 للأساسي، 12 للجوه) والنص (180 حرف) وبنشيل حقول مش بتتفيد الإجابة
+  // (روابط الكارت، المسارات، الصور) — الأسماء والأرصدة والسيريالات اللي السؤال محتاجها بتفضل.
+  const SLIM_DROP = { card: 1, path: 1, url: 1, photo: 1, img: 1, b64: 1, base64: 1, local: 1, blob: 1, workspace_id: 1, raw: 1 };
+  function slimRes(v, d) {
+    const dep = d || 0;
+    if (v === null || v === undefined) return v;
+    if (typeof v === 'string') return v.length > 180 ? v.slice(0, 180) + '…' : v;
+    if (typeof v !== 'object') return v;
+    if (Array.isArray(v)) {
+      const cap = dep === 0 ? 20 : 12;
+      const out = v.slice(0, cap).map(x => slimRes(x, dep + 1));
+      if (v.length > cap) out.push({ more: v.length - cap });
+      return out;
+    }
+    const o = {};
+    Object.keys(v).forEach(k => { if (!SLIM_DROP[k]) o[k] = slimRes(v[k], dep + 1); });
+    return o;
+  }
+
   async function aiRun(q, create) {
     const t0 = Date.now();
     const ctx = convCtx(), fx = fixCtx();
     let head = (sayNear(q, 6) ? 'أمثلة من كلامكم قبل كده (نفس أسلوبه):\n' + sayNear(q, 6) + '\n\n' : '')
-      + (ltmGet() ? 'اللي فاكره عن كني (ملاحظاتك إنت):\n' + ltmGet() + '\n\n' : '')
+      // v652: «اللي فاكره عن كني» اتشال من الرسالة — ملاحظات شخصية مش محتاجة للإجابة،
+      // ومكانهاش في أي طلب بيانات. (المساعد لسه بيكتب الملاحظات محليًا لو احتاجها.)
       + (ctx ? 'آخر الرسائل (سياق — مش بيانات):\n' + ctx + '\n\n' : '')
       + (fx ? 'تصحيحات كني السابقة (اعتمد عليها):\n' + fx + '\n\n' : '')
       + 'سؤال كني:\n' + q;
@@ -3486,7 +3437,7 @@
         let res;
         try { res = name === 'editItem' ? await toolEditItem(o.args || {}, q) : name === 'addItem' ? await toolAddItem(o.args || {}, q) : (TOOLNAMES.indexOf(name) >= 0 ? toolOut(name, o.args, q) : { err: 'أداة مش موجودة: ' + name, tools: TOOLNAMES }); }
         catch (x) { res = { err: 'الأداة وقعت: ' + String((x && x.message) || x) }; }
-        facts.push('[' + name + '] ' + JSON.stringify(res));
+        facts.push('[' + name + '] ' + JSON.stringify(slimRes(res)));
         continue;
       }
       // JSON اتقطع في النص (حد توكنز): بناخد اللي في answer زي ما هو
@@ -4573,13 +4524,12 @@
       try {
         if (!DOCPLAN && PERMIT && PERMIT.no && PERMIT.open && PERMIT.open.length) PENDNO = { no: String(PERMIT.no), at: Date.now() };
       } catch (x) { }
-      // v629: مسودة كاملة جوه أمر تنفيذ = بتتحفظ بالكود قبل ما أي كلام يطلع.
-      // نفس دالة الحفظ بتاعة الشاشة (A.saveDoc) — يعني نفس التحققات والطابور والسيرفر.
+      // v652: مسودة كاملة جوه أمر تنفيذ = بتتجهّز في الشاشة بس. مفيش حفظ بالكود.
       if (!err && EXECNOW && DOCPLAN && (DOCPLAN.lines || []).length) {
         const plan = DOCPLAN; DOCPLAN = null; DOCPLAN_CARD = null;
         const sv = await execSave(plan, q);
         answer = sv.text; src = '';
-        facts = facts || JSON.stringify({ saved: sv.ok, doc_no: sv.no, lines: sv.lines });
+        facts = facts || JSON.stringify({ prepared: sv.ok, saved: false, lines: sv.lines });
         M._lastRun = { facts: facts, tools: 0, calls: 0 };
       }
       if (answer) {
