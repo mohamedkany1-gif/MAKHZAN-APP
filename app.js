@@ -1,5 +1,5 @@
 (function () {
-  window.APP_VER = 'v652';
+  window.APP_VER = 'v656';
   const e = U.e, app = document.getElementById('app');
   const S = { items: [], ids: [], docs: [], lines: [], settings: {}, F: null, filter: 'all', q: '', iq: '', itype: '', sq: '', tplOpen: false };
   const A = window.A = window.A || {};
@@ -198,7 +198,9 @@
   function toastQuick(m, ms) { TOAST_QUICK = true; try { toast(m, ms); } finally { TOAST_QUICK = false; } }
   function toast(m, ms, actLbl, actFn) {
     // v440: الرسالة العادية تفضل 8 ثواني على الأقل، ورسالة الخطأ تفضل لحد ما المستخدم يقفلها
-    const s0 = String(m == null ? '' : m);
+    // v655: مفيش «اتحفظ ✓» كاذبة — لو كتابة الطابور فشلت، الرسالة بتتغيّر للحقيقة (كل الشاشات)
+    let s0 = String(m == null ? '' : m);
+    try { if (window.DB && DB.honest) s0 = DB.honest(s0); } catch (x) { }
     const isErr = !TOAST_QUICK && /خطأ|فشل|فشلت|مقدرتش|مش قادر|مفيش نت|مفيش اتصال|مفيش جلسة|مرفوض|اترفض|ممنوع|متحمّل|ما اترفع|ما اتحفظ|ما اتسجل|ما اتحذف|مش اترفع|مش اتحفظ|مش بتتحفظ|مش متسجل|جرب تاني|جرّب تاني|وقف/.test(s0);
     // v504: كل الرسايل بتختفي لوحده في ٢٠٠٠ مللي كحد أقصى — الخطأ والعادي زي بعض.
     // (كانت قاعدة v440 بتخلّي رسالة الخطأ تفضل لحد ما محمد يدوس ×؛ هو طلب صريح إنها تختفي لوحدها)
@@ -888,6 +890,14 @@
       try { toast('تنبيه: «' + lbl + '» مش بيتحفظ — العمود ' + d.t + '.' + d.col + ' مش موجود في قاعدة البيانات', 7000); } catch (x) { }
     });
   } catch (x) { }
+  // v655: عملية رفضها السيرفر رفض نهائي وهي في الطابور الـnative — لازم تبان، مش تفضل معلّقة في صمت
+  window.addEventListener('offbad', e => {
+    try {
+      const d = (e && e.detail) || {};
+      const why = String(d.why || '').slice(0, 80);
+      toast('حاجة في الطابور ما اترفعتش: ' + (why || 'السيرفر رفضها') + ' — رجعت مستنية', 8000);
+    } catch (x) { }
+  });
   window.addEventListener('offflush', e => {
     try {
       // v559: رسالة الطابور العامة ما تغطيش رسالة فشل الحفظ (٣ ثواني بعدها)
@@ -1286,27 +1296,30 @@
     });
   };
   A.apprSend = (id, to) => guard(async () => {
+    const w0 = Date.now();   // v653
     try { await apprSet(id, { st: 'wait', to: to, at: new Date().toISOString() }); }
     catch (e) { return toast('مش قادر يسجل حالة الموافقة: ' + String((e && e.message) || e), 8000); }
     docView(id);
     const d = S.docs.find(x => x.id === id) || {};
     const sh = document.querySelector('#printRoot .sheet'); if (sh) A.fitSheet(sh, true);
     const nm = (d.doc_type || 'doc') + '_' + (d.doc_no || 'draft') + '_' + (d.doc_year || '') + (d.revision > 1 ? '_r' + d.revision : '') + '.pdf';
-    toast('اتسجل: مستني موافقة ' + to);
+    toast(DB.saveMsg(w0, 'اتسجل: مستني موافقة ' + to));
     try { await U.pdfPreview(nm, document.getElementById('printRoot').innerHTML, true); } catch (x) { U.pdfFail(x); }
   });
   A.apprMark = (id, st) => guard(async () => {
+    const w0 = Date.now();   // v653
     try { await apprSet(id, { st: st, dt: st ? new Date().toISOString() : null }); }
     catch (e) { return toast('مش قادر يسجل حالة الموافقة: ' + String((e && e.message) || e), 8000); }
     docView(id);
-    toast(st === 'ok' ? 'اتسجل: اتوافق عليه' : st === 'no' ? 'اتسجل: مرفوض' : 'اتشالت الحالة');
+    toast(DB.saveMsg(w0, st === 'ok' ? 'اتسجل: اتوافق عليه' : st === 'no' ? 'اتسجل: مرفوض' : 'اتشالت الحالة'));
   });
   A.apprPhoto = async (inp, id) => guard(async () => {
     const f = inp.files[0]; if (!f) return;
+    const w0 = Date.now();   // v653
     const b = await U.resizeImage(f, 1400); const p = await DB.uploadPhoto(b);
     try { await apprSet(id, { img: p }); }
     catch (e) { return toast('الصورة اترفعت بس مش قادر يسجلها في الموافقة: ' + String((e && e.message) || e), 8000); }
-    docView(id); toast('الصورة اتحفظت');
+    docView(id); toast(DB.saveMsg(w0, 'الصورة اتحفظت'));
   });
   function apprCard(d) {
     const a = apprOf(d.id) || {}, st = a.st || '';
@@ -1366,7 +1379,7 @@
   A.delAllDocs = () => {
     const n = S.docs.length; if (!n) return toast('مفيش أذون');
     askOnce('حذف كل الأذون', 'عدد الأذون: ' + n + '<br>سيتم نقلها كلها إلى السلة، ويمكن استعادتها.',
-      () => guard(async () => { for (const d of S.docs.slice()) { await DB.remove('documents', d.id); } await reload(); toast('تم نقل كل الأذون إلى السلة'); A.go('#/docs'); }));
+      () => guard(async () => { const w0 = Date.now(); for (const d of S.docs.slice()) { await DB.remove('documents', d.id); } await reload(); toast(DB.saveMsg(w0, 'تم نقل كل الأذون إلى السلة')); A.go('#/docs'); }));
   };
   function trashList(dd, di, de, q, limit) {
     S.trashDocs = dd; S.trashItems = di; S.trashEquip = de || [];
@@ -1767,7 +1780,8 @@ ${qtyRow(l, i)}
   const setSnap = () => JSON.stringify({ s: S.settings.sites || [], o: S.settings.sitesOff || [] });
   const setUndo = snap => () => { try { const j = JSON.parse(snap); S.settings.sites = j.s || []; S.settings.sitesOff = j.o || []; } catch (x) { } };
   const saveSet = async (okMsg, undo) => {
-    try { await DB.saveSettings(S.settings); if (okMsg) toast(okMsg); return true; }
+    const w0 = Date.now();   // v655: رسالة الحفظ من نتيجة الكتابة الفعلية
+    try { await DB.saveSettings(S.settings); if (okMsg) toast(DB.saveMsg(w0, okMsg)); return true; }
     catch (e) {
       try { if (undo) undo(); } catch (x) { }
       toast('مش قادر يحفظ: ' + String((e && e.message) || e) + ' — التعديل اترجع زي ما كان', 8000);
@@ -2326,6 +2340,7 @@ ${qtyRow(l, i)}
     if (!nm) { toast('اكتب اسم الصنف الأول'); return; }
     const it = { id: DB.uid(), name: nm, part_no: String(f.pn || '').trim(), description: String(f.desc || '').trim() || nm, item_type: '', model: '', size: '', created_at: DB.now ? DB.now() : undefined };
     // v629: رفض السيرفر ما يتقالش عليه «اتسجل» — بنوقف وبنقول السبب والفورم بيفضل زي ما هو
+    const w0 = Date.now();   // v655: رسالة الحفظ من نتيجة الكتابة الفعلية
     try { await DB.saveMany('items', [it]); }
     catch (x) {
       try { toast('مش قادر أسجّل الصنف: ' + String((x && x.message) || x).slice(0, 90), 9000); } catch (y) { }
@@ -2345,7 +2360,7 @@ ${qtyRow(l, i)}
     const a = snCart(); a.push({ k: 'it', id: it.id, name: it.name, desc: it.description, sn: '', pn: it.part_no, ph: '' }); snCartSet(a);
     lnameSet(it.part_no, String(f.desc || '').trim() || nm);
     SNS.newF = null; SNS.q = ''; SNS.last = null;
-    toast('اتسجل واتضاف للسلة ✓'); snPage();
+    toast(DB.saveMsg(w0, 'اتسجل واتضاف للسلة ✓')); snPage();
   });
   // الكاميرا: بنفتح الماسح الموجود، وأول ما يقرا بنرجع للسريال ونبحث بيه على طول
   A.snScan = () => {
@@ -2727,7 +2742,7 @@ ${qtyRow(l, i)}
       if (gone.length) await Promise.all(gone.map(oid => DB.remove('document_lines', oid)));
     };
     // الحفظ ما بيقولش «اتحفظ» غير بعد ما الكتابة تخلص: يا نجحت على السيرفر، يا استنت في الطابور، يا اترفضت.
-    const q0 = DB.queuedCount || 0;
+    const q0 = Date.now();   // v655: وقت بداية الحفظ — رسالة الحفظ بتتقرأ من نتيجة الكتابة الفعلية
     // v432: المسودة تتشال قبل ما نستنى السيرفر — لو البرنامج اتقفل أو النت قطع في نص الحفظ،
     // الإذن يكون اتسجل والمسودة ما ترجعش تظهر تاني. ولو الحفظ ما تمّش بنرجّعها (في finally تحت).
     try { Draft.clear(dk); } catch (x) { }
@@ -2737,6 +2752,18 @@ ${qtyRow(l, i)}
     // والشاشة بتروح للمعاينة على طول — من غير انتظار للشبكة ومن غير «النت بطيء… لسه بيحاول».
     // الرفع بيحصل في الخلفية: دلوقتي لو النت شغال، وأول ما يرجع لو مش شغال.
     // والبند ما بيتشالش من الطابور غير لما السيرفر يقبله فعلاً، فمفيش حفظ بيضيع.
+    // v656: منع تعديل نفس الإذن من جهازين — بنقارن رقم المراجعة اللي على السيرفر
+    // بالرقم اللي الإذن اتفتح بيه. لو اتغيّر يبقى حد تاني عدّله بعدك.
+    if (!isNew && window.MZLock && window.MZFlags && MZFlags.on('optimistic_lock')) {
+      try {
+        const chk = await MZLock.checkBeforeSave(dSend);
+        if (chk && chk.conflict) {
+          const open = confirm('الإذن ده اتعدل من جهاز تاني بعد ما فتحته.\n\nموافق = احفظ نسختي (التعديل التاني هيتكتب فوقه)\nإلغاء = افتح الأحدث الأول');
+          if (!open) { saveBtnBusy(false); if (S.F) { try { Draft.save(); } catch (x) { } } A.go('#/doc/' + d.id); return; }
+        }
+        if (chk && chk.rev != null) dSend.rev = chk.rev;
+      } catch (x) { }
+    }
     try {
       if (isNew && !dSend.doc_key) { const k = DB.docKey(dSend); if (k) dSend.doc_key = k; }
       settled = DB.queueSave('documents', dSend, rows, gone) !== false;
@@ -2806,7 +2833,8 @@ ${qtyRow(l, i)}
       }
     }
     S.F = null; Extras.flags = null; Draft.clear(dk);
-    toast(srvOk ? 'اتحفظ ✓' : 'اتحفظ على الموبايل — هيترفع لما النت يرجع', srvOk ? 2400 : 6000);
+    // v655: «اتحفظ ✓» مش بتتقال لو الكتابة المحلية فشلت (سجل/طابور)
+    toast(srvOk ? DB.saveMsg(q0, 'اتحفظ ✓') : 'اتحفظ على الموبايل — هيترفع لما النت يرجع', srvOk ? 2400 : 6000);
     A.go('#/doc/' + d.id);
     setTimeout(() => { try { maybeUpd(); } catch (x) { } }, 800);
   });
@@ -2938,7 +2966,7 @@ ${others.length ? `<div class=card><b>نسخ تانية بنفس الرقم</b>$
         const ls = (S.lines || []).filter(l => l.document_id === id);
         const neg = negAfter(d.doc_type, ls, id, true);
         if (neg.length) { alert('مش هينفع تمسح الإذن ده:\n\n' + neg.map(x => '• ' + x.name + ' — الرصيد هيبقى ' + x.net).join('\n') + '\n\nالإذن ده هو اللي بيسجل الدخول اللي بيغطي الصرف المسجل. سجّل دخول بديل الأول، وبعدها امسحه.'); return; }
-        await DB.remove('documents', id); await reload(); toast('تم نقل الإذن إلى السلة'); A.go('#/docs');
+        const w0 = Date.now(); await DB.remove('documents', id); await reload(); toast(DB.saveMsg(w0, 'تم نقل الإذن إلى السلة')); A.go('#/docs');
       }));
   };
   A.importDoc = inp => guard(async () => {
@@ -3029,19 +3057,18 @@ ${!i.isNew ? Extras.timeline(i) : ''}
         return dupBox('الصنف موجود بالبارت ده', 'البارت <b dir=ltr>' + e(pv) + '</b> مسجل على <b>' + e(other.name || other.name_ar || other.name_en || '') + '</b>.<br>مفيش كارت جديد بنفس البارت — افتح الكارت وزوّد عليه العدد أو السريال.', { hash: cardHash(other), openLabel: 'افتح الكارت' });
       }
     }
-    const q0 = DB.queuedCount || 0;
+    const q0 = Date.now();   // v655: وقت بداية الحفظ — رسالة الحفظ بتتقرأ من نتيجة الكتابة الفعلية
     await DB.save('items', i);
     const rows = IF.ids.filter(x => (x.value || '').trim()).map(x => ({ id: x.id, item_id: i.id, kind: x.kind, value: x.value.trim() })); if (IF.sec) rows.push({ id: IF.secId, item_id: i.id, kind: 'SECTION', value: IF.sec });
     await DB.saveMany('item_ids', rows); const keep = new Set(rows.map(r => r.id)); const gone = [...IF.origIds].filter(o => !keep.has(o)); await Promise.all(gone.map(o => DB.remove('item_ids', o)));
-    const queued = (DB.queuedCount || 0) > q0;
     quickApply({ items: mergeRows(S.items, [Object.assign({}, i, { created_at: i.created_at || new Date().toISOString() })]), ids: mergeRows(S.ids.filter(x => !gone.includes(x.id)), rows) });
-    const qf = !!(DB.qFail && Date.now() - DB.qFail < 8000);
-    toast(qf ? 'مش قادر أحفظ على الموبايل — المساحة على التليفون مليانة. فضّي مساحة وجرّب تاني' : queued ? 'اتحفظ على الموبايل — هيتسجل لما النت يرجع' : 'اتحفظ ✓', qf ? 9000 : queued ? 7000 : 2400); A.go('#/items');
+    // v655: رسالة الحفظ من نتيجة الكتابة الحقيقية (سيرفر / طابور / سجل / فشل)
+    toast(DB.saveMsg(q0, 'اتحفظ ✓')); A.go('#/items');
   });
   A.delItem = () => {
     const it = (IF && IF.item) || {};
     askCode('حذف الصنف', e(it.name || 'الصنف') + '<br>الحذف نهائي من قاعدة البيانات ومش هينفع ترجّعه.',
-      () => guard(async () => { await DB.remove('items', it.id); await reload(); toast('تم نقل الصنف إلى السلة'); A.go('#/items'); }));
+      () => guard(async () => { const w0 = Date.now(); await DB.remove('items', it.id); await reload(); toast(DB.saveMsg(w0, 'تم نقل الصنف إلى السلة')); A.go('#/items'); }));
   };
 
   // ---------------- search ----------------
@@ -3106,6 +3133,7 @@ ${window.Vision ? Vision.settingsCard() : ''}
 <div id=trlist style="max-height:52vh;overflow:auto;-webkit-overflow-scrolling:touch;border:1px solid #eef1f6;border-radius:12px;padding:2px 6px">${trashList(dd, di, de, S.trq || '', S.trN || 300)}</div></div>
 
 ${window.MZAI ? MZAI.settingsCard() : ''}
+${window.MZMon ? MZMon.settingsCard() : ''}
 <div class=card style="text-align:center"><b>عن البرنامج</b><div class=sm style="margin:6px 0">MAKHZAN ERP · الإصدار 75 · بناء ${e(window.APP_VER || '')}</div><img src="sig.png" alt="توقيع" style="width:200px;max-width:72%;height:auto;display:block;margin:10px auto 2px"><div class=sm>توقيع المسؤول</div><div class=sm style="margin-top:8px;color:#8a94a6">برنامج المخزن · نسخة الموبايل · 2026</div></div>
 <div class=card><b>الحفظ التلقائي للمسودات</b><div class=sm style="margin:4px 0">أي إذن جديد بيتحفظ لوحده على الموبايل وانت بتكتب، من غير نت. لو البرنامج اتقفل أو النت قطع، تفتحه تاني وتلاقي زرار يرجّعك لنفس النقطة.</div><div class=ln>الحالة: <b>${Draft.on() ? 'شغال' : 'متوقف'}</b><button class="btn sm ${Draft.on() ? 'sec' : ''}" style="float:left;margin:0" onclick="A.draftToggle()">${Draft.on() ? 'إيقاف' : 'تشغيل'}</button></div>${Draft.list().length ? `<div class=sm style="margin-top:6px">مسودات محفوظة دلوقتي: ${Draft.list().length}</div>` : '<div class=sm style="margin-top:6px">مفيش مسودات محفوظة دلوقتي.</div>'}</div>
 `; setPage(A.acctPage(cards), 'settings');
@@ -3171,7 +3199,7 @@ ${window.MZAI ? MZAI.settingsCard() : ''}
   };
   A.pickImport2 = () => document.getElementById('impf').click();
   A.tplToggle = () => { if (!S.tplOpen && !confirm('ده الجزء الثابت من ورقة سيجما. متأكد إنك عايز تعدله؟')) return; S.tplOpen = !S.tplOpen; settings(); };
-  A.saveTpl = () => guard(async () => { const t = {}; ['company_en', 'dept_en', 'branch', 'company_ar', 'dept_ar', 'confirm_name', 'receipt_phrase', 'footer_note'].forEach(k => t[k] = $('#t_' + k).value); S.settings.template = t; await DB.saveSettings(S.settings); S.tplOpen = false; toast('القالب اتحفظ'); settings(); });
+  A.saveTpl = () => guard(async () => { const w0 = Date.now(); const t = {}; ['company_en', 'dept_en', 'branch', 'company_ar', 'dept_ar', 'confirm_name', 'receipt_phrase', 'footer_note'].forEach(k => t[k] = $('#t_' + k).value); S.settings.template = t; await DB.saveSettings(S.settings); S.tplOpen = false; toast(DB.saveMsg(w0, 'القالب اتحفظ')); settings(); });
   A.logo = inp => guard(async () => { const f = inp.files[0]; if (!f) return; const b = await U.resizeImage(f, 400); const url = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(b); }); S.settings.logo = url; await DB.saveSettings(S.settings); settings(); });
   // v640: «نسخة دلوقتي» بتعمل الاتنين على طول (السيرفر + الموبايل) — من غير أي سؤال
   A.backupNow = () => guard(async () => {
@@ -3216,7 +3244,7 @@ ${window.MZAI ? MZAI.settingsCard() : ''}
     const h = g[1].map(U.norm); const ci = re => h.findIndex(x => re.test(x)); const c = { name: ci(/^(الاسم|name)/), type: ci(/^(النوع|type)/), model: ci(/^(الموديل|model)/), size: ci(/^(المقاس|size)/), dims: ci(/^(الابعاد|dim)/), pn: ci(/part/), sn: ci(/^sn|^pn|رقم/), desc: ci(/^(الوصف|desc)/), use: ci(/(بيتستخدم|used)/) };
     if (c.name < 0) return alert('لازم يبقى فيه عمود "الاسم" في أول صف.');
     let n = 0; const rows = [], idr = []; for (let r = 2; r < g.length; r++) { const x = g[r]; if (!x || !x[c.name]) continue; const id = DB.uid(); rows.push({ id, name: x[c.name], item_type: c.type >= 0 ? x[c.type] : '', model: c.model >= 0 ? x[c.model] : '', size: c.size >= 0 ? x[c.size] : '', dims: c.dims >= 0 ? x[c.dims] : '', part_no: c.pn >= 0 ? x[c.pn] : '', description: c.desc >= 0 ? x[c.desc] : '', used_for: c.use >= 0 ? x[c.use] : '', used_for_general: true }); if (c.sn >= 0 && x[c.sn]) x[c.sn].split('|').map(s => s.trim()).filter(Boolean).forEach(s => { const m = s.match(/^(SN|PN|MN|BARCODE)\s*[:：]\s*(.+)$/i); idr.push({ id: DB.uid(), item_id: id, kind: m ? m[1].toUpperCase() : 'SN', value: m ? m[2].trim() : s }); }); n++; }
-    if (!n || !confirm(`هيضيف ${n} صنف. تكمل؟`)) return; await DB.saveMany('items', rows); await DB.saveMany('item_ids', idr); await reload(); toast(n + ' صنف اتضافوا'); items();
+    if (!n || !confirm(`هيضيف ${n} صنف. تكمل؟`)) return; const w0 = Date.now(); await DB.saveMany('items', rows); await DB.saveMany('item_ids', idr); await reload(); toast(DB.saveMsg(w0, n + ' صنف اتضافوا')); items();
   });
   A.fullExport = () => guard(async () => {
     toast('جارٍ تجهيز ملف التصدير…', 8000); await Lib.load('jszip'); const z = new JSZip(); const snap = DB.localSnapshot(); z.file('data.json', JSON.stringify(snap));

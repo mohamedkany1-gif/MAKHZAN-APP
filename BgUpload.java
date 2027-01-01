@@ -34,6 +34,9 @@ public class BgUpload {
 
     private final Context ctx;
 
+    /** v3: عملية جديدة دخلت الطابور — الخدمة لو نايمة تستنى دورها تصحى فورًا. */
+    static volatile boolean WAKE = false;
+
     public BgUpload(Context c) { this.ctx = c.getApplicationContext(); }
 
     @JavascriptInterface
@@ -58,6 +61,7 @@ public class BgUpload {
                     .commit();
             // v442: pending بيتحسب من العناصر الموجودة فعلًا — مفيش عدّاد بيفضل معلّق
             sp.edit().putInt("pending", recount(sp)).apply();
+            WAKE = true;
             Intent i = new Intent(ctx, Svc.class);
             if (Build.VERSION.SDK_INT >= 26) ctx.startForegroundService(i);
             else ctx.startService(i);
@@ -81,7 +85,90 @@ public class BgUpload {
 
     /** إصدار الجسر. الصفحة بتستخدمه عشان تعرف إن النسخة دي بتاخد توكن الجلسة (6 باراميترات). */
     @JavascriptInterface
-    public int ver() { return 2; }
+    public int ver() { return 3; }
+
+    /** v3: عنصر من طابور الصفحة (صف جدول / طلب REST) — نفس الطابور ونفس الخدمة، فبيترفع والتطبيق مقفول.
+     *  json فيه: m (method) · p (path جوه السيرفر) · b (body) · pr (Prefer) · seq · url · key · access · refresh.
+     *  بيرجّع true بس لو الكتابة على القرص تمّت (commit) — الصفحة ما بتشيلش العملية من طابورها غير كده. */
+    @JavascriptInterface
+    public boolean req(String json) {
+        try {
+            if (json == null || json.length() == 0) return false;
+            JSONObject o = new JSONObject(json);
+            String m = o.optString("m", "").toUpperCase();
+            String p = o.optString("p", "");
+            if (m.length() == 0 || p.length() == 0) return false;
+            o.put("m", m);
+            o.put("try", 0);
+            o.put("at", 0);
+            SharedPreferences sp = ctx.getSharedPreferences("upq", Context.MODE_PRIVATE);
+            int n = sp.getInt("n", 0) + 1;
+            boolean ok = sp.edit().putString("q" + n, o.toString()).putInt("n", n).putLong("pause", 0).commit();
+            if (!ok) return false;
+            sp.edit().putInt("pending", recount(sp)).apply();
+            WAKE = true;
+            Intent i = new Intent(ctx, Svc.class);
+            if (Build.VERSION.SDK_INT >= 26) ctx.startForegroundService(i);
+            else ctx.startService(i);
+            return true;
+        } catch (Throwable t) { return false; }
+    }
+
+    /** العمليات اللي السيرفر قبلها (seq) — القراءة بتمسح، فالصفحة تاخدها مرة واحدة. */
+    @JavascriptInterface
+    public String acked() {
+        try {
+            SharedPreferences sp = ctx.getSharedPreferences("upq", Context.MODE_PRIVATE);
+            String v = sp.getString("ackq", "[]");
+            sp.edit().remove("ackq").apply();
+            return (v == null || v.length() == 0) ? "[]" : v;
+        } catch (Throwable t) { return "[]"; }
+    }
+
+    /** العمليات اللي فشلت فشل نهائي (السيرفر رفضها): [{s:seq, e:السبب}] — القراءة بتمسح. */
+    @JavascriptInterface
+    public String bads() {
+        try {
+            SharedPreferences sp = ctx.getSharedPreferences("upq", Context.MODE_PRIVATE);
+            String v = sp.getString("badq", "[]");
+            sp.edit().remove("badq").apply();
+            return (v == null || v.length() == 0) ? "[]" : v;
+        } catch (Throwable t) { return "[]"; }
+    }
+
+    /** seq بتاع العملية اللي السيرفر قبلها (بيتسجل للصفحة عشان تشيلها من السجل). */
+    static void ackRow(Context c, JSONObject o) {
+        try {
+            if (o == null) return;
+            String sq = o.optString("seq", "");
+            if (sq == null || sq.length() == 0) return;
+            SharedPreferences sp = c.getSharedPreferences("upq", Context.MODE_PRIVATE);
+            JSONArray a;
+            try { a = new JSONArray(sp.getString("ackq", "[]")); } catch (Throwable t) { a = new JSONArray(); }
+            a.put(sq);
+            while (a.length() > 300) { try { a.remove(0); } catch (Throwable t) { break; } }
+            sp.edit().putString("ackq", a.toString()).commit();
+        } catch (Throwable t) { }
+    }
+
+    /** العملية فشلت نهائي: بتتسجل بالـseq والسبب عشان الصفحة ترجّعها لطابورها وتقول لمحمد. */
+    static void badRow(Context c, JSONObject o, String why) {
+        try {
+            if (o == null) return;
+            String sq = o.optString("seq", "");
+            if (sq == null || sq.length() == 0) return;
+            SharedPreferences sp = c.getSharedPreferences("upq", Context.MODE_PRIVATE);
+            JSONArray a;
+            try { a = new JSONArray(sp.getString("badq", "[]")); } catch (Throwable t) { a = new JSONArray(); }
+            JSONObject b = new JSONObject();
+            b.put("s", sq);
+            b.put("e", why == null ? "" : why);
+            b.put("t", o.optString("t", ""));
+            a.put(b);
+            while (a.length() > 200) { try { a.remove(0); } catch (Throwable t) { break; } }
+            sp.edit().putString("badq", a.toString()).commit();
+        } catch (Throwable t) { }
+    }
 
     /** لو فيه صور مستنية من مرة فاتت، بنشغّل الخدمة تكمّلها أول ما التطبيق يفتح. */
     @JavascriptInterface
@@ -92,7 +179,8 @@ public class BgUpload {
             int p = recount(sp);
             sp.edit().putInt("pending", p).apply();
             if (p <= 0) return;
-            if (!hasRunnable(sp)) return;   // كله في استنى دور — مش بنصحّي إشعار على الفاضي
+            // v3: لو كله في استنى دور، الخدمة بتقوم وتستنى الميعاد جوه (بدل ما الرفع يقف لحد ما التطبيق يفتح تاني)
+            WAKE = true;
             sp.edit().putLong("pause", 0).apply();
             Intent i = new Intent(ctx, Svc.class);
             if (Build.VERSION.SDK_INT >= 26) ctx.startForegroundService(i);
@@ -490,6 +578,7 @@ public class BgUpload {
                 }
             } catch (Throwable t) { }
             try {
+                int idle = 0;
                 for (int guard = 0; guard < 200; guard++) {
                     SharedPreferences sp = c.getSharedPreferences("upq", Context.MODE_PRIVATE);
                     if (paused(sp)) return;   // اتوقف من الإشعار — الصور مستنية في الطابور
@@ -505,8 +594,21 @@ public class BgUpload {
                         try { at = new JSONObject(v).optLong("at", 0); } catch (Throwable t) { at = 0; }
                         if (at <= now) { idx = i; raw = v; break; }   // جاهز دلوقتي — ياخد دوره
                         if (soonest < 0 || at < soonest) soonest = at;
+                        // v3: صف مستني دوره = اللي بعده ما يسبقهوش (الرفع لازم يسبق الحذف/التعديل)
+                        try { if (new JSONObject(v).has("m")) break; } catch (Throwable t) { }
                     }
                     if (idx < 0 || raw == null) {
+                        // v3: فيه عناصر مستنية دور؟ الخدمة تفضل صاحية وتستنى الميعاد (مش تقف)
+                        // عشان الرفع يكمّل والتطبيق مقفول. بحد أقصى ٦ مرات × ١٠ دقايق.
+                        if (soonest > 0 && idle < 60) {
+                            idle++;
+                            WAKE = false;
+                            long end = System.currentTimeMillis() + Math.min(600000L, Math.max(3000L, soonest - System.currentTimeMillis()));
+                            while (System.currentTimeMillis() < end && !WAKE) {
+                                try { Thread.sleep(Math.min(1000L, Math.max(1L, end - System.currentTimeMillis()))); } catch (Throwable t) { break; }
+                            }
+                            continue;
+                        }
                         // v442: مفيش عنصر جاهز دلوقتي — الخدمة بتقف (والإشعار معاها)،
                         // واللي في استنى دور بيرجع مع أول queue() أو kick().
                         return;
@@ -519,6 +621,7 @@ public class BgUpload {
                         code = send(c, o);
                     } catch (Throwable t) { code = UP_NET; }
                     if (o == null || code == UP_OK) {
+                        ackRow(c, o);            // v3: الصفحة تعرف إن العملية اتأكدت على السيرفر
                         BgUpload.drop(c, idx);   // نجح، أو عنصر تالف مش مقروء
                         done = done + 1;
                     } else {
@@ -532,6 +635,7 @@ public class BgUpload {
                             String nm = "", wy = "";
                             try { nm = o.optString("name", ""); } catch (Throwable t) { nm = ""; }
                             try { wy = o.optString("err", ""); } catch (Throwable t) { wy = ""; }
+                            badRow(c, o, wy);    // v3: العملية ترجع لطابور الصفحة بالسبب
                             giveUp(c, idx, nm, wy);
                             done = done + 1;
                         } else {
@@ -553,13 +657,15 @@ public class BgUpload {
          *  والعنصر بيفضل في الطابور لحد ما يجي دور تاني. مفيش رفع بتوكن منتهي. */
         private int send(Context c, JSONObject o) {
             String name = "", base = "", key = "", access = "", refresh = "", b64 = "";
+            // v3: العنصر ممكن يكون طلب REST لصف جدول، مش صورة
+            boolean isReq = false;
+            try { isReq = o.has("m") && o.optString("p", "").length() > 0; } catch (Throwable t) { isReq = false; }
             try {
-                name = o.getString("name");
-                b64 = o.getString("b64");
                 base = o.getString("url");
                 key = o.optString("key", "");
                 access = o.optString("access", "");
                 refresh = o.optString("refresh", "");
+                if (!isReq) { name = o.getString("name"); b64 = o.getString("b64"); }
             } catch (Throwable t) { BgUpload.note(o, "بيانات العنصر ناقصة"); try { o.put("perm", true); } catch (Throwable t2) { } return UP_DATA; }
 
             // v442: الجلسة الحقيقية المسجّلة في الجهاز هي الأصل — توكن العنصر fallback بس
@@ -582,7 +688,7 @@ public class BgUpload {
                 try { o.put("access", access); o.put("refresh", refresh); } catch (Throwable t) { }
             }
 
-            int code = upload(c, name, b64, base, key, access);
+            int code = isReq ? http(c, o, access) : upload(c, name, b64, base, key, access);
             if (code == 401 || code == 403) {
                 // التوكن اتلغى أو انتهى والساعة باظت: تجديد واحد ومحاولة تانية
                 String[] nt = refreshToken(base, key, refresh);
@@ -591,7 +697,7 @@ public class BgUpload {
                 if (nt[1] != null && nt[1].length() > 0) refresh = nt[1];
                 saveSession(c, access, refresh);
                 try { o.put("access", access); o.put("refresh", refresh); } catch (Throwable t) { }
-                code = upload(c, name, b64, base, key, access);
+                code = isReq ? http(c, o, access) : upload(c, name, b64, base, key, access);
             }
             if (code >= 200 && code < 300) return UP_OK;
             if (code == 401 || code == 403) {
@@ -601,7 +707,7 @@ public class BgUpload {
                 return UP_AUTH;
             }
             if (code == 0) { BgUpload.note(o, "الشبكة مقطوعة أو الطلب ما وصلش"); return UP_NET; }
-            if (code == 400 || code == 404 || code == 413 || code == 415 || code == 422) {
+            if (code == 400 || code == 404 || code == 409 || code == 413 || code == 415 || code == 422) {
                 BgUpload.note(o, "السيرفر رد " + code);
                 try { o.put("perm", true); } catch (Throwable t) { }
                 return UP_HTTP;
@@ -660,6 +766,51 @@ public class BgUpload {
                 return new String[]{at, nrt};
             } catch (Throwable t) {
                 return null;
+            } finally {
+                try { if (con != null) con.disconnect(); } catch (Throwable t) { }
+            }
+        }
+
+        /** v3: طلب REST واحد (صف جدول) بنفس التوكن — بيرجع كود HTTP (0 لو الشبكة فشلت). */
+        private int http(Context c, JSONObject o, String access) {
+            HttpURLConnection con = null;
+            try {
+                String m = o.getString("m");
+                String p = o.getString("p");
+                String body = o.optString("b", "");
+                String pr = o.optString("pr", "");
+                String base = o.getString("url");
+                String key = o.optString("key", "");
+                String u = base + "/" + p.replaceAll("^/+", "");
+                con = (HttpURLConnection) new URL(u).openConnection();
+                con.setRequestMethod(m);
+                con.setConnectTimeout(20000);
+                con.setReadTimeout(60000);
+                con.setRequestProperty("apikey", key == null ? "" : key);
+                con.setRequestProperty("Authorization", "Bearer " + access);
+                con.setRequestProperty("Content-Type", "application/json");
+                if (pr != null && pr.length() > 0) con.setRequestProperty("Prefer", pr);
+                if (body != null && body.length() > 0 && !"GET".equals(m) && !"DELETE".equals(m)) {
+                    byte[] bytes = body.getBytes("UTF-8");
+                    con.setDoOutput(true);
+                    con.setFixedLengthStreamingMode(bytes.length);
+                    OutputStream os = con.getOutputStream();
+                    os.write(bytes);
+                    os.flush();
+                    os.close();
+                }
+                int code = con.getResponseCode();
+                try {
+                    java.io.InputStream es = (code >= 400) ? con.getErrorStream() : con.getInputStream();
+                    if (es != null) {
+                        byte[] buf = new byte[2048];
+                        while (es.read(buf) > 0) { }
+                        es.close();
+                    }
+                } catch (Throwable t) { }
+                return code;
+            } catch (Throwable t) {
+                return 0;
             } finally {
                 try { if (con != null) con.disconnect(); } catch (Throwable t) { }
             }
@@ -764,3 +915,4 @@ public class BgUpload {
         }
     }
 }
+

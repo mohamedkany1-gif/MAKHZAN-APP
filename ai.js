@@ -3327,6 +3327,9 @@
   let LTMN = 0;
   // كل ٥ ردود: يقرا آخر المحادثة ويكتب/يحدّث ملاحظاته. بيشتغل في الخلفية — مش بيأخر الرد.
   function ltmMaybe() {
+    // v653: اتوقف. الملاحظات بقت مش بتستخدم في أي رسالة، فمفيش سبب إن آخر ٢٦ رسالة
+    // من الشات تطلع لجوجل كل ٥ ردود. (الملاحظات القديمة على الجهاز ما اتمسحتش.)
+    return;
     try {
       LTMN++;
       if (LTMN % 5 !== 0) return;
@@ -3404,7 +3407,8 @@
       if (!create && trivial) {
         let clean = '';
         try {
-          const answer = await askModel(CHAT_SYS, (ltmGet() ? 'اللي فاكره عن كني:\n' + ltmGet() + '\n\n' : '') + q);
+          // v653: من غير «اللي فاكره عن كني» هنا كمان — نفس سبب v652.
+          const answer = await askModel(CHAT_SYS, q);
           clean = String(answer || '').trim();
         } catch (x) { clean = ''; }
         // ممنوع يرد بجملة من تعليمات نفسه أو بصدى للكلام

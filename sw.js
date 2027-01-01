@@ -5,7 +5,7 @@
 // بينزّل نسخة جديدة وبياخد السيطرة (نفس السلوك القديم).
 // صور الكتالوج ليها كاش مستقل، وبتتأكد من نفسها كل 6 ساعات بس.
 
-const V = 'sigma-store-v652';   // v632: اسم كاش جديد عشان التحديث يوصل للموبايل
+const V = 'sigma-store-v656';   // v632: اسم كاش جديد عشان التحديث يوصل للموبايل
 
 const FILES = [
   'index.html','app.css','config.js','logo.png','iso.png',
@@ -13,7 +13,9 @@ const FILES = [
   'apple-touch-icon.png','manifest.json','logo.js','fittings.js',
   'util.js','data.js','sheet.js','forms.js','app.js','ptr.js',
   'vision.js','local.js','equip.js','glossary.js','extras.js','ai.js','cairo.woff2',
-  'sig.png','qrcode.js','jszip.js'
+  'sig.png','qrcode.js','jszip.js',
+  // v656: ملفات المراقبة والقياس والنسخة — لازم تكون في الكاش عشان تشتغل أوفلاين
+  'version.js','flags.js','flags.json','perf.js','monitor.js','version.json'
 ];
 // v501: exceljs (٩٤٨ كيلو) اتشال من التحميل الأول — بيتحمّل أول مرة يتصدّر إكسل ويفضل في الكاش بعدها.
 // qrcode/jszip دخلوا القايمة لأن الـQR والتصدير محتاجينهم أوفلاين من غير ما يكونوا استُخدموا قبل كده.
@@ -41,14 +43,25 @@ let warmed = false;
 function warm() {
   if (warmed) return;
   warmed = true;
-  (async () => {
+  const go = async () => {
     try {
       const cache = await caches.open(V);
       for (const file of HEAVY) {
         try { if (!await cache.match(file)) await cache.add(file); } catch (_) {}
       }
     } catch (_) {}
-  })();
+  };
+  // v656: تنزيل المكتبات الثقيلة (١.٨ ميجا) كان بيبدأ مع أول ملف من التطبيق نفسه،
+  // فبيزاحم فتح الشاشة على النت البطيء. دلوقتي بيستنى ١٠ ثواني وبعدين يشتغل وقت الفراغ،
+  // والكاش لسه بيحصل قبل أي استخدام — يعني الأوفلاين زي ما هو.
+  const conn = self.navigator && self.navigator.connection;
+  const light = !!(conn && conn.saveData);
+  setTimeout(() => {
+    try {
+      if (self.requestIdleCallback) self.requestIdleCallback(go, { timeout: 25000 });
+      else go();
+    } catch (_) { go(); }
+  }, light ? 60000 : 10000);
 }
 
 // مفتاح ثابت للصورة من غير ?v= عشان الصورة الواحدة ما تتخزنش مرتين

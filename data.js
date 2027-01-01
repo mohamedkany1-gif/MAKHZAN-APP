@@ -3,7 +3,14 @@
   const C = window.ERP_CONFIG || {};
   const TABLES = ['items', 'item_ids', 'documents', 'document_lines'];
   if (!(C.SUPABASE_URL && C.SUPABASE_ANON_KEY) || C.EQUIPMENT_TABLE) TABLES.push('equipment');
-  const now = () => new Date().toISOString();
+  // v656: لو ساعة الموبايل مظبوطة غلط، التواريخ اللي بنكتبها تطلع غلط (وترتيب الحركات يتلخبط).
+  // perf.js بيقيس الفرق من رد السيرفر، وهنا بنصحّح بيه. لو مش مقاس أو الفرق بسيط = صفر.
+  const now = () => {
+    try {
+      const sk = (window.MZPerf && MZPerf.skew) ? (+MZPerf.skew() || 0) : 0;
+      return new Date(Date.now() + sk).toISOString();
+    } catch (e) { return new Date().toISOString(); }
+  };
   const uid = () => (crypto.randomUUID ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => { const r = Math.random() * 16 | 0; return (c === 'x' ? r : (r & 3 | 8)).toString(16); }));
   // TEST_MODE = وضع الاختبار: بيشتغل على الموبايل بس من غير شاشة دخول ومن غير سيرفر
   const TEST = !!C.TEST_MODE;
@@ -153,6 +160,12 @@
 
   DB.init = async function () {
     try { await DB.loadCache(); } catch (e) { }
+    // v655: إصلاح عند الفتح — ترقيم الطابور القديم، وأي عملية في السجل مش في الطابور بترجع للطابور
+    try { qNorm(); } catch (e) { }
+    try { await qRepairRun(); } catch (e) { }
+    // v655: تأكيد/رفض اللي الـnative رفعه والتطبيق مقفول
+    try { await qAck(); } catch (e) { }
+    try { qReclaim(); } catch (e) { }
     if (!cloud) {
       DB.ws = 'demo'; DB.user = { email: 'demo@local' };
       try {
@@ -381,7 +394,18 @@
   DB.offline = () => lsJ(OFFK, false) === true;
   // v501: الجهاز بيقول مفيش نت = أوفلاين على طول، من غير ما نستنى محاولة شبكة تفشل
   const syncOff = () => { try { if (typeof navigator !== 'undefined' && navigator.onLine === false && !DB.offline()) DB.setOffline(true); } catch (x) { } };
-  DB.pending = () => lsJ(QK, []).length;
+  // v655: العدد الحقيقي = اللي في الطابور + اللي اتسلّم للـnative ولسه ما اتأكدش
+  DB.pending = () => {
+    let n = 0;
+    try { n = lsJ(QK, []).length; } catch (e) { }
+    try {
+      if (JRN && JRN.length) {
+        const q = qGet();
+        JRN.forEach(e => { const op = e && e.op; if (!op) return; if (!q.some(x => x.t === op.t && x.id === op.id && x.op === op.op)) n++; });
+      }
+    } catch (e) { }
+    return n;
+  };
   const qGet = () => lsJ(QK, []);
   // الطابور بيتكتب في مكانين: localStorage (سريع) و IndexedDB (بيتسجل على القرص فورًا لو الموبايل اتطفي)
   const qSet = a => {
@@ -415,15 +439,23 @@
   // في صمت (cRows كان بيتجاهلها) — فالمخزن الرئيسي كان بيفضل فاضي أوفلاين والخارجي بيفضل نسخة قديمة.
   let CMEM = null, CLOADED = false, CWR = 0, CFAIL = 0, CPEND = null, CTIMER = 0;
   const cGet = () => { if (!CMEM) CMEM = lsJ(CK, {}); return CMEM; };
+  // v655: سجل الكتابة (journal) — العملية والصف بيتكتبوا في مفتاح واحد في IndexedDB
+  // قبل الكاش وقبل الطابور. ده اللي بيمنع «صف في الكاش ومش في الطابور» لو التطبيق اتقفل في النص.
+  const JRNK = 'offj';
+  let JRN = null, JRNP = Promise.resolve(true);
   // الكتابة مجمّعة (debounce): مئات الحفظ ورا بعض = كتابة واحدة بالنسخة الأخيرة.
   // قبل كده كل حفظ كان بيفتح transaction لوحده، فالطابور كان بيتقتل لو التطبيق اتقفل في النص.
   const flushCache = () => {
     const o = CPEND; if (!o) return Promise.resolve(true);
     CPEND = null;
     let str; try { str = JSON.stringify({ v: 1, t: o }); } catch (e) { CFAIL++; return Promise.resolve(false); }
-    try {
-      return KV.put('tblcache', str).then(ok => { if (ok === false) { CFAIL++; CPEND = CPEND || o; } return ok; }).catch(() => { CFAIL++; CPEND = CPEND || o; return false; });
-    } catch (e) { CFAIL++; CPEND = CPEND || o; return Promise.resolve(false); }
+    // v655: كاش الجداول ما يتكتبش على القرص قبل سجل الطابور — الترتيب ده هو الضمانة
+    const put = () => {
+      try {
+        return KV.put('tblcache', str).then(ok => { if (ok === false) { CFAIL++; CPEND = CPEND || o; } return ok; }).catch(() => { CFAIL++; CPEND = CPEND || o; return false; });
+      } catch (e) { CFAIL++; CPEND = CPEND || o; return Promise.resolve(false); }
+    };
+    return Promise.resolve(JRNP).catch(() => false).then(put);
   };
   DB.cacheFlush = flushCache;
   const cSet = o => {
@@ -472,8 +504,321 @@
   // v629: بترجع نتيجة الكتابة عشان نعرف الصورة اتحفظت فعلًا ولا لأ
   const phPut = (name, data) => { try { return KV.put('ph:' + name, data); } catch (e) { return Promise.resolve(false); } };
   const phGetOne = async name => { try { return await KV.get('ph:' + name); } catch (e) { return null; } };
+  // ===== v655: رقم ترتيب لكل عملية في الطابور =====
+  // الطابور كان بيتقرا بترتيب المصفوفة، وأي إعادة إدخال كانت بتحط العملية في الآخر.
+  // بقى لكل عملية رقم (seq) ثابت، والرفع بيمشي بالرقم — فالترتيب ما يبوظش مع إعادة المحاولة.
+  const QSEQK = 'sg_q_seq';
+  let QSEQ = -1;
+  const seqRead = () => { try { return +localStorage.getItem(QSEQK) || 0; } catch (e) { return 0; } };
+  const nextSeq = () => {
+    if (QSEQ < 0) QSEQ = seqRead();
+    QSEQ = Math.max(QSEQ, seqRead()) + 1;
+    try { localStorage.setItem(QSEQK, String(QSEQ)); } catch (e) { }
+    return QSEQ;
+  };
+  // الطابور القديم (اللي اتكتب قبل الأرقام): بياخد أرقامه بترتيبه الحالي مرة واحدة
+  const qSort = a => a.slice().sort((x, y) => ((+x.seq || 0) - (+y.seq || 0)));
+  const qNorm = () => {
+    const a = qGet(); if (!a.length) return a;
+    let max = seqRead(), ch = false;
+    a.forEach(op => { if (!op) return; if (!(+op.seq > 0)) { op.seq = ++max; ch = true; } else if (+op.seq > max) max = +op.seq; });
+    if (ch) { QSEQ = max; try { localStorage.setItem(QSEQK, String(max)); } catch (e) { } }
+    // الترتيب في المصفوفة يتبع الأرقام دايمًا (مش ترتيب الإدخال)
+    const b = qSort(a);
+    const same = b.length === a.length && b.every((x, i) => x === a[i]);
+    if (ch || !same) { qSet(b); return b; }
+    return a;
+  };
   // v629: بترجع نتيجة كتابة الطابور (false = الكتابة فشلت)
-  const enq = op => { const a = qGet().filter(x => !(x.t === op.t && x.id === op.id && x.op === op.op)); a.push(op); const ok = qSet(a); if (ok === false) { try { DB.qFail = Date.now(); } catch (e) { } } return ok; };
+  const enq = op => {
+    const a = qGet();
+    const old = a.find(x => x && x.t === op.t && x.id === op.id && x.op === op.op);
+    // نفس العملية بتتحفظ تاني: بتحتفظ بمكانها في الطابور (المحتوى بيتحدّث والترتيب ما يتلخبطش)
+    if (old && +old.seq > 0) op.seq = +old.seq; else if (!(+op.seq > 0)) op.seq = nextSeq();
+    const b = a.filter(x => !(x && x.t === op.t && x.id === op.id && x.op === op.op));
+    b.push(op);
+    const ok = qSet(b);
+    if (ok === false) { try { DB.qFail = Date.now(); } catch (e) { } }
+    return ok;
+  };
+
+  // ===== v655: كتابة واحدة (سجل → كاش → طابور) =====
+  // المشكلة اللي بتتحل هنا: DB.save كان بيكتب الصف في الكاش، وبعده بيكتب العملية في الطابور.
+  // لو التطبيق اتقفل بينهم، الصف يبقى في الكاش ومش في الطابور = عمره ما يترفع.
+  // الحل: السجل (IndexedDB، مفتاح واحد فيه العملية والصف) بيتكتب الأول، وبعده الكاش والطابور.
+  // ولو الطابور ما اتكتبش، السجل بيرجّع العملية للطابور أول ما التطبيق يفتح.
+  const jrnGet = async () => {
+    if (JRN) return JRN;
+    let v = null;
+    try { v = await KV.get(JRNK); } catch (e) { v = null; }
+    JRN = Array.isArray(v) ? v : [];
+    return JRN;
+  };
+  const jrnPut = a => { JRN = a; JRNP = Promise.resolve(KV.put(JRNK, a)).then(r => r !== false, () => false); return JRNP; };
+  // السجل بيكبر مع كل حفظة أوفلاين — بنشيل منه اللي في الطابور فعلًا (مش محتاج نسخة) ونسيب اللي لسه في الخطر
+  const jrnTrim = a => {
+    if (a.length <= 200) return false;
+    const q = new Set(qGet().map(o => String(o.t) + '|' + String(o.id) + '|' + String(o.op)));
+    const out = []; let removed = 0;
+    for (const e of a) {
+      const op = e && e.op;
+      const k = op ? (String(op.t) + '|' + String(op.id) + '|' + String(op.op)) : '';
+      if (removed < 150 && q.has(k)) { removed++; continue; }
+      out.push(e);
+    }
+    if (!removed) return false;
+    a.length = 0; out.forEach(x => a.push(x));
+    return true;
+  };
+  // العمليات اللي شايلة داتا كبيرة (الإعدادات/الـembeddings) مش بتتحفظ في السجل مرتين —
+  // هي أصلًا في نسخة الطابور في IndexedDB، والسجل للصفوف العادية
+  const jrnHeavy = op => { try { return !!(op && op.data && JSON.stringify(op.data).length > 400000); } catch (e) { return false; } };
+  const jrnAdd = ops => {
+    const list = (ops || []).filter(o => o && !jrnHeavy(o));
+    if (!list.length) return Promise.resolve(true);
+    const p = jrnGet().then(a => {
+      const t = Date.now();
+      list.forEach(op => {
+        const i = a.findIndex(x => x && String(x.seq) === String(op.seq));
+        const e = { seq: op.seq, at: t, op: op };
+        if (i >= 0) a[i] = e; else a.push(e);
+      });
+      if (a.length > 500) a.splice(0, a.length - 500);
+      jrnTrim(a);
+      return jrnPut(a);
+    }).catch(() => false);
+    JRNP = p;
+    return p;
+  };
+  // العملية اتأكدت على السيرفر (أو اتشالت بقرار): بتتشال من السجل
+  const jrnDrop = seqs => {
+    const s = (seqs || []).filter(x => x != null).map(String);
+    if (!s.length || !JRN || !JRN.length) return Promise.resolve(true);
+    const set = new Set(s);
+    const b = JRN.filter(x => x && !set.has(String(x.seq)));
+    if (b.length === JRN.length) return Promise.resolve(true);
+    return jrnPut(b);
+  };
+  // نتيجة آخر كتابة محلية: server = على السيرفر، queued = في الطابور، journal = في السجل بس، fail = مفيش حاجة اتكتبت
+  DB.lastWrite = null;
+  const noteWrite = (list, st, qok) => {
+    try { DB.lastWrite = { at: Date.now(), t: (list[0] && list[0].t) || '', state: st, qFail: !qok }; } catch (e) { }
+  };
+  // كتابة محلية متزامنة (للـAPI اللي بيرجّع boolean): السجل بيتكتب في الخلفية والكاش ما بيتسجّلش قبله
+  const commitNow = (ops, apply) => {
+    const list = (ops || []).filter(Boolean).map(op => { if (!(+op.seq > 0)) op.seq = nextSeq(); return op; });
+    try { jrnAdd(list); } catch (e) { }
+    try { if (apply) apply(); } catch (e) { }
+    let qok = true;
+    try { list.forEach(op => { if (enq(op) === false) qok = false; }); } catch (e) { qok = false; }
+    const st = qok ? 'queued' : 'journal';
+    noteWrite(list, st, qok);
+    return st;
+  };
+  // نفس الحكاية بس بتستنى السجل يتكتب فعلًا قبل ما ترجّع
+  const offCommit = async (ops, apply) => {
+    const list = (ops || []).filter(Boolean).map(op => { if (!(+op.seq > 0)) op.seq = nextSeq(); return op; });
+    let jok = false;
+    try { jok = (await jrnAdd(list)) !== false; } catch (e) { jok = false; }
+    try { if (apply) apply(); } catch (e) { }
+    let qok = true;
+    try { list.forEach(op => { if (enq(op) === false) qok = false; }); } catch (e) { qok = false; }
+    const st = qok ? 'queued' : (jok ? 'journal' : 'fail');
+    noteWrite(list, st, qok);
+    // v655: لو فيه جسر native بيعرف يرفع صفوف، العملية تتسلّم له (تترفع والتطبيق مقفول)
+    if (qok) { try { qHandoff(list); } catch (e) { } }
+    return st;
+  };
+  // إصلاح عند الفتح: أي عملية في السجل مش في الطابور بترجع للطابور، وصفّها بيرجع للكاش.
+  // الـupsert بالـid آمن، فإعادة الرفع ما بتعملش صف مكرر.
+  const qRepairRun = async () => {
+    let a = null;
+    try { a = await jrnGet(); } catch (e) { return 0; }
+    if (!a || !a.length) return 0;
+    qNorm();
+    const key = o => String(o.t) + '|' + String(o.id) + '|' + String(o.op);
+    const have = new Set(qGet().map(key));
+    const add = [], drop = [];
+    for (const e of a) {
+      const op = e && e.op;
+      if (!op || !op.t || !op.id || !op.op) { if (e) drop.push(e.seq); continue; }
+      if (!(+op.seq > 0)) op.seq = +e.seq || nextSeq();
+      if (have.has(key(op))) continue;
+      // الصف اتمسح بعد كده؟ ما نرجّعوش
+      if (op.op === 'up' && op.row && op.row.id) {
+        const c = (cGet()[op.t] || []).find(r => r && r.id === op.row.id);
+        if (c && c.deleted_at) { drop.push(op.seq); continue; }
+      }
+      have.add(key(op));
+      add.push(op);
+    }
+    if (drop.length) { try { await jrnDrop(drop); } catch (e) { } }
+    if (!add.length) return 0;
+    add.sort((x, y) => ((+x.seq || 0) - (+y.seq || 0)));
+    let n = 0;
+    for (const op of add) {
+      try { if (op.row) cRow(op.t, op.row); else if (op.rows && op.rows.length) op.rows.forEach(r => cRow(op.t, r)); } catch (e) { }
+      try { if (enq(op) !== false) n++; } catch (e) { }
+    }
+    if (n) { try { qNorm(); } catch (e) { } noteWrite(add, 'queued', true); }
+    return n;
+  };
+  DB.qRepair = () => qRepairRun();
+  // ---------- v655: رسالة الحفظ الحقيقية (لكل الشاشات) ----------
+  DB.writeState = since => { const w = DB.lastWrite; return (w && w.at >= (+since || 0)) ? w : null; };
+  DB.saveMsg = function (since, okMsg) {
+    const w = DB.writeState(since);
+    const st = w ? w.state : 'server';
+    if (st === 'fail') return 'مش قادر أحفظ على الموبايل — المساحة على التليفون مليانة. فضّي مساحة وجرّب تاني';
+    if (st === 'journal') return 'اتحفظ على الموبايل بس مكان الطابور مليان — فضّي مساحة وهو هيترفع لوحده';
+    if (st === 'queued') return 'اتحفظ على الموبايل — هيتسجل على السيرفر أول ما يرجع النت';
+    return okMsg || 'اتحفظ ✓';
+  };
+  DB.saveFail = since => { const w = DB.writeState(since); return !!(w && w.state === 'fail'); };
+  // شبكة أمان للشاشات اللي مش في الملفات دي: أي «اتحفظ/اتسجل» كاذبة بتتغيّر للحقيقة
+  DB.honest = function (m) {
+    const s = String(m == null ? '' : m);
+    const w = DB.lastWrite;
+    if (!w || !w.qFail || (Date.now() - w.at) > 6000) return s;
+    if (!/✓|اتحفظ|اتسجل|اتضاف|اتحفظت/.test(s)) return s;
+    if (/مش قادر|ما اتحفظ|فشل|هيتسجل|على الموبايل|المساحة/.test(s)) return s;
+    return DB.saveMsg(w.at, s);
+  };
+  /* ===== v655: تسليم صفوف الجداول للجزء الـnative — عشان تترفع والتطبيق مقفول =====
+     الجسر نسخة 3 (MakhzanUp.ver() >= 3) هو اللي بيعرف ياخد صف ويحطه في طابور الخدمة اللي بتشتغل
+     من غير التطبيق، ويرجّع تأكيد (acked) أو رفض نهائي (bads). لو الجسر أقدم من كده مفيش أي تسليم،
+     والسلوك يبقى زي v654 بالحرف. */
+  const NAT = () => {
+    try {
+      const N = window.MakhzanUp;
+      if (!N || typeof N.ver !== 'function' || typeof N.req !== 'function') return null;
+      return N.ver() >= 3 ? N : null;
+    } catch (e) { return null; }
+  };
+  // سقف زمني: لو الـnative ما ردّش على العملية في ٣٠ دقيقة، الـJS يسترجعها ويحاول بنفسه
+  const HAND_TTL = 30 * 60 * 1000;
+  // بتحوّل عملية من الطابور لطلب REST واحد يفهمه الـnative
+  const natReq = op => {
+    try {
+      const C = window.ERP_CONFIG || {};
+      const T = String((op && op.t) || '');
+      if (!T || !op || !op.op) return null;
+      const ws = String(DB.ws || '');
+      const q1 = v => encodeURIComponent(String(v == null ? '' : v));
+      const base = { url: String(C.SUPABASE_URL || ''), key: String(C.SUPABASE_ANON_KEY || '') };
+      if (!base.url) return null;
+      if (op.op === 'up') {
+        const rows = op.rows ? op.rows.map(cleanRow) : cleanRow(op.row);
+        if (!rows) return null;
+        return Object.assign(base, { m: 'POST', p: 'rest/v1/' + T, b: JSON.stringify(rows), pr: 'resolution=merge-duplicates,return=minimal' });
+      }
+      if (op.op === 'patch') return Object.assign(base, { m: 'PATCH', p: 'rest/v1/' + T + '?id=eq.' + q1(op.id) + '&workspace_id=eq.' + q1(ws), b: JSON.stringify(op.cols || {}), pr: 'return=minimal' });
+      if (op.op === 'del') return Object.assign(base, { m: 'PATCH', p: 'rest/v1/' + T + '?id=eq.' + q1(op.id) + '&workspace_id=eq.' + q1(ws), b: JSON.stringify({ deleted_at: op.val }), pr: 'return=minimal' });
+      if (op.op === 'harddel') return Object.assign(base, { m: 'DELETE', p: 'rest/v1/' + T + '?id=eq.' + q1(op.id) + '&workspace_id=eq.' + q1(ws), b: '', pr: 'return=minimal' });
+      if (op.op === 'delwhere') return Object.assign(base, { m: 'PATCH', p: 'rest/v1/' + T + '?' + q1(op.col) + '=eq.' + q1(op.val) + '&workspace_id=eq.' + q1(ws) + '&deleted_at=is.null', b: JSON.stringify({ deleted_at: now() }), pr: 'return=minimal' });
+      if (op.op === 'settings') return Object.assign(base, { m: 'POST', p: 'rest/v1/settings', b: JSON.stringify({ workspace_id: ws, data: op.data, updated_at: now() }), pr: 'resolution=merge-duplicates,return=minimal' });
+      if (op.op === 'kv') return Object.assign(base, { m: 'POST', p: 'rest/v1/app_kv', b: JSON.stringify({ workspace_id: ws, k: op.id, data: op.data, updated_at: now() }), pr: 'resolution=merge-duplicates,return=minimal' });
+      return null;
+    } catch (e) { return null; }
+  };
+  // العملية اتسلّمت للـnative: بنعلّمها في السجل بوقت التسليم (للسقف الزمني)
+  const jrnMark = seqs => {
+    if (!JRN || !JRN.length) return Promise.resolve(true);
+    const set = new Set((seqs || []).map(String));
+    let ch = false;
+    JRN.forEach(e => { if (e && set.has(String(e.seq))) { e.handAt = Date.now(); ch = true; } });
+    return ch ? jrnPut(JRN) : Promise.resolve(true);
+  };
+  // بتسلّم العمليات للـnative بالترتيب، وبتشيلها من طابور الـJS بعد ما تتكتب على القرص عنده
+  const qHandoff = async ops => {
+    const N = NAT(); if (!N || !cloud) return 0;
+    const list = (ops || []).filter(o => o && o.op !== 'photo');
+    if (!list.length) return 0;
+    let tok = '', rtk = '';
+    try { tok = await DB.sessionToken(); } catch (e) { tok = ''; }
+    if (!tok) return 0;   // مفيش جلسة: الـnative مش هيعرف يرفع
+    try { rtk = await DB.refreshToken(); } catch (e) { rtk = ''; }
+    let n = 0;
+    for (const op of list) {
+      const r = natReq(op);
+      if (!r) continue;
+      const payload = { m: r.m, p: r.p, b: r.b, pr: r.pr, url: r.url, key: r.key, access: tok, refresh: rtk, seq: String(op.seq || ''), t: op.t };
+      let ok = false;
+      try { ok = N.req(JSON.stringify(payload)) === true; } catch (e) { ok = false; }
+      if (!ok) continue;
+      n++;
+      try { qSet(qGet().filter(x => !(x && (String(x.seq) === String(op.seq) || (x.t === op.t && x.id === op.id && x.op === op.op))))); } catch (e) { }
+      try { jrnMark([op.seq]); } catch (e) { }
+    }
+    return n;
+  };
+  const badToast = (n, why) => {
+    let k = 0;
+    const go = () => {
+      try { if (window.APP && window.APP.toast) { window.APP.toast('حاجة في الطابور ما اترفعتش: ' + String(why || 'السيرفر رفضها').slice(0, 80) + ' — رجعت مستنية', 9000); return; } } catch (e) { }
+      if (++k < 20) setTimeout(go, 600);
+    };
+    setTimeout(go, 400);
+  };
+  // نتيجة الـnative: تأكيد (نشيل من السجل) أو رفض نهائي (نرجّع للطابور بسبب واضح)
+  const qAck = async () => {
+    const N = NAT(); if (!N) return 0;
+    let ack = [], bad = [];
+    try { ack = JSON.parse(N.acked() || '[]'); } catch (e) { ack = []; }
+    try { bad = JSON.parse(N.bads() || '[]'); } catch (e) { bad = []; }
+    let n = 0;
+    const acks = Array.isArray(ack) ? ack : [];
+    if (acks.length) {
+      const sq = acks.map(x => String(x && x.s != null ? x.s : x)).filter(Boolean);
+      try { await jrnDrop(sq); } catch (e) { }
+      try { qSet(qGet().filter(x => !(x && sq.indexOf(String(x.seq)) >= 0))); } catch (e) { }
+      n += sq.length;
+    }
+    const bads = Array.isArray(bad) ? bad : [];
+    if (!bads.length) return n;
+    let J = null;
+    try { J = await jrnGet(); } catch (e) { J = null; }
+    const msgs = [];
+    for (const b of bads) {
+      const sq = String((b && b.s != null) ? b.s : '');
+      const why = String((b && b.e) || 'السيرفر رفض العملية');
+      const e = (J || []).find(x => x && String(x.seq) === sq);
+      if (!e || !e.op) continue;
+      const op = Object.assign({}, e.op);
+      delete op.nextAt; delete op.att;
+      op.err = why;
+      op.bad = Math.max(5, (+op.bad || 0) + 1);
+      op.stuck = true;            // مرفوض نهائي: يبان في الشاشة وما يعيدش لوحده
+      op.last = Date.now();
+      e.handAt = 0;
+      try { if (enq(op) !== false) msgs.push(why); } catch (x) { }
+    }
+    if (msgs.length) {
+      try { window.dispatchEvent(new CustomEvent('offbad', { detail: { n: msgs.length, why: msgs[0] } })); } catch (e) { }
+      badToast(msgs.length, msgs[0]);
+    }
+    return n;
+  };
+  // سقف زمني: أي عملية اتسلّمت للـnative وما اتأكدتش في ٣٠ دقيقة ترجع لطابور الـJS ويحاول هو
+  const qReclaim = () => {
+    if (!JRN || !JRN.length) return 0;
+    const t = Date.now();
+    let n = 0, ch = false;
+    for (const e of JRN) {
+      if (!e || !e.handAt) continue;
+      if (t - (+e.handAt) < HAND_TTL) continue;
+      const op = e.op;
+      if (!op) continue;
+      e.handAt = 0; ch = true;
+      try { if (enq(op) !== false) n++; } catch (x) { }
+    }
+    if (ch) { try { jrnPut(JRN); } catch (x) { } }
+    return n;
+  };
+  DB.natHandoff = ops => qHandoff(ops);
+  DB.natAck = () => qAck();
+  DB.natReclaim = () => qReclaim();
+
   // v539: الرسالة لازم تعرف إيه اللي دخل الطابور — عشان الشاشة تفرّق بين شغل المستخدم وإعدادات داخلية
   const offFire = (t, id) => {
     let tt = t || '';
@@ -501,7 +846,52 @@
     if (o.created_at == null) o.created_at = now();
     return o;
   };
-  DB.pendingInfo = () => qGet().map(op => ({ t: op.t, id: op.id, op: op.op, err: op.err || '', stuck: !!op.stuck }));
+  // v656: «جرّب تاني» لعنصر واحد بس — بنشيل عنه التعليق والانتظار ونسيبه يتحاول،
+  // ولو العملية عند الـnative (السجل) بنرجّعها للطابور ونخلي الـJS يحاولها.
+  DB.retryOp = function (t, id) {
+    try {
+      let hit = false;
+      qSet(qGet().map(op => {
+        if (!(op.t === t && op.id === id)) return op;
+        hit = true;
+        const c = Object.assign({}, op);
+        delete c.stuck; delete c.bad; delete c.err; delete c.nextAt; delete c.att; delete c.dup;
+        return c;
+      }));
+      try {
+        if (JRN && JRN.length) {
+          let ch = false;
+          JRN.forEach(e => {
+            const op = e && e.op;
+            if (!op || !(op.t === t && op.id === id)) return;
+            e.handAt = 0; ch = true; hit = true;
+            if (!qGet().some(x => x.t === t && x.id === id)) {
+              const back = Object.assign({}, op);
+              delete back.err; delete back.stuck; delete back.nextAt; delete back.att;
+              try { enq(back); } catch (x) { }
+            }
+          });
+          if (ch) { try { jrnPut(JRN); } catch (x) { } }
+        }
+      } catch (e) { }
+      if (hit) { try { Promise.resolve(DB.flush()).catch(() => { }); } catch (e) { } }
+      return hit;
+    } catch (e) { return false; }
+  };
+  DB.pendingInfo = () => {
+    const a = qGet().map(op => ({ t: op.t, id: op.id, op: op.op, err: op.err || '', stuck: !!op.stuck }));
+    // v655: اللي عند الـnative لسه ما اتأكدش بيتحسب كمان — عشان الشاشة ما تقولش «اتحفظ ✓» وهو مش على السيرفر
+    try {
+      if (JRN && JRN.length) {
+        JRN.forEach(e => {
+          const op = e && e.op; if (!op) return;
+          if (a.some(x => x.t === op.t && x.id === op.id && x.op === op.op)) return;
+          a.push({ t: op.t, id: op.id, op: op.op, err: op.err || '', stuck: !!op.stuck, native: true });
+        });
+      }
+    } catch (e) { }
+    return a;
+  };
   // السيرفر بيرفض الصف لو فيه عمود مش موجود في الجدول (PGRST204).
   // بدل ما الصف يفضل مرفوض للأبد: بنشيل العمود الغلط ونعيد المحاولة لوحده لحد ما يعدّي.
   const colFromErr = m => { const t = String(m || ''); const x = /'([A-Za-z0-9_]+)' column/.exec(t) || /column "([A-Za-z0-9_]+)"/.exec(t) || /'([A-Za-z0-9_]+)'/.exec(t); return x ? x[1] : ''; };
@@ -551,7 +941,7 @@
   let FLUSHING = null;
   const flushRun = async function (force) {
     if (!cloud || DB.offline()) return 0;
-    let a = qGet(); if (!a.length) return 0;
+    let a = qNorm(); if (!a.length) return 0;
     // v503: الطابور ما يبدأش رفع قبل ما كلاينت السيرفر يبقى موجود.
     // قبل كده: أول فتحة أوفلاين بتخلي sb = null، وأول ما النت يرجع الـflush بينادي sb.from
     // → "Cannot read properties of null (reading 'from')" والعناصر تفضل معلقة في الطابور.
@@ -565,7 +955,8 @@
     // v629: عمليات اتخطت اللفة دي — أي حذف/تعديل لنفس الصف يستنى الرفع بتاعه
     const skipped = new Set();
     const sk = o => { try { skipped.add(o.t + '|' + o.id); } catch (e) { } };
-    for (const op of a) {
+    // v655: الرفع بيمشي برقم الترتيب (seq) — الترتيب ما يبوظش لو عملية اتكتبت تاني
+    for (const op of qSort(a)) {
       if (!sb) return done;   // v503: الكلاينت اختفى في النص — نوقف بهدوء بدل ما نعلّم العنصر فشل
       // المرفوض بيتعاد لوحده كل دقيقتين، مش بيقف مستني زرار
       if (op.stuck && !force && Date.now() - (+op.last || 0) < 120000) { sk(op); continue; }
@@ -576,6 +967,7 @@
       if (op.dup && !force) {
         if (op.op === 'up' && op.row && qGet().some(x => x.t === op.t && x.id === op.id && (x.op === 'del' || x.op === 'harddel'))) {
           qSet(qGet().filter(x => !(x.t === op.t && x.id === op.id && x.op === 'up')));
+          try { jrnDrop([op.seq]); } catch (e) { }
           continue;
         }
         sk(op); continue;
@@ -597,7 +989,7 @@
           try { await upRaw(op.name, bl); try { KV.put('ph:' + op.name, ''); } catch (e) { } }
           catch (e) { err = String((e && e.message) || e || 'الرفع فشل'); }
         }
-        else { qSet(qGet().filter(x => x !== op)); continue; }
+        else { qSet(qGet().filter(x => x !== op)); try { jrnDrop([op.seq]); } catch (e) { } continue; }
       } catch (e) {
         // v503: خطأ «الكلاينت مش موجود» مش خطأ في العنصر نفسه — ما يتسجلش عليه ولا يعلّقه
         if (!sb || /reading 'from'|Cannot read propert.*null/i.test(String((e && e.message) || ''))) return done;
@@ -631,14 +1023,17 @@
           && (+((qGet().find(x => x.t === op.t && x.id === op.id && x.op === 'up') || {}).bad) || 0) >= 5
           && qGet().some(x => x.t === op.t && x.id === op.id && (x.op === 'del' || x.op === 'harddel'))) {
           qSet(qGet().filter(x => !(x.t === op.t && x.id === op.id && x.op === 'up')));
+          try { jrnDrop([op.seq]); } catch (e) { }
           skipped.delete(op.t + '|' + op.id);
           continue;
         }
-        if (netFail) return done;   // v629: النت واقع — مش بنجرّب باقي العناصر في نفس اللفة
+        if (netFail) { try { qHandoff(qGet()); } catch (e) { } return done; }   // v629: النت واقع — الباقي بيتسلّم للـnative لو موجود
         continue;
       }
       done++;
       qSet(qGet().filter(x => !(x.t === op.t && x.id === op.id && x.op === op.op)));
+      // v655: العملية اتأكدت على السيرفر — بتتشال من سجل الكتابة
+      try { jrnDrop([op.seq]); } catch (e) { }
     }
     if (done) { try { Object.keys(INF).forEach(k => delete INF[k]); } catch (e) { } }
     const left = qGet();
@@ -649,6 +1044,13 @@
     return done;
   };
   DB.flush = async function (force) {
+    // v655: نتيجة الـnative الأول (تأكيد/رفض)، وبعدها السقف الزمني للعمليات المعلّقة عنده
+    try { await qAck(); } catch (e) { }
+    try { qReclaim(); } catch (e) { }
+    // v655: فيه عمليات عند الـnative؟ نصحّي خدمته لو نايمة عشان تحاول تاني بسرعة
+    try { const N = NAT(); if (N && typeof N.kick === 'function' && JRN && JRN.length) N.kick(); } catch (e) { }
+    // v655: قبل أي رفع — أي عملية في السجل مش في الطابور بترجع للطابور (لو الطابور اتكتب بعدين)
+    try { await qRepairRun(); } catch (e) { }
     // v629: لفة شغالة دلوقتي؟ النداء العادي بيرجع بنتيجتها، و«ارفع دلوقتي» بيستنى تخلص وياخد لفة كمان
     if (FLUSHING) {
       let n = 0;
@@ -951,7 +1353,8 @@
       if (i >= 0) D.t[t][i] = Object.assign({}, D.t[t][i], row); else { row.created_at = now(); D.t[t].push(row); }
       persist(); return row;
     }
-    if (DB.offline() || !(await sbReady())) { cRow(t, row); enq({ t, id: row.id, op: 'up', row }); DB.queuedCount++; offFire(); return row; }
+    // v655: كاش + طابور في عملية واحدة (السجل الأول) — مفيش صف بيتحفظ في الكاش ومش في الطابور
+    if (DB.offline() || !(await sbReady())) { await offCommit([{ t: t, id: row.id, op: 'up', row: row }], () => cRow(t, row)); DB.queuedCount++; offFire(); return row; }
     preStrip(t, row);
     try {
       for (let attempt = 0; attempt < 6; attempt++) {
@@ -965,7 +1368,7 @@
     } catch (e) {
       // النت قطع في نص الحفظ: الصف يتحفظ على الموبايل ويتحط في الطابور — مش بيضيع
       if (!isNetErr(e)) throw e;
-      cRow(t, row); enq({ t, id: row.id, op: 'up', row });
+      await offCommit([{ t: t, id: row.id, op: 'up', row: row }], () => cRow(t, row));
       DB.queuedCount++;
       try { DB.setOffline(true); } catch (x) { }
       offFire();
@@ -981,13 +1384,14 @@
     // v501: أوفلاين = التعديل بيتطبق على نسخة الموبايل وبيترفع لوحده لما النت يرجع.
     // قبل كده كان بيرجع فشل، فعلامة «لا توجد صورة» وكل تعديل عمود واحد كان بيضيع أوفلاين.
     if (DB.offline() || !(await sbReady())) {
-      try {
+      const st = await offCommit([{ t: t, id: id, op: 'patch', cols: p }], () => {
         const c = cGet(); const a = c[t] || []; const i = a.findIndex(r => r.id === id);
         if (i >= 0) a[i] = Object.assign({}, a[i], p); else { const n = Object.assign({ id: id }, p); a.push(n); }
         c[t] = a; cSet(c);
-        enq({ t, id, op: 'patch', cols: p }); offFire();
-      } catch (x) { }
-      return { ok: true, offline: true };
+      });
+      offFire();
+      // v655: لو الكتابة فشلت خلاص، ما نقولش «تم»
+      return { ok: st !== 'fail', offline: true, state: st };
     }
     try {
       for (let a = 0; a < 4; a++) {
@@ -1007,7 +1411,7 @@
     if (!rows.length) return [];
     rows = rows.map(r => { const o = Object.assign({}, r, { id: r.id || uid(), workspace_id: DB.ws, updated_at: now() }); if (o.deleted_at == null) delete o.deleted_at; return o; });
     if (!cloud) { rows.forEach(r => { const i = D.t[t].findIndex(x => x.id === r.id); if (i >= 0) D.t[t][i] = Object.assign({}, D.t[t][i], r); else { r.created_at = now(); D.t[t].push(r); } }); persist(); return rows; }
-    if (DB.offline() || !(await sbReady())) { rows.forEach(r => cRow(t, r)); enq({ t, id: 'batch:' + uid(), op: 'up', rows }); DB.queuedCount++; offFire(); return rows; }
+    if (DB.offline() || !(await sbReady())) { await offCommit([{ t: t, id: 'batch:' + uid(), op: 'up', rows: rows }], () => rows.forEach(r => cRow(t, r))); DB.queuedCount++; offFire(); return rows; }
     rows.forEach(r => preStrip(t, r));
     try {
       for (let i = 0; i < rows.length; i += 400) {
@@ -1023,7 +1427,7 @@
       }
     } catch (e) {
       if (!isNetErr(e)) throw e;
-      rows.forEach(r => cRow(t, r)); enq({ t, id: 'batch:' + uid(), op: 'up', rows });
+      await offCommit([{ t: t, id: 'batch:' + uid(), op: 'up', rows: rows }], () => rows.forEach(r => cRow(t, r)));
       DB.queuedCount++;
       try { DB.setOffline(true); } catch (x) { }
       offFire();
@@ -1036,20 +1440,20 @@
       const r0 = Object.assign({}, row, { workspace_id: DB.ws, updated_at: now() });
       if (!r0.id) r0.id = uid();   // v629: كل صف لازم ياخد مفتاحه من الموبايل قبل ما يدخل الطابور
       if (r0.deleted_at == null) delete r0.deleted_at;
-      // v451: الشغل يتكتب في الكاش المحلي في نفس اللحظة، زي ما بيحصل في الحفظ العادي على السيرفر.
-      // قبل كده كان بيتحط في الطابور بس، فأول ما الشاشة تعيد القراءة (بعد ٤٠٠ مللي) تلاقي البنود مش موجودة
-      // في الكاش وتطلع المعاينة فاضية والإجمالي صفر، مع إن الشغل محفوظ ومرفوع فعلاً.
-      cRow(t, r0);
-      // v629: لو كتابة الطابور فشلت (مساحة/خطأ) بنرجع false — الحفظ بيروح للسيرفر مباشرة أو يقول للمستخدم الحقيقة
-      let qok = enq({ t, id: r0.id, op: 'up', row: r0 }) !== false;
-      if (rows && rows.length) {
-        const rr = rows.map(r => Object.assign({}, r, { workspace_id: DB.ws, updated_at: now() }));
-        rr.forEach(r => { if (!r.id) r.id = uid(); });   // v629: نفس الحكاية للبنود
+      // v655: الإذن وبنوده في كتابة واحدة (سجل واحد) — مفيش حالة إذن اتحفظ وبنوده لأ
+      const ops = [{ t: t, id: r0.id, op: 'up', row: r0 }];
+      const rr = (rows && rows.length) ? rows.map(r => Object.assign({}, r, { workspace_id: DB.ws, updated_at: now() })) : [];
+      rr.forEach(r => { if (!r.id) r.id = uid(); });
+      if (rr.length) ops.push({ t: 'document_lines', id: 'batch:' + uid(), op: 'up', rows: rr });
+      const gv = {};
+      (gone || []).forEach(oid => { gv[oid] = now(); ops.push({ t: 'document_lines', id: oid, op: 'del', val: gv[oid] }); });
+      const st = commitNow(ops, () => {
+        cRow(t, r0);
         rr.forEach(r => cRow('document_lines', r));
-        if (enq({ t: 'document_lines', id: 'batch:' + uid(), op: 'up', rows: rr }) === false) qok = false;
-      }
-      (gone || []).forEach(oid => { cRow('document_lines', { id: oid, deleted_at: now() }); if (enq({ t: 'document_lines', id: oid, op: 'del', val: now() }) === false) qok = false; });
-      if (!qok) return false;
+        (gone || []).forEach(oid => cRow('document_lines', { id: oid, deleted_at: gv[oid] }));
+      });
+      // v629: لو الكتابة فشلت خلاص (مفيش طابور ومفيش سجل) بنرجع false — الحفظ يروح للسيرفر مباشرة
+      if (st === 'fail') return false;
       DB.queuedCount++;
       offFire();
       return true;
@@ -1058,7 +1462,7 @@
   DB.setDeleted = async function (t, id, on) {
     const val = on ? now() : null;
     if (!cloud) { const r = D.t[t].find(x => x.id === id); if (r) r.deleted_at = val; persist(); return; }
-    if (DB.offline() || !(await sbReady())) { cRow(t, { id, deleted_at: val }); enq({ t, id, op: 'del', val }); DB.queuedCount++; offFire(); return; }
+    if (DB.offline() || !(await sbReady())) { await offCommit([{ t: t, id: id, op: 'del', val: val }], () => cRow(t, { id: id, deleted_at: val })); DB.queuedCount++; offFire(); return; }
     try {
       const r0 = await SBN().from(t).update({ deleted_at: val, updated_at: now() }).eq('id', id);
       if (!r0.error) return;
@@ -1066,7 +1470,7 @@
       throw r0.error;
     } catch (e) {
       if (!isNetErr(e)) throw e;
-      cRow(t, { id, deleted_at: val }); enq({ t, id, op: 'del', val });
+      await offCommit([{ t: t, id: id, op: 'del', val: val }], () => cRow(t, { id: id, deleted_at: val }));
       DB.queuedCount++;
       try { DB.setOffline(true); } catch (x) { }
       offFire(); return;
@@ -1078,14 +1482,14 @@
   DB.hardDel = async function (t, id) {
     if (!id) return false;
     if (!cloud) { D.t[t] = (D.t[t] || []).filter(r => r.id !== id); persist(); return true; }
-    if (DB.offline() || !(await sbReady())) { const c = cGet(); (c[t] || []).forEach(r => { if (r.id === id) r.deleted_at = now(); }); cSet(c); enq({ t, id: id, op: 'harddel' }); offFire(); return true; }
+    if (DB.offline() || !(await sbReady())) { await offCommit([{ t: t, id: id, op: 'harddel' }], () => { const c = cGet(); (c[t] || []).forEach(r => { if (r.id === id) r.deleted_at = now(); }); cSet(c); }); offFire(); return true; }
     chk(await SBN().from(t).delete().eq('id', id).eq('workspace_id', DB.ws));
     return true;
   };
   DB.restore = async function (t, id) { return DB.setDeleted(t, id, false); };
   DB.removeWhere = async function (t, col, val) {
     if (!cloud) { D.t[t].forEach(r => { if (r[col] === val && !r.deleted_at) r.deleted_at = now(); }); persist(); return; }
-    if (DB.offline() || !(await sbReady())) { const c = cGet(); (c[t] || []).forEach(r => { if (r[col] === val && !r.deleted_at) r.deleted_at = val; }); cSet(c); enq({ t, id: 'where:' + col + ':' + val, op: 'delwhere', col, val }); offFire(); return; }
+    if (DB.offline() || !(await sbReady())) { await offCommit([{ t: t, id: 'where:' + col + ':' + val, op: 'delwhere', col: col, val: val }], () => { const c = cGet(); (c[t] || []).forEach(r => { if (r[col] === val && !r.deleted_at) r.deleted_at = val; }); cSet(c); }); offFire(); return; }
     chk(await SBN().from(t).update({ deleted_at: now() }).eq(col, val).eq('workspace_id', DB.ws).is('deleted_at', null));
   };
   DB.restoreWhere = async function (t, col, val) {
@@ -1129,14 +1533,13 @@
   DB.saveSettings = async function (obj) {
     if (!cloud) { D.settings = obj; persist(); return; }
     syncOff();
-    if (DB.offline() || !(await sbReady())) { const c = cGet(); c._settings = obj; cSet(c); enq({ t: 'settings', id: 'settings', op: 'settings', data: obj }); offFire(); return; }
+    if (DB.offline() || !(await sbReady())) { await offCommit([{ t: 'settings', id: 'settings', op: 'settings', data: obj }], () => { const c = cGet(); c._settings = obj; cSet(c); }); offFire(); return; }
     try {
       chk(await SBN().from('settings').upsert({ workspace_id: DB.ws, data: obj, updated_at: now() }));
     } catch (e) {
       // v501: النت قطع في نص الحفظ — الإعدادات تتحفظ محليًا وتترفع لما يرجع بدل ما الحفظ يفشل
       if (!isNetErr(e)) throw e;
-      const c = cGet(); c._settings = obj; cSet(c);
-      enq({ t: 'settings', id: 'settings', op: 'settings', data: obj });
+      await offCommit([{ t: 'settings', id: 'settings', op: 'settings', data: obj }], () => { const c = cGet(); c._settings = obj; cSet(c); });
       try { DB.setOffline(true); } catch (x) { }
       offFire();
     }
@@ -1168,7 +1571,7 @@
   DB.setKV = async function (k, v) {
     if (!cloud) { D.settings[k] = v; persist(); return true; }
     kvLocalSet(k, v);
-    if (DB.offline() || !(await sbReady())) { enq({ t: 'app_kv', id: k, op: 'kv', data: v }); offFire(); return true; }
+    if (DB.offline() || !(await sbReady())) { await offCommit([{ t: 'app_kv', id: k, op: 'kv', data: v }], null); offFire(); return true; }
     if (kvOff()) return false;
     try {
       const r = await SBN().from('app_kv').upsert({ workspace_id: DB.ws, k: k, data: v, updated_at: now() });
@@ -1303,6 +1706,8 @@
   // مراقبة الطابور: بنحدّث الجلسة باستمرار، ولو صورة اتشالت (رفض دائم) بنقول السبب مرة واحدة
   let UP_FAILED_SEEN = -1;
   const upWatch = async () => {
+    try { await qAck(); } catch (e) { }
+    try { qReclaim(); } catch (e) { }
     try {
       if (!window.MakhzanUp || typeof window.MakhzanUp.status !== 'function') return;
       try { await DB.pushSession(); } catch (e) { }
@@ -1431,10 +1836,11 @@
   // v629: الصورة نفسها بتتحفظ في IndexedDB، والطابور بياخد مفتاحها بس — مش base64 جوه localStorage.
   // ولو IndexedDB رفضت، بنرجع نحط الصورة جوه العنصر نفسه عشان ما تضيعش.
   const qPhoto = (name, dataUrl) => {
-    const ok = enq({ t: 'photos', id: name, op: 'photo', name: name });
-    const keep = () => { try { enq({ t: 'photos', id: name, op: 'photo', name: name, data: dataUrl }); } catch (e) { } };
+    // v655: الصورة كمان بتمر على نفس الكتابة الواحدة
+    const st = commitNow([{ t: 'photos', id: name, op: 'photo', name: name }], null);
+    const keep = () => { try { commitNow([{ t: 'photos', id: name, op: 'photo', name: name, data: dataUrl }], null); } catch (e) { } };
     try { Promise.resolve(phPut(name, dataUrl)).then(r => { if (r === false) keep(); }, keep); } catch (e) { keep(); }
-    return ok;
+    return st !== 'fail';
   };
   DB.uploadPhotoBg = function (blob, name, dataUrl) {
     name = name || DB.newPhotoName();
@@ -1955,6 +2361,7 @@
   // الرجوع أونلاين: بنبعت سجل الأخطاء اللي اتجمّع والنت مقطوع
   try { window.addEventListener('online', () => { try { DB.flushErrors(); } catch (x) { } }); } catch (x) { }
 })();
+
 
 
 
