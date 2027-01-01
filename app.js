@@ -1,5 +1,5 @@
 (function () {
-  window.APP_VER = 'v656';
+  window.APP_VER = 'v657';
   const e = U.e, app = document.getElementById('app');
   const S = { items: [], ids: [], docs: [], lines: [], settings: {}, F: null, filter: 'all', q: '', iq: '', itype: '', sq: '', tplOpen: false };
   const A = window.A = window.A || {};
@@ -2722,6 +2722,8 @@ ${qtyRow(l, i)}
     // سجل العمليات: مين أنشأ ومين آخر واحد عدّل (أعمدة جديدة nullable، ولو الجدول لسه مفيهاش بنحفظ عادي)
     const me = { id: (DB.user && DB.user.id) || null, name: ownerName() };
     if (isNew) { d.created_by = d.created_by || me.id; d.created_by_name = d.created_by_name || me.name; }
+    // v656: بنمسك وقت آخر تعديل *قبل* ما نكتب الوقت الجديد — ده اللي قفل التعارض بيقارن بيه
+    const __baseUpd = d.updated_at;
     d.updated_by = me.id; d.updated_by_name = me.name; d.updated_at = new Date().toISOString();
     const rows = lines.map((l, i) => ({ id: l.id, document_id: d.id, line_no: i + 1, pr: l.pr == null ? 'S.B' : l.pr, description: l.description, qty: U.num(l.qty), meters: U.num(l.meters), tons: U.num(l.tons), sn: l.sn || null, pn: l.pn || null, struck: !!l.struck, item_id: l.item_id || nameMap.get(U.norm(l.description)) || null, parent_line_id: l.parent_line_id || null })).map((r, k) => { const l = lines[k]; if (l.unit) r.unit = l.unit; if (l.origin) r.origin = l.origin; if (l.notes) r.notes = l.notes; return r; });
     delete d.created_at;
@@ -2752,13 +2754,16 @@ ${qtyRow(l, i)}
     // والشاشة بتروح للمعاينة على طول — من غير انتظار للشبكة ومن غير «النت بطيء… لسه بيحاول».
     // الرفع بيحصل في الخلفية: دلوقتي لو النت شغال، وأول ما يرجع لو مش شغال.
     // والبند ما بيتشالش من الطابور غير لما السيرفر يقبله فعلاً، فمفيش حفظ بيضيع.
-    // v656: منع تعديل نفس الإذن من جهازين — بنقارن رقم المراجعة اللي على السيرفر
-    // بالرقم اللي الإذن اتفتح بيه. لو اتغيّر يبقى حد تاني عدّله بعدك.
+    // v657: منع تعديل نفس الإذن من جهازين — بنقارن وقت آخر تعديل على السيرفر
+    // بالوقت اللي الإذن اتفتح بيه. لو اتغيّر يبقى حد تاني عدّله بعدك.
+    // أي فشل في الفحص (نت/سيرفر/مهلة) = الحفظ يكمّل عادي، مفيش رفض.
     if (!isNew && window.MZLock && window.MZFlags && MZFlags.on('optimistic_lock')) {
       try {
-        const chk = await MZLock.checkBeforeSave(dSend);
+        const chk = await MZLock.checkBeforeSave(dSend, __baseUpd);
         if (chk && chk.conflict) {
-          const open = confirm('الإذن ده اتعدل من جهاز تاني بعد ما فتحته.\n\nموافق = احفظ نسختي (التعديل التاني هيتكتب فوقه)\nإلغاء = افتح الأحدث الأول');
+          let when = '';
+          try { if (chk.srvUpdatedAt) when = ' (آخر تعديل: ' + new Date(chk.srvUpdatedAt).toLocaleString('ar-EG', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' }) + ')'; } catch (x) { }
+          const open = confirm('الإذن ده اتعدل من جهاز تاني بعد ما فتحته' + when + '.\n\nلو حفظت نسختي، التعديل التاني هيتكتب فوقه.\n\nموافق = احفظ نسختي\nإلغاء = افتح الأحدث الأول (شغلك هيتحفظ كمسودة)');
           if (!open) { saveBtnBusy(false); if (S.F) { try { Draft.save(); } catch (x) { } } A.go('#/doc/' + d.id); return; }
         }
         if (chk && chk.rev != null) dSend.rev = chk.rev;

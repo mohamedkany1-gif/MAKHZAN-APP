@@ -87,25 +87,52 @@
   })();
 
   // ===================== منع تعديل نفس الإذن من جهازين =====================
+  // قفل التعارض: بنقارن وقت آخر تعديل على السيرفر بالوقت اللي الإذن اتفتح بيه.
+  // سبب استخدام الوقت مش رقم المراجعة: الرقم بيتزوّد على السيرفر (تريجر)، فالجهاز اللي حفظ
+  // لسه شايف الرقم القديم — وده كان هيعمل «تعارض وهمي» مع نفسه في كل حفظة تانية.
+  // وقت آخر تعديل بنكتبه إحنا، وبيتخزن في الكاش مع الصف، فمقارنته مطابقة ومستقرة.
   var LOCK = {
-    checkBeforeSave: async function (doc) {
+    // doc      = الصف اللي هنحفظه
+    // baseUpd  = قيمة updated_at وقت ما الإذن اتفتح (قبل ما نكتب الوقت الجديد)
+    checkBeforeSave: async function (doc, baseUpd) {
       try {
-        if (!flag('optimistic_lock')) return null;
-        if (!doc || !doc.id || doc.rev == null) return null;
-        if (window.DB && DB.offline && DB.offline()) return null;
+        if (!flag('optimistic_lock')) return null;              // المفتاح مقفول: صفر طلبات
+        if (!doc || !doc.id) return null;                       // مفيش صف: مفيش مقارنة
+        if (window.DB && DB.offline && DB.offline()) return null; // أوفلاين: الحفظ يكمّل عادي
         var tok = '';
         try { tok = await DB.sessionToken(); } catch (e) { tok = ''; }
-        if (!tok) return null;
-        var u = C.SUPABASE_URL + '/rest/v1/documents?select=rev&id=eq.' + encodeURIComponent(doc.id) + '&limit=1';
+        if (!tok) return null;                                   // مفيش جلسة: الحفظ يكمّل (هيتحفظ في الطابور)
+        var u = C.SUPABASE_URL + '/rest/v1/documents?select=rev,updated_at&id=eq.' + encodeURIComponent(doc.id) + '&limit=1';
         var r = await fetch(u, { headers: { apikey: C.SUPABASE_ANON_KEY, Authorization: 'Bearer ' + tok } });
-        if (!r || !r.ok) return null;
+        // السيرفر رد بخطأ أو الطلب قطع → **الحفظ يكمّل** عادي، ونسجّل إن المقارنة ما تمّتش للمراجعة
+        if (!r || !r.ok) { noteUnchecked(doc, r ? ('HTTP ' + r.status) : 'مفيش رد'); return null; }
         var rows = await r.json();
-        var srv = rows && rows[0];
-        if (!srv || srv.rev == null) return null;
-        return { conflict: +srv.rev !== +doc.rev, rev: +srv.rev, mine: +doc.rev };
-      } catch (e) { return null; }
+        if (!Array.isArray(rows)) { noteUnchecked(doc, 'رد غير متوقع'); return null; }
+        var srv = rows[0];
+        if (!srv) return null;                                   // الصف لسه ما اترفعش للسيرفر: مفيش تعارض
+        var conflict = false;
+        if (baseUpd && srv.updated_at) conflict = String(srv.updated_at) !== String(baseUpd);
+        else if (srv.rev != null && doc.rev != null) conflict = +srv.rev !== +doc.rev;
+        return { conflict: conflict, rev: srv.rev != null ? +srv.rev : null, srvUpdatedAt: srv.updated_at || null, mine: doc.rev != null ? +doc.rev : null };
+      } catch (e) {
+        // أي خطأ (نت قطع في نص الفحص / مهلة / تحليل) → الحفظ يكمّل
+        noteUnchecked(doc, String((e && e.message) || e));
+        return null;
+      }
     }
   };
+  // تسجيل «مقارنة ما تمّتش» — مرة كل ١٠ دقايق بالكتير، عشان سجل الأخطاء ما يتزحمش
+  function noteUnchecked(doc, why) {
+    try {
+      var k = 'mz_locklog';
+      var last = +ls(k, 0) || 0;
+      if (Date.now() - last < 10 * 60 * 1000) return;
+      lsSet(k, String(Date.now()));
+      if (window.DB && DB.logError) {
+        DB.logError({ kind: 'conflict-unchecked', where: 'MZLock', t: 'تعارض مش متحقق منه: ' + String(why).slice(0, 80), detail: 'doc=' + (doc && doc.id) + ' — الحفظ كمّل عادي' });
+      }
+    } catch (e) { }
+  }
 
   // ===================== أخطاء مفهومة =====================
   var TABLES = { documents: 'جدول الأذون', document_lines: 'بنود الأذون', items: 'جدول الأصناف', item_ids: 'جدول السيريالات', photos: 'جدول الصور', equipment: 'جدول المعدات', settings: 'الإعدادات', app_kv: 'إعدادات التطبيق', app_errors: 'سجل الأخطاء' };
