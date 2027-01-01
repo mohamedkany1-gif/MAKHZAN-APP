@@ -1,5 +1,5 @@
 (function () {
-  window.APP_VER = 'v657';
+  window.APP_VER = 'v658';
   const e = U.e, app = document.getElementById('app');
   const S = { items: [], ids: [], docs: [], lines: [], settings: {}, F: null, filter: 'all', q: '', iq: '', itype: '', sq: '', tplOpen: false };
   const A = window.A = window.A || {};
@@ -2839,7 +2839,11 @@ ${qtyRow(l, i)}
     }
     S.F = null; Extras.flags = null; Draft.clear(dk);
     // v655: «اتحفظ ✓» مش بتتقال لو الكتابة المحلية فشلت (سجل/طابور)
-    toast(srvOk ? DB.saveMsg(q0, 'اتحفظ ✓') : 'اتحفظ على الموبايل — هيترفع لما النت يرجع', srvOk ? 2400 : 6000);
+    // v658: الرسالة على حسب اللي حصل فعلًا: لو الرفع خلص = «اتحفظ ✓».
+    // قبل كده كانت بتقول «اتحفظ على الموبايل» في كل حفظة (لأن كل حفظ بيدخل الطابور الأول)،
+    // حتى وهو أونلاين والسيرفر استلم الصف في نفس اللحظة.
+    const msg = (DB.saveToastMsg ? DB.saveToastMsg({ since: q0, srvOk: srvOk, offline: offNow }) : (srvOk ? 'اتحفظ ✓' : 'اتحفظت على الموبايل ✓ — هترفع لما النت يرجع'));
+    toast(msg, srvOk ? 2400 : 4000);
     A.go('#/doc/' + d.id);
     setTimeout(() => { try { maybeUpd(); } catch (x) { } }, 800);
   });

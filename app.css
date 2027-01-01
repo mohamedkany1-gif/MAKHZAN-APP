@@ -710,7 +710,7 @@ input,textarea,select,[contenteditable="true"]{-webkit-user-select:text;user-sel
 .docc-ft{display:flex;justify-content:space-between;align-items:center;margin:9px 2px 0;font-size:11px;color:#8A94A6;gap:6px}
 
 /* توست نضيف: أيقونة + شريط وقت بيروح لوحده */
-.toast{display:flex;align-items:center;gap:10px;min-width:230px;max-width:88vw;padding:12px 14px 15px;border-radius:18px;border:1px solid var(--line);background:#fff;color:var(--tx);font-size:13.5px;font-weight:800;box-shadow:0 14px 34px rgba(15,27,45,.18);overflow:hidden;animation:tin .26s cubic-bezier(.2,.8,.2,1)}
+.toast{display:flex;align-items:center;gap:8px;pointer-events:none;width:max-content;min-width:0;max-width:min(366px,90vw);padding:8px 12px 10px;border-radius:16px;border:1px solid var(--line);background:#fff;color:var(--tx);font-size:12px;font-weight:800;box-shadow:0 12px 28px rgba(15,27,45,.16);overflow:hidden;animation:tin .26s cubic-bezier(.2,.8,.2,1);top:auto;bottom:calc(var(--navh,96px) + var(--kb,0px) + 10px)}
 .toast.tout{animation:tout .24s ease-out forwards}
 .toast .tic{width:28px;height:28px;border-radius:10px;display:flex;align-items:center;justify-content:center;flex:none}
 .toast .tic svg{width:17px;height:17px}
@@ -719,6 +719,7 @@ input,textarea,select,[contenteditable="true"]{-webkit-user-select:text;user-sel
 .toast.t-warn .tic{background:#FFF4E5;color:#D97706}
 .toast.t-info .tic{background:#EEF1F6;color:#0F1B2D}
 .toast .tact{margin-inline-start:8px;border:0;border-radius:10px;padding:7px 12px;font-weight:800;font-size:12.5px;background:#0F1B2D;color:#fff;font-family:inherit}
+.toast button{pointer-events:auto}
 .toast .tbar{position:absolute;left:0;right:0;bottom:0;height:3px;background:#EEF1F6}
 .toast .tbar b{display:block;height:100%;width:100%;transform-origin:right center;background:linear-gradient(90deg,#F59E0B,#0F1B2D);animation:tbar linear forwards}
 .toast.t-ok .tbar b{background:linear-gradient(90deg,#22C55E,#0F1B2D)}
