@@ -1,5 +1,5 @@
 (function () {
-  window.APP_VER = 'v658';
+  window.APP_VER = 'v659';
   const e = U.e, app = document.getElementById('app');
   const S = { items: [], ids: [], docs: [], lines: [], settings: {}, F: null, filter: 'all', q: '', iq: '', itype: '', sq: '', tplOpen: false };
   const A = window.A = window.A || {};
@@ -352,7 +352,7 @@
   // لكل بلوك (بحث، كارت الاستلام/التسليم، الصفوف، آخر العمليات). مفيش أي كلام تحميل على الشاشة.
   const SKH = (w, h, r, extra) => `<span class=sk style="width:${w};height:${h}px;border-radius:${r || 8}px;${extra || ''}"></span>`;
   const skelHome = () => `<div class=hv>
-<div class=hv-top><div><small>${SKH('66px', 11, 6)}</small><h1>${SKH('140px', 24, 8, 'margin-top:7px')}</h1></div><div class="hv-av sk" style="border-radius:50%"></div></div>
+<div class=hv-top><div><small>${SKH('66px', 11, 6)}</small><h1>${SKH('140px', 24, 8, 'margin-top:7px')}</h1></div><div class="hv-av sk" style="border-radius:12px;width:34px;height:34px;background:#e9edf4"></div></div>
 <div class=hv-sr><span class=sk style="width:20px;height:20px;border-radius:10px;flex:none"></span><span class=sk style="width:190px;height:13px;border-radius:7px"></span></div>
 <div class=hv-big>
 <div class="hv-card in"><div class="hv-cic sk" style="background:rgba(255,255,255,.3)"></div><b>${SKH('72%', 20, 8)}</b><span>${SKH('94%', 12, 6, 'margin-top:9px')}</span></div>
@@ -1464,7 +1464,7 @@
     const ops = recent.map(d => { const ls = linesOf(d.id).filter(l => !l.struck), l0 = ls[0] || {}, k = dirk(d.doc_type); return `<div class=op onclick="A.go('#/doc/${d.id}')"><span class="tpb ${k === 'in' ? 'i' : 'o'}">${e((U.DOC_TYPES[d.doc_type] || {}).ar || '')}</span><div><b>${e(l0.description || d.eq_description || d.customer || ('إذن ' + (d.doc_no || '')))}</b><span class=g>${e(d.doc_no || '')} · ${ls.length} بند${l0.sn ? ' · SN ' + e(l0.sn) : ''} · ${e(U.fmtDate(d.doc_date))}</span></div></div>`; }).join('');
     const nm = ownerName(), initial = 'K';
     const tl = recent.map(d => { const ls = linesOf(d.id).filter(l => !l.struck), l0 = ls[0] || {}, k = dirk(d.doc_type); return `<div class=hv-it onclick="A.go('#/doc/${d.id}')"><div class="hv-dot ${k === 'in' ? 'i' : 'o'}">${k === 'in' ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 11l5 5 5-5"/></svg>' : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21V9M7 13l5-5 5 5"/></svg>'}</div><div class=hv-c><span class=hv-k>${e(U.fmtDate(d.doc_date))}</span><b>${e(l0.description || d.eq_description || d.customer || ('إذن ' + (d.doc_no || '')))}</b><div class=hv-g>${e((U.DOC_TYPES[d.doc_type] || {}).ar || '')}${d.doc_no ? ' · ' + e(d.doc_no) : ''} · ${ls.length} بند${l0.sn ? ' · SN ' + e(l0.sn) : ''}</div></div></div>`; }).join('');
-    setPage(`<div class=hv><div class=hv-top><div><small>المخزن الرئيسي</small><h1>أهلاً يا ${e(nm)}</h1></div><div class="hv-av${netDown() ? ' off' : ''}" onclick="A.netTgl()"><span class=av-k>${initial}</span><i class=av-d></i></div></div>${draftCard}
+    setPage(`<div class=hv><div class=hv-top><div><small>المخزن الرئيسي</small><h1>أهلاً يا ${e(nm)}</h1></div><div class="hv-av${netDown() ? ' off' : ''}" onclick="A.netTgl()" role="button" aria-label="${netDown() ? 'أوفلاين' : 'متصل'}"><span class=av-b><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 18h9.2a3.6 3.6 0 0 0 .3-7.2 5.1 5.1 0 0 0-9.8-1.1A3.9 3.9 0 0 0 7 18z"/><path class=av-sl d="M4.5 4.5 19.5 19.5"/></svg></span><span class="av-l lon">متصل</span><span class="av-l loff">أوفلاين</span></div></div>${draftCard}
 <div class=hv-sr onclick="A.go('#/search')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><span>دوّر على صنف أو إذن أو SN</span></div>
 <div class=hv-big><div class="hv-card in" onclick="A.psFor('entry')"><div class=hv-cic><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.6v12"/><path d="M5.6 8.8 12 15.2l6.4-6.4"/><path d="M5.4 20h13.2"/></svg></div><b>استلام</b><span>صوّر المعدة وسجّلها في المخزن</span></div><div class="hv-card out" onclick="A.psFor('delivery')"><div class=hv-cic><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21.4v-12"/><path d="M5.6 15.2 12 8.8l6.4 6.4"/><path d="M5.4 4h13.2"/></svg></div><b>تسليم</b><span>صوّر المعدة وسلّمها للعميل</span></div></div>
 <input type=file id=impf accept=".xlsx" hidden onchange="A.importDoc(this)">

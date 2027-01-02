@@ -1,4 +1,4 @@
-// version.js — v658
+// version.js — v659
 // رقم النسخة في مكان واحد. لازم يطابق:
 //   • config.js  → BUILD
 //   • app.js     → window.APP_VER
@@ -6,10 +6,10 @@
 // لو اختلفوا، اختبار tests/version.test.mjs بيفشل قبل أي نشر.
 (function () {
   var V = {
-    version: '7.0.3',   // سيمانتيك: major.minor.patch
-    build: 'v658',      // نفس BUILD في config.js — التطبيق بيقارن بيه عشان يحدّث نفسه
+    version: '7.0.4',   // سيمانتيك: major.minor.patch
+    build: 'v659',      // نفس BUILD في config.js — التطبيق بيقارن بيه عشان يحدّث نفسه
     api: 1,             // رقم تعاقد الـAPI/المخطط اللي التطبيق ده بيفهمه (شوف db/migrations)
-    date: '2027-01-01'
+    date: '2027-01-02'
   };
   V.check = function (remote) {
     try {
